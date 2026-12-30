@@ -107,7 +107,7 @@ export default function App() {
                 <View style={{ width: '100%', maxWidth: 360, alignItems: 'center', gap: 16 }}>
                   <Hero size={121} />
                   <T bold style={{ fontSize: 26 }}>
-                    ورود به تی می فی
+                    {process.env.EXPO_PUBLIC_PERSONAL === '1' ? 'تیمیفی شخصی' : 'ورود به تی می فی'}
                   </T>
                   <T style={s.sub}>کد یک‌بارمصرف حساب را وارد کن.</T>
                   <TextInput

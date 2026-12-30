@@ -1,0 +1,25 @@
+{
+  "models": {
+    "owner_chat": { "baseUrl": "local:codex", "model": "chatgpt" },
+    "nava": { "baseUrl": "local:nava", "model": "nava-nano-q8" }
+  },
+  "profiles": {
+    "personal": {
+      "label": "دستیار شخصی",
+      "instruction": "",
+      "chat": "owner_chat",
+      "speech": "nava",
+      "servers": [],
+      "shortcuts": []
+    }
+  },
+  "servers": {},
+  "plans": { "private": ["voice"] },
+  "roles": { "owner": ["voice"] },
+  "accounts": {
+    "owner": {
+      "enabled": true, "store": "تیمیفی", "shop": "personal",
+      "profile": "personal", "plan": "private", "role": "owner"
+    }
+  }
+}

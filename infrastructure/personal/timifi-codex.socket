@@ -1,0 +1,12 @@
+[Unit]
+Description=Owner-only Timifi chat socket
+[Socket]
+ListenStream=/run/timifi-codex.sock
+SocketUser=timifi_personal
+SocketGroup=timifi_personal
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,28 @@
+[Unit]
+Description=One isolated Timifi personal request
+[Service]
+User=timifi_codex
+Group=timifi_codex
+WorkingDirectory=/opt/timifi/empty
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/timifi/personal-bridge.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+InaccessiblePaths=/etc/timifi /srv/timifi /var/backups/timifi /var/lib/timifi-personal /run/postgresql
+ReadWritePaths=/var/lib/timifi-codex
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=1G
+TasksMax=128
+RuntimeMaxSec=155
+TimeoutStopSec=3

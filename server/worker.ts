@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { init, one, rows } from './db.ts'
 import { context } from './config.ts'
 import { run } from './agent.ts'
+import { isPersonal } from './personal.ts'
 
 const message = (text: string) => JSON.stringify({ text, blocks: [] })
 export async function step() {
@@ -10,7 +11,7 @@ export async function step() {
   await rows(
     "UPDATE jobs SET status='failed',output=?,pending=NULL WHERE status IN ('writing','running') AND changed<?",
     message('نتیجه نامشخص است. پیش از تلاش دوباره، سوابق را بررسی کن.'),
-    now - 100000,
+    now - (process.env.TIMIFI_ENV === 'personal' ? 210000 : 100000),
   )
   await rows(
     "UPDATE jobs SET status='expired',output=?,pending=NULL WHERE status IN ('review','approved') AND until_at<?",
@@ -27,7 +28,7 @@ export async function step() {
     const ctx = context(job.account)
     if (ctx.generation !== job.generation || (writing && Number(job.until_at) < Date.now()))
       throw Error('DENIED')
-    const signal = AbortSignal.timeout(45000)
+    const signal = AbortSignal.timeout(isPersonal(ctx) ? 165000 : 45000)
     const result = await run(
       ctx,
       job.room,
@@ -53,11 +54,17 @@ export async function step() {
     console.warn(
       'Job',
       job.id,
-      /^(DENIED|TOOL_ERROR|INVALID_TOOL|MISSING_KEY|MODEL_\d+|OUTPUT)$/.test(reason)
+      /^(DENIED|TOOL_ERROR|INVALID_TOOL|MISSING_KEY|MODEL_\d+|OUTPUT|CODEX_(LOGIN|TIMEOUT|FAILED|LIMIT))$/.test(reason)
         ? reason
         : 'provider or connection error',
     )
-    const hint =
+    const hints: Record<string, string> = {
+      CODEX_LOGIN: 'اتصال به حساب ChatGPT برقرار نیست. ورود سرور را بررسی کن.',
+      CODEX_TIMEOUT: 'پاسخ بیش از حد طول کشید. کمی بعد دوباره امتحان کن.',
+      CODEX_LIMIT: 'به محدودیت استفاده رسیدی. بعداً دوباره امتحان کن.',
+      CODEX_FAILED: 'از Codex پاسخی نرسید. اتصال حساب را بررسی کن.',
+    }
+    const hint = Object.hasOwn(hints, reason) ? hints[reason] :
       reason === 'DENIED'
         ? 'دسترسی یا ابزار تغییر کرده است. درخواست را دوباره بررسی کن.'
         : writing

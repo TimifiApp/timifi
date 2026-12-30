@@ -19,7 +19,11 @@ const url = z.url().refine((x) => {
   )
 }, 'Use HTTPS or loopback HTTP')
 const model = z
-  .object({ baseUrl: z.union([z.literal('local:nava'), url]), key, model: z.string().min(1) })
+  .object({ baseUrl: z.union([z.literal('local:nava'), z.literal('local:codex'), url]), key, model: z.string().min(1) })
+  .refine(
+    (m) => m.baseUrl !== 'local:codex' || (m.model === 'chatgpt' && !m.key),
+    'Invalid personal model',
+  )
   .refine(
     (m) => m.baseUrl !== 'local:nava' || (m.model === 'nava-nano-q8' && !m.key),
     'Invalid local speech model',
@@ -76,6 +80,16 @@ export const settings = z
         'Missing model or MCP: ' + name,
       )
       check(!p.chat || s.models[p.chat]?.baseUrl !== 'local:nava', 'Nava is a speech model')
+      check(!p.speech || s.models[p.speech]?.baseUrl !== 'local:codex', 'Codex cannot process audio')
+      if (p.chat && s.models[p.chat]?.baseUrl === 'local:codex') {
+        check(
+          process.env.TIMIFI_ENV === 'personal' && name === 'personal' &&
+          !p.servers.length && !p.shortcuts.length &&
+          Object.keys(s.accounts).length === 1 && s.accounts.owner?.profile === name &&
+          s.accounts.owner.shop === 'personal',
+          'Codex is limited to the isolated personal owner',
+        )
+      }
       check(new Set(p.shortcuts.map((x) => x.id)).size === p.shortcuts.length, 'Duplicate shortcut')
     }
     for (const [name, a] of Object.entries(s.accounts))
