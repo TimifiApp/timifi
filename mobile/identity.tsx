@@ -2,6 +2,7 @@ import React from 'react'
 import Constants from 'expo-constants'
 import { AccessibilityInfo, AppState, Image, Platform } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
+import { AvatarContext, Companion, companions, type CompanionId } from './Companions'
 export const personal = process.env.EXPO_PUBLIC_PERSONAL === '1'
 export const colors = {
   iris: '#6C4BE8',
@@ -19,8 +20,8 @@ export const heading = { small: 14, medium: 16, large: 19 }
 const openEye =
   'M46.5 30a3.15 3.15 0 0 1 3.1 3.7l-.9 5a3.15 3.15 0 0 1-6.2-1.1l.9-5a3.15 3.15 0 0 1 3.1-2.6Z'
 
-// Only the large Timifi mark winks. Leave the conversation avatars and partner logos still.
-function WinkingEye({ color }: { color: string }) {
+// Animate only the large profile and welcome artwork.
+function useWink() {
   const [frame, show] = React.useState(0)
   React.useEffect(() => {
     let mounted = true,
@@ -75,6 +76,14 @@ function WinkingEye({ color }: { color: string }) {
       query?.removeEventListener?.('change', changed)
     }
   }, [])
+  return frame
+}
+function LargeCompanion({ id, size }: { id: Exclude<CompanionId, 'timifi'>; size: number }) {
+  const frame = useWink()
+  return <Companion id={id} color={React.useContext(Accent)} size={size} blink={frame === 2} />
+}
+function WinkingEye({ color }: { color: string }) {
+  const frame = useWink()
   if (frame === 2)
     return (
       <Path
@@ -94,8 +103,17 @@ function WinkingEye({ color }: { color: string }) {
   )
 }
 
-export function Brand({ size }: { size: number }) {
+export function Brand({ size, avatar }: { size: number; avatar?: CompanionId }) {
   const accent = React.useContext(Accent)
+  const current = React.useContext(AvatarContext)
+  const id = avatar || current
+  if (personal && id !== 'timifi' && Object.prototype.hasOwnProperty.call(companions, id)) {
+    return size >= 44 ? (
+      <LargeCompanion id={id} size={size} />
+    ) : (
+      <Companion id={id} size={size} color={accent} />
+    )
+  }
   if (customer)
     return (
       <Image

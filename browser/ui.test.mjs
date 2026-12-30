@@ -48,15 +48,44 @@ for (const width of [390, 1240]) {
             path: resolve(process.env.TIMIFI_TEST_CAPTURE, name + '-' + width + '.png'),
           })
       }
-      let jobs = []
+      const now = Date.now()
+      let jobs = [
+        ['برنامه‌ریزی سفر به شیراز', 'روز اول را از باغ ارم شروع کنیم.', 0],
+        ['ایده برای نام برند', 'چند اسم کوتاه و خوش‌آهنگ پیدا کردم.', 1],
+        ['خلاصهٔ جلسهٔ تیم', 'سه تصمیم مهم جلسه را جدا کردم.', 2],
+        ['مقایسهٔ دو لپ‌تاپ', 'برای کارهای روزمره، شارژدهی مدل دوم بهتر است.', 3],
+        ['برنامهٔ تمرین هفتگی', 'برنامه را برای سه روز در هفته چیدم.', 4],
+        ['معرفی کتاب برای تعطیلات', 'پنج داستان کوتاه و خواندنی دارم.', 10],
+      ].map(([input, text, d], i) => ({
+        id: 'sample-' + i,
+        room: 'sample-room-' + i,
+        input,
+        status: 'done',
+        created: now - d * 86400000 - 130000,
+        version: 1,
+        output: { text, blocks: [] },
+      }))
       const events = [],
         errors = []
       page.on('pageerror', (e) => errors.push(e.message.slice(0, 150)))
       page.setDefaultTimeout(4500)
       let state = { live: false, saved: [] }
-      const image = Buffer.from(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"></svg>',
+      const site = await ctx.newPage()
+      await site.setViewportSize({ width, height: 760 })
+      await site.setContent(`<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8">
+        <style>*{box-sizing:border-box}body{background:#f6f8fc;color:#223456;font:16px sans-serif;margin:0}header{display:flex;justify-content:space-between;background:white;border-bottom:1px solid #e5e9f0;padding:18px 6%}
+        main{margin:12vh auto;padding:28px;width:min(390px,90%);background:white;border-radius:20px;box-shadow:0 10px 45px #2330550a}input,button{width:100%;border:1px solid #ccd4e4;border-radius:9px;font:inherit;padding:12px;margin:8px 0 18px}button{color:white;background:#345dce}p{color:#64748b;line-height:1.9;font-size:14px}</style>
+        <header><b>سایت نمونه</b><span>۷۴۲۵</span></header><main><h2>به حساب خود وارد شوید</h2><p>این صفحه برای آزمایش مرورگر ساخته شده است.</p><label>نشانی ایمیل<input dir="ltr" placeholder="name@example.org"></label><button>ادامه</button></main></html>`)
+      const image = (
+        await site.screenshot({
+          type: 'jpeg',
+          path: process.env.TIMIFI_TEST_CAPTURE
+            ? resolve(process.env.TIMIFI_TEST_CAPTURE, 'sample.jpg')
+            : undefined,
+        })
       ).toString('base64')
+      await site.close()
+      let mobile
       await ctx.route('**/*', async (r) => {
         const url = new URL(r.request().url())
         if (url.href === 'https://accounts.google.com/gsi/client')
@@ -74,6 +103,7 @@ for (const width of [390, 1240]) {
         if (path === 'v1/browser') {
           const body = r.request().postDataJSON()
           events.push(body.op)
+          if (body.op === 'open' || body.op === 'navigate') mobile = body.mobile
           if (body.op === 'open' || body.op === 'navigate')
             state = {
               ...state,
@@ -82,8 +112,9 @@ for (const width of [390, 1240]) {
               shared: false,
               id: 'a'.repeat(32),
               rev: 'b'.repeat(32),
-              width: body.mobile ? 412 : 1080,
-              height: body.mobile ? 660 : 690,
+              mobile: body.mobile,
+              width: body.viewport.width,
+              height: body.viewport.height,
             }
           if (body.op === 'share') state.shared = true
           if (body.op === 'sites')
@@ -204,10 +235,12 @@ for (const width of [390, 1240]) {
         await pin.press('Enter')
         await page.getByRole('button', { name: 'تنظیمات', exact: true }).click()
         if (width < 850) await page.getByRole('button', { name: 'دستیار من', exact: true }).click()
+        await page.getByRole('button', { name: 'آیکن تیمو', exact: true }).click()
         await page.getByLabel('نام دستیار', { exact: true }).fill('نوا')
         await page.getByLabel('عنوان دستیار', { exact: true }).fill('همیار روزانه')
         await choose('ذخیره تغییرات')
-        await page.getByText('نام و عنوان دستیار ذخیره شد.').waitFor()
+        await page.getByText('تغییرات دستیار ذخیره شد.').waitFor()
+        assert.equal(me.preferences.values.assistantIcon, 'robot')
         assert.equal(me.preferences.values.assistantName, 'نوا')
         await shot('profile')
         if (width < 850) await page.getByLabel('برگشت', { exact: true }).click()
@@ -229,27 +262,91 @@ for (const width of [390, 1240]) {
         await page.getByLabel('بستن تنظیمات', { exact: true }).click()
         await page.getByLabel('متن پیام', { exact: true }).waitFor()
         await shot('chat')
+        const history = () => page.getByRole('button', { name: 'گفتگوهای اخیر', exact: true })
+        if (width < 980) await history().click()
+        await page.getByRole('button', { name: 'گفتگوی تازه', exact: true }).last().waitFor()
+        await shot('history')
+        await page.getByRole('button', { name: 'جست‌وجو', exact: true }).click()
+        const search = page.getByLabel('جست‌وجوی گفتگوها')
+        await search.waitFor()
+        await search.fill('شـيراز')
+        assert.equal(await page.getByText('خلاصهٔ جلسهٔ تیم', { exact: true }).count(), 0)
+        await page
+          .getByRole('button', { name: 'باز کردن گفتگو برنامه‌ریزی سفر به شیراز', exact: true })
+          .click()
+        await page.getByText('روز اول را از باغ ارم شروع کنیم.').last().waitFor()
+        if (width >= 980) {
+          await page.getByRole('button', { name: 'پاک کردن جست‌وجو' }).click()
+          await shot('thread')
+          await page.getByRole('button', { name: 'جمع کردن گفتگوها' }).click()
+          await history().click()
+        }
+        await page.getByRole('button', { name: 'گفتگوی تازه', exact: true }).click()
+        const plus = page.getByRole('button', { name: 'افزودن پیوست و ابزارها' })
+        await plus.click()
+        await page.getByRole('button', { name: 'انتخاب عکس' }).waitFor()
+        await shot('plus')
+        for (const [action, name, mimeType, buffer, label] of [
+          ['انتخاب عکس', 'sky.png', 'image/png', readFileSync(resolve(folder, 'timifi.png')), 'sky.jpg'],
+          ['انتخاب فایل', 'list.csv', 'text/csv', Buffer.from('x,y\\n1,2'), 'list.csv'],
+        ]) {
+          const chooser = page.waitForEvent('filechooser', { timeout: 5000 })
+          await page.getByRole('button', { name: action, exact: true }).click()
+          await (await chooser).setFiles({ name, mimeType, buffer })
+          await page.getByRole('button', { name: 'حذف ' + label }).waitFor()
+          if (label === 'sky.jpg') await plus.click()
+        }
+        await shot('attachments')
+        if (width < 500) {
+          const img = page.getByRole('button', { name: 'پیش‌نمایش sky.jpg' })
+          const size = await img.boundingBox()
+          assert.ok(size.height <= 28)
+          await img.tap()
+          await page.getByRole('button', { name: 'بستن عکس' }).tap()
+          const pick = page.waitForEvent('filechooser', { timeout: 5000 })
+          await plus.click()
+          await page.getByRole('button', { name: 'انتخاب فایل' }).click()
+          const long = 'گزارش-آزمایشی-خیلی-بلند-هفته-قبل.pdf'
+          await (
+            await pick
+          ).setFiles({ name: long, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
+          const remove = page.getByRole('button', { name: 'حذف ' + long })
+          await remove.waitFor()
+          const third = await remove.boundingBox()
+          assert.ok(Math.abs(third.y - size.y) < 4 && third.x >= 0 && third.x < width)
+          await shot('three')
+          await remove.tap()
+        }
+        for (const label of ['sky.jpg', 'list.csv'])
+          await page.getByRole('button', { name: 'حذف ' + label }).click()
+        await plus.click()
         await page.getByRole('button', { name: 'مرورگر من', exact: true }).click()
         await page.getByLabel('نشانی سایت').fill('example.org')
         await shot('web')
         assert.equal(await page.getByRole('button', { name: 'دستیار من', exact: true }).count(), 0)
-        await choose('باز کردن سایت')
-        await page.getByText('سایت باز است', { exact: true }).waitFor()
-        await shot('live')
-        assert.deepEqual(events, ['sites', 'info', 'open'])
-        await page.getByText('ذخیرهٔ ورود تا ۱ روز').waitFor()
-        await choose('ورود یا کنترل دستی')
+        await page.getByRole('button', { name: 'باز کردن سایت', exact: true }).click()
         const screen = page.getByLabel('صفحهٔ زندهٔ example.org', { exact: true })
         await screen.waitFor()
+        await shot('live')
+        assert.ok(events.includes('open') && events.includes('frame'))
+        assert.equal(mobile, width < 800)
         const rect = await screen.boundingBox()
-        assert.ok(rect.width > 225 && rect.x >= 0 && rect.x + rect.width <= width + 2)
+        assert.ok(
+          rect.width > width - 55 &&
+            rect.height > 720 &&
+            rect.x >= 0 &&
+            rect.x + rect.width <= width + 2,
+        )
         if (width < 500) await screen.tap({ position: { x: 52, y: 50 } })
         else await screen.click({ position: { x: 52, y: 50 } })
         const field = page.getByLabel('ورودی مستقیم سایت')
         await field.fill('sample')
         assert.equal(await field.getAttribute('type'), 'password')
-        await choose('درج در سایت')
-        await choose('اتصال به گفتگو')
+        await page.getByRole('button', { name: 'درج در سایت', exact: true }).click()
+        await page.getByRole('button', { name: 'اتصال به گفتگو', exact: true }).click()
+        await page.getByText('ذخیرهٔ ورود تا ۱ روز').waitFor()
+        await choose('اتصال')
+        await screen.waitFor({ state: 'hidden' })
         await page.getByText('example.org', { exact: true }).waitFor()
         assert.ok(events.includes('text') && events.includes('share'))
         await page.getByText('نوا', { exact: true }).first().waitFor()

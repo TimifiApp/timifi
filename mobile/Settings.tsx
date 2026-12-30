@@ -14,6 +14,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Accent, colors, Brand, heading } from './identity'
+import { companions, avatarIds, type CompanionId } from './Companions'
 import { T, Btn, s, Icon, dim, edge, ink } from './kit'
 import { Pane, Layout, Glyph, Choice, Surface, Notice, amber, muted, ui, red } from './SettingsUI'
 import { Connections } from './Connections'
@@ -26,7 +27,7 @@ import { fa, type Job, type McpPage, type Options } from './net'
 
 const colorsFa = { iris: 'بنفش', blue: 'آبی', jade: 'یشمی', rose: 'صورتی', graphite: 'ذغالی' }
 const nav = {
-  identity: { label: 'دستیار من', hint: 'نام و عنوان دستیار', icon: 'sparkle' },
+  identity: { label: 'دستیار من', hint: 'چهره، نام و عنوان دستیار', icon: 'sparkle' },
   sessions: { label: 'مدیریت نشست‌ها', hint: 'دستگاه‌ها و ورودهای مرورگر', icon: 'monitor' },
   usage: { label: 'مصرف · Usage', hint: 'توکن‌های ورودی و خروجی', icon: 'usage' },
   connections: { label: 'اتصال‌های MCP', hint: 'سرویس‌ها و دسترسی ابزارها', icon: 'plug' },
@@ -134,11 +135,11 @@ function Navigation({
               {
                 gap: desktop ? 8 : 11,
                 paddingHorizontal: desktop ? 10 : 14,
-                paddingVertical: desktop ? 10 : 15,
-                borderWidth: desktop ? 0 : 1,
+                paddingVertical: desktop ? 6 : 8,
+                borderWidth: 0,
                 borderColor: edge,
-                borderRadius: desktop ? 15 : 19,
-                minHeight: desktop ? 51 : 73,
+                borderRadius: 11,
+                minHeight: desktop ? 38 : 54,
                 backgroundColor: selected
                   ? accent + '12'
                   : pressed || hovered
@@ -148,15 +149,12 @@ function Navigation({
             ]}
           >
             {desktop ? (
-              <Icon name={item.icon} size={21} color={selected ? accent : dim} />
+              <Icon name={item.icon} size={17} color={selected ? accent : dim} />
             ) : (
-              <Glyph name={item.icon} color={menuColor(key)} size={43} />
+              <Glyph name={item.icon} color={menuColor(key)} size={34} />
             )}
             <View style={{ flex: 1, gap: 3 }}>
-              <T
-                bold={selected || !desktop}
-                style={{ fontSize: desktop ? 15 : 16, color: selected ? accent : ink }}
-              >
+              <T bold={selected} style={{ fontSize: desktop ? 14 : 15, color: selected ? accent : ink }}>
                 {item.label}
               </T>
               {!desktop && (
@@ -360,18 +358,24 @@ function AssistantProfile({
 }: Pick<Props, 'values' | 'revision' | 'save' | 'saving' | 'error'> & { back?: () => void }) {
   const accent = useContext(Accent)
   const titleRef = useRef<React.ComponentRef<typeof TextInput>>(null)
-  const [draft, edit] = useState<{ name: string; title: string; revision: number }>()
+  const [draft, edit] = useState<{
+    name: string
+    title: string
+    avatar: CompanionId
+    revision: number
+  }>()
   const [saved, mark] = useState(false)
   const [focus, selectField] = useState('')
   const original = {
     name: values.assistantName || 'تیمیفی',
     title: values.assistantTitle || 'دستیار شخصی',
+    avatar: values.assistantIcon || 'timifi',
     revision,
   }
   const current = draft || original
   const name = current.name.trim() || 'تیمیفی',
     title = current.title.trim() || 'دستیار شخصی'
-  const dirty = original.name !== name || original.title !== title
+  const dirty = original.name !== name || original.title !== title || original.avatar !== current.avatar
   const conflict = dirty && draft && draft.revision !== revision
   const update = (next: typeof original) => {
     edit(next)
@@ -380,7 +384,12 @@ function AssistantProfile({
   async function commit() {
     if (!dirty || saving || conflict) return
     Keyboard.dismiss()
-    if (await save({ assistantName: name, assistantTitle: title }, current.revision)) {
+    if (
+      await save(
+        { assistantName: name, assistantTitle: title, assistantIcon: current.avatar },
+        current.revision,
+      )
+    ) {
       edit(undefined)
       mark(true)
     }
@@ -428,7 +437,7 @@ function AssistantProfile({
           ? 'تنظیمات در دستگاه دیگری تغییر کرد. برای دیدن نسخهٔ تازه، «بارگذاری دوباره» را بزن.'
           : error
       }
-      notice={saved && !dirty ? 'نام و عنوان دستیار ذخیره شد.' : undefined}
+      notice={saved && !dirty ? 'تغییرات دستیار ذخیره شد.' : undefined}
     >
       <View
         style={[
@@ -446,7 +455,7 @@ function AssistantProfile({
             justifyContent: 'center',
           }}
         >
-          <Brand size={56} />
+          <Brand size={56} avatar={current.avatar} />
         </View>
         <View style={{ flex: 1, gap: 3 }}>
           <T bold style={{ fontSize: 21 }} numberOfLines={2}>
@@ -455,6 +464,86 @@ function AssistantProfile({
           <T style={{ color: dim, fontSize: 14, lineHeight: 23 }} numberOfLines={3}>
             {title}
           </T>
+        </View>
+      </View>
+      <View style={{ gap: 9 }}>
+        <View style={s.row}>
+          <T bold style={{ flex: 1, fontSize: 14 }}>
+            آیکن دستیار
+          </T>
+          <T style={{ color: accent, fontSize: 13 }}>{companions[current.avatar]}</T>
+        </View>
+        <View style={{ gap: 6, width: '100%', maxWidth: 350, alignSelf: 'center' }}>
+          {[avatarIds.slice(0, 4), avatarIds.slice(4)].map((group) => (
+            <View
+              key={group[0]}
+              style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}
+            >
+              {group.map((id) => {
+                const label = companions[id],
+                  color = accent + '0B',
+                  selected = current.avatar === id
+                return (
+                  <Pressable
+                    key={id}
+                    accessibilityRole="button"
+                    accessibilityLabel={'آیکن ' + label}
+                    accessibilityState={{ selected, disabled: saving }}
+                    disabled={saving}
+                    onPress={() => {
+                      Keyboard.dismiss()
+                      update({ ...current, avatar: id })
+                    }}
+                    style={({ pressed }) => ({
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '23%',
+                      aspectRatio: 1,
+                      maxWidth: 70,
+                      minHeight: 44,
+                      borderRadius: 22,
+                      backgroundColor: pressed ? color : 'white',
+                      borderWidth: 2,
+                      borderColor: selected ? accent : 'transparent',
+                    })}
+                  >
+                    <View
+                      style={{
+                        width: '91%',
+                        aspectRatio: 1,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRadius: 18,
+                        backgroundColor: selected ? accent + '14' : color,
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      <Brand size={id === 'timifi' ? 33 : 39} avatar={id} />
+                    </View>
+                    {selected && (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          bottom: -2,
+                          right: -2,
+                          borderRadius: 10,
+                          height: 19,
+                          width: 19,
+                          borderColor: 'white',
+                          borderWidth: 2,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: accent,
+                        }}
+                      >
+                        <Icon name="check" color="white" size={11} />
+                      </View>
+                    )}
+                  </Pressable>
+                )
+              })}
+            </View>
+          ))}
         </View>
       </View>
       {field('name', 'نام دستیار', 32, 'تیمیفی')}
@@ -473,16 +562,18 @@ function AssistantProfile({
             label="ذخیره تغییرات"
             icon="check"
             primary
-            style={{ flexGrow: 1, minHeight: 50 }}
+            style={{ minHeight: 40 }}
             disabled={saving || !dirty}
             go={() => void commit()}
           />
           <Btn
             label="پیش‌فرض"
             icon="undo"
-            style={{ borderWidth: 0, backgroundColor: muted, minHeight: 50 }}
-            disabled={saving || (name === 'تیمیفی' && title === 'دستیار شخصی')}
-            go={() => update({ name: 'تیمیفی', title: 'دستیار شخصی', revision })}
+            style={{ borderWidth: 0, backgroundColor: 'transparent', minHeight: 40 }}
+            disabled={
+              saving || (name === 'تیمیفی' && title === 'دستیار شخصی' && current.avatar === 'timifi')
+            }
+            go={() => update({ name: 'تیمیفی', title: 'دستیار شخصی', avatar: 'timifi', revision })}
           />
         </View>
       )}

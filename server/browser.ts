@@ -11,6 +11,9 @@ const id = z.string().regex(/^[a-f0-9]{32}$/),
   url = z.string().min(1).max(1200)
 const base = { room, id },
   live = { ...base, rev }
+const viewport = z
+  .strictObject({ width: z.int().min(300).max(1600), height: z.int().min(240).max(1100) })
+  .optional()
 export const manual = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('info'), room }),
   z.strictObject({ op: z.literal('sites'), room }),
@@ -19,6 +22,7 @@ export const manual = z.discriminatedUnion('op', [
     room,
     url,
     mobile: z.boolean(),
+    viewport,
     restore: z.boolean().optional(),
   }),
   z.strictObject({ op: z.literal('forget'), room, origin: url }),
@@ -26,6 +30,8 @@ export const manual = z.discriminatedUnion('op', [
   z.strictObject({
     op: z.literal('frame'),
     ...base,
+    mobile: z.boolean().optional(),
+    viewport,
     seen: z
       .string()
       .regex(/^[a-f0-9]{64}$/)
@@ -35,8 +41,8 @@ export const manual = z.discriminatedUnion('op', [
   z.strictObject({
     op: z.literal('tap'),
     ...live,
-    x: z.int().min(0).max(1080),
-    y: z.int().min(0).max(690),
+    x: z.int().min(0).max(1600),
+    y: z.int().min(0).max(1100),
   }),
   z.strictObject({ op: z.literal('scroll'), ...live, dy: z.int().min(-1500).max(1500) }),
   z.strictObject({ op: z.literal('key'), ...live, key: z.enum(['Enter', 'Tab', 'Backspace']) }),

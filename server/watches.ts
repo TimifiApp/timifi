@@ -108,7 +108,7 @@ export async function personalHistory(ctx: Ctx, now = Date.now()) {
   if (!isPersonal(ctx)) throw Error('DENIED')
   return rows(
     `WITH recent AS (
-    SELECT id FROM jobs WHERE account=? AND generation=? ORDER BY created DESC LIMIT 80
+    SELECT id FROM jobs WHERE account=? AND generation=? ORDER BY created DESC,id DESC LIMIT 80
  ), watching AS (
     SELECT id,room,created FROM watches WHERE account=? AND generation=? AND status IN ('active','sent')
     ORDER BY CASE WHEN status='active' THEN 0 ELSE 1 END,seen,changed DESC LIMIT 40
@@ -118,7 +118,7 @@ export async function personalHistory(ctx: Ctx, now = Date.now()) {
  )
  SELECT * FROM jobs WHERE account=? AND generation=? AND
  (id IN (SELECT id FROM pinned) OR status IN ('running','writing','approved','queued') OR (status='review' AND until_at>?))
- ORDER BY created DESC`,
+ ORDER BY created DESC,id DESC`,
     ctx.name,
     ctx.generation,
     ctx.name,

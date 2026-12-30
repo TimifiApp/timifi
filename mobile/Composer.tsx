@@ -2,6 +2,7 @@ import React, { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { Platform, TextInput, View } from 'react-native'
 import { Accent } from './identity'
 import { Btn, dim, edge, ink, s, shadow } from './kit'
+import { AttachMenu, Chips, type Attach } from './Attachments'
 import { fieldHeight, rtl, submitKey } from './chatRules'
 
 const web = Platform.OS === 'web'
@@ -11,16 +12,17 @@ type InputProps = {
   send: () => void
   enter: boolean
   disabled: boolean
+  ready?: boolean
   limit?: number
   focus?: (value: boolean) => void
 }
-export function MessageField({ value, change, send, enter, disabled, focus, limit }: InputProps) {
+export function MessageField({ value, change, send, enter, disabled, focus, limit, ready }: InputProps) {
   const accent = useContext(Accent)
   const ref = useRef<React.ComponentRef<typeof TextInput>>(null)
   const [height, resize] = useState(46)
   const dir = rtl(value) ? 'rtl' : 'ltr'
   const submit = () => {
-    if (!disabled && value.trim()) send()
+    if (!disabled && (ready || value.trim())) send()
   }
   useLayoutEffect(() => {
     if (!web || !ref.current) return
@@ -67,7 +69,7 @@ export function MessageField({ value, change, send, enter, disabled, focus, limi
       numberOfLines={web ? 1 : undefined}
       maxLength={limit}
       onChangeText={change}
-      placeholder="پیامت رو بنویس…"
+      placeholder={ready ? 'دربارهٔ پیوست بپرس…' : 'پیامت رو بنویس…'}
       placeholderTextColor={dim}
       onFocus={() => focus?.(true)}
       onBlur={() => focus?.(false)}
@@ -98,68 +100,76 @@ export function MessageField({ value, change, send, enter, disabled, focus, limi
     />
   )
 }
-export function Composer(props: InputProps & { dictate: () => void; browser?: () => void }) {
+export function Composer(props: InputProps & { dictate: () => void; attach?: Attach }) {
   const [focus, setFocus] = useState(false)
   const accent = useContext(Accent)
-  const hasText = !!props.value.trim()
+  const [loading, wait] = useState(false)
+  const hasText = !!props.value.trim() || !!props.attach?.files.length
+  const attached = props.attach?.files.length || 0
   return (
     <View
       style={[
-        s.row,
         shadow,
         {
-          alignItems: 'flex-end',
+          alignItems: 'stretch',
           width: '100%',
           maxWidth: 750,
           backgroundColor: 'white',
-          padding: 7,
+          padding: 5,
           gap: 2,
-          borderRadius: 27,
+          borderRadius: 24,
           borderWidth: 1,
           borderColor: focus ? accent + '90' : edge,
           shadowColor: focus ? accent : ink,
-          shadowOpacity: focus ? 0.14 : 0.07,
+          shadowOpacity: focus ? 0.07 : 0.035,
         },
       ]}
     >
-      <MessageField {...props} focus={setFocus} limit={3500} />
-      {props.browser && (
-        <Btn
-          icon="globe"
-          round
-          label="مرورگر من"
-          go={props.browser}
-          color={accent}
-          style={{
-            borderWidth: 0,
-            backgroundColor: accent + '0B',
-            width: 43,
-            height: 44,
-            marginBottom: 1,
-            marginHorizontal: 3,
-          }}
-        />
+      {!!props.attach && !!attached && (
+        <View style={{ paddingHorizontal: 6 }}>
+          <Chips
+            files={props.attach.files}
+            remove={
+              props.disabled || loading
+                ? undefined
+                : (i) => {
+                    props.attach!.change(props.attach!.files.filter((_, idx) => idx !== i))
+                    props.attach!.error('')
+                  }
+            }
+          />
+        </View>
       )}
-      {hasText && (
+      <View style={[s.row, { gap: 3, alignItems: 'flex-end' }]}>
+        {props.attach && <AttachMenu attach={props.attach} loading={loading} wait={wait} />}
+        <MessageField
+          {...props}
+          disabled={props.disabled || loading}
+          ready={!!attached}
+          focus={setFocus}
+          limit={3500}
+        />
+        {hasText && (
+          <Btn
+            round
+            label="ادامه با صدا"
+            icon="mic"
+            style={{ borderWidth: 0 }}
+            color={dim}
+            disabled={props.disabled || loading}
+            go={props.dictate}
+          />
+        )}
         <Btn
           round
-          label="ادامه با صدا"
-          icon="mic"
-          style={{ borderWidth: 0 }}
-          color={dim}
-          disabled={props.disabled}
-          go={props.dictate}
+          primary
+          label={hasText ? 'ارسال' : 'پیام صوتی'}
+          icon={hasText ? 'send' : 'mic'}
+          disabled={props.disabled || loading}
+          go={hasText ? props.send : props.dictate}
+          style={{ width: 41, height: 41, minHeight: 41, borderRadius: 21, marginBottom: 2 }}
         />
-      )}
-      <Btn
-        round
-        primary
-        label={hasText ? 'ارسال' : 'پیام صوتی'}
-        icon={hasText ? 'send' : 'mic'}
-        disabled={props.disabled}
-        go={hasText ? props.send : props.dictate}
-        style={{ width: 46, height: 46 }}
-      />
+      </View>
     </View>
   )
 }

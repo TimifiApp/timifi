@@ -4,6 +4,10 @@ import { digest } from './vault.mjs'
 import { inspect, focusKind } from './surface.mjs'
 const nonce = () => randomBytes(16).toString('hex')
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const mobileUA = (browser) =>
+  'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/' +
+  browser.version() +
+  ' Mobile Safari/537.36'
 const current = (s) => s.context.pages().at(-1)
 const origin = (s) => {
   try {
@@ -85,13 +89,17 @@ export class Engine {
     const u = address(url)
     if (this.tabs.size >= 2) fail('busy')
     const storageState = user && restore ? this.vault.get(owner, digest(u.origin)).state : undefined
-    const viewport = mobile ? { width: 412, height: 660 } : { width: 1080, height: 690 }
+    const viewport =
+      (user && q.viewport) || (mobile ? { width: 412, height: 660 } : { width: 1080, height: 690 })
     const s = {
       id: nonce(),
       session: user ? q.session : '',
       room: '',
       allowed: '',
       at: Date.now(),
+      mobile,
+      originalMobile: mobile,
+      overrides: new WeakMap(),
       ...viewport,
     }
     try {
@@ -103,6 +111,7 @@ export class Engine {
         locale: 'fa-IR',
         isMobile: mobile,
         hasTouch: mobile,
+        ...(mobile ? { userAgent: mobileUA(this.browser) } : {}),
         timezoneId: 'Asia/Tehran',
         serviceWorkers: 'block',
         permissions: [],
@@ -161,18 +170,57 @@ export class Engine {
       origin: s ? origin(s) : '',
       width: s?.width,
       height: s?.height,
+      mobile: s?.mobile,
       shared: !!s?.room && s.room === q.room,
       other: !!s?.room && s.room !== q.room,
       locked: !!s?.session && s.session !== q.session,
       saved: this.vault.list(q.owner),
     }
   }
+  // Adapt an existing tab in place on takeover. Never reload a form or replay a POST.
+  async fit(s, p, q) {
+    const mobile = q.mobile ?? s.mobile
+    const { width, height } = q.viewport || s
+    const changed = mobile !== s.mobile || width !== s.width || height !== s.height
+    const resized = p.viewportSize()?.width !== width || p.viewportSize()?.height !== height
+    if (resized) await p.setViewportSize({ width, height })
+    let device = s.overrides.get(p)
+    if (!device && mobile !== s.originalMobile) {
+      const client = await s.context.newCDPSession(p)
+      device = { client }
+      s.overrides.set(p, device)
+    }
+    if (device && (resized || changed || device.mobile !== mobile)) {
+      const { client } = device
+      if (device.mobile !== mobile) {
+        const userAgent = mobile
+          ? mobileUA(this.browser)
+          : (await client.send('Browser.getVersion')).userAgent
+        await client.send('Emulation.setUserAgentOverride', { userAgent })
+        await client.send('Emulation.setTouchEmulationEnabled', { enabled: mobile })
+      }
+      await client.send('Emulation.setDeviceMetricsOverride', {
+        width,
+        height,
+        mobile,
+        deviceScaleFactor: 1,
+        screenWidth: width,
+        screenHeight: height,
+      })
+      device.mobile = mobile
+    }
+    if (changed || resized) {
+      Object.assign(s, { width, height, mobile })
+      revision(s)
+    }
+  }
   async capture(s, q) {
-    const p = current(s),
-      rev = s.rev
+    const p = current(s)
+    await this.fit(s, p, q)
+    const rev = s.rev
     const host = origin(s)
     if (!host) fail('loading')
-    const image = await p.screenshot({ type: 'jpeg', quality: 64, timeout: 4000 })
+    const image = await p.screenshot({ type: 'jpeg', quality: 78, timeout: 4000 })
     const keyboard = await focusKind(p)
     if (rev !== s.rev || p !== current(s) || origin(s) !== host) fail('loading')
     const stamp = digest(image)
@@ -254,9 +302,11 @@ export class Engine {
       take(s)
       s.session = session
       s.at = Date.now()
+      if (same) await this.fit(s, current(s), q)
       if (!same) {
         const page = await s.context.newPage()
         try {
+          await this.fit(s, page, q)
           await page.goto(target.href, { waitUntil: 'domcontentloaded' })
           if (current(s) !== page || !origin(s)) fail('loading')
         } catch (e) {
@@ -358,7 +408,7 @@ export class Engine {
       else await p.goBack({ waitUntil: 'domcontentloaded' })
     } else if (op === 'reload') await p.reload({ waitUntil: 'domcontentloaded' })
     else fail('unknown')
-    await pause(220)
+    await pause(op === 'scroll' ? 65 : 160)
     return this.capture(s, q)
   }
 }

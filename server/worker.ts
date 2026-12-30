@@ -4,6 +4,7 @@ import { context } from './config.ts'
 import { run } from './agent.ts'
 import { isPersonal } from './personal.ts'
 import { runWatches } from './watches.ts'
+import { cleanFiles, loadParts } from './attachments.ts'
 
 const message = (text: string) => JSON.stringify({ text, blocks: [] })
 export async function step() {
@@ -30,12 +31,16 @@ export async function step() {
     if (ctx.generation !== job.generation || (writing && Number(job.until_at) < Date.now()))
       throw Error('DENIED')
     const signal = AbortSignal.timeout(isPersonal(ctx) ? 165000 : 45000)
+    const payload = JSON.parse(job.payload)
     const result = await run(
       ctx,
       job.room,
-      JSON.parse(job.payload),
+      payload,
       writing ? JSON.parse(job.pending) : null,
       signal,
+      isPersonal(ctx) && payload.digest && !writing
+        ? await loadParts(ctx.name, job.id, payload.digest)
+        : undefined,
     )
     signal.throwIfAborted()
     const { pending, ...output } = result
@@ -62,6 +67,7 @@ export async function step() {
         : 'provider or connection error',
     )
     const hints: Record<string, string> = {
+      ATTACHMENT_EXPIRED: 'فایل دیگر در دسترس نیست. دوباره آن را بفرست.',
       CODEX_LOGIN: 'اتصال به حساب ChatGPT برقرار نیست. ورود سرور را بررسی کن.',
       CODEX_TIMEOUT: 'پاسخ بیش از حد طول کشید. کمی بعد دوباره امتحان کن.',
       CODEX_LIMIT: 'به محدودیت استفاده رسیدی. بعداً دوباره امتحان کن.',
@@ -82,11 +88,20 @@ export async function step() {
       job.status,
     )
   }
+  if (process.env.TIMIFI_ENV === 'personal' && job.payload.includes('"digest"'))
+    await rows('DELETE FROM personal_files WHERE account=? AND job=?', job.account, job.id)
   return true
 }
 if (import.meta.main) {
   await init()
-  if (process.env.TIMIFI_ENV === 'personal') runWatches()
+  if (process.env.TIMIFI_ENV === 'personal') {
+    runWatches()
+    await cleanFiles()
+    setInterval(
+      () => void cleanFiles().catch(() => console.warn('Attachment cleanup failed')),
+      3600000,
+    ).unref()
+  }
   console.log('Worker ready')
   for (;;) {
     try {

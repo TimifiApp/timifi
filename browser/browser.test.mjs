@@ -152,7 +152,25 @@ test(
     await run('stop', { id })
     assert.equal(engine.browser, null)
     const next = await run('open', { restore: true, mobile: false })
-    await run('share', { id: next.id, rev: next.rev })
+    const restored = engine.tabs.get(owner).context.pages()[0]
+    for (const [mobile, width] of [
+      [true, 390],
+      [false, 1204],
+    ]) {
+      const frame = await run('frame', { id: next.id, mobile, viewport: { width, height: 740 } })
+      assert.equal(frame.mobile, mobile)
+      assert.equal(frame.width, width)
+      assert.deepEqual(
+        await restored.evaluate(() => [
+          innerWidth,
+          navigator.maxTouchPoints > 0,
+          /Mobile/.test(navigator.userAgent),
+        ]),
+        [width, mobile, mobile],
+      )
+    }
+    await assert.rejects(run('share', { id: next.id, rev: next.rev }), /stale/)
+    await run('share', { id: next.id, rev: (await run('info')).rev })
     assert.match((await run('read')).text, /Ready/)
     await run('forget', { origin: url })
     await run('stop', { id: next.id })

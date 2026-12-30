@@ -129,5 +129,79 @@ test('the ChatGPT connector only works in the isolated owner profile', async (t)
   assert.deepEqual((await me()).preferences.values, saved.values)
   const reset = await post((await me()).preferences.revision, { assistantName: '', assistantTitle: '' })
   assert.deepEqual(reset.json().values, legacy.values)
+  assert.equal(legacy.values.assistantIcon, 'timifi')
+  assert.equal(
+    (await post(reset.json().revision, { assistantIcon: 'https://example.org/p.png' })).statusCode,
+    400,
+  )
+  assert.equal((await post(reset.json().revision, { assistantIcon: 'spark' })).statusCode, 200)
+  assert.equal((await me()).preferences.values.assistantIcon, 'spark')
   assert.equal((await me()).scope, login.me.scope)
+  const { loadParts, cleanFiles } = await import('../attachments.ts')
+  const id = crypto.randomUUID(),
+    room = crypto.randomUUID()
+  const data = Buffer.from('label,price\nexample,13571').toString('base64')
+  const send = (name: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/v1/jobs',
+      headers,
+      payload: {
+        id,
+        room,
+        input: { kind: 'text', text: 'جمع کن' },
+        attachments: [{ name, kind: 'text', data }],
+      },
+    })
+  assert.equal((await send('file.exe')).statusCode, 422)
+  const job = await send('list.csv')
+  assert.equal(job.statusCode, 200)
+  assert.equal(job.json().files[0].name, 'list.csv')
+  const digest = (
+    await rows('SELECT digest FROM personal_files WHERE account=? AND job=?', owner.name, id)
+  )[0].digest
+  const files = await loadParts(owner.name, id, digest)
+  assert.match(files[0].text!, /13571/)
+  await assert.rejects(loadParts('other', id, digest), /EXPIRED/)
+  await assert.rejects(loadParts(owner.name, id, 'other'), /EXPIRED/)
+  const archive = await app.inject({
+    url: '/v1/jobs?before=' + (Date.now() + 5000) + '&cursor=' + id,
+    headers,
+  })
+  assert.equal(archive.json()[0].id, id)
+  assert.ok(
+    !archive.body.includes('13571') && !archive.body.includes(data) && !archive.body.includes(digest),
+  )
+  const response = await runPersonal(
+    owner,
+    room,
+    'جمع کن',
+    null,
+    new AbortController().signal,
+    {
+      model: async (_ctx, _history, _prompt, _signal, _preferences, mcp) => {
+        assert.match(JSON.stringify(mcp), /13571/)
+        return {
+          text: 'ok',
+          openSettings: true,
+          action: 'none',
+          changes: { assistantName: 'Other' },
+          argumentsJson: '{}',
+          target: '',
+        }
+      },
+      edit: async () => {
+        throw Error('no edit')
+      },
+      call: async () => {
+        throw Error('no call')
+      },
+    },
+    files,
+  )
+  assert.deepEqual(response, { text: 'ok', blocks: [] })
+  assert.equal((await me()).preferences.values.assistantName, legacy.values.assistantName)
+  await rows("UPDATE jobs SET status='done' WHERE id=?", id)
+  await cleanFiles()
+  await assert.rejects(loadParts(owner.name, id, digest), /EXPIRED/)
 })

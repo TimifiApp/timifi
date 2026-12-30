@@ -11,6 +11,27 @@ import assert from 'node:assert/strict'
 import { submitKey, fieldHeight, rtl, safeHref } from './chatRules.ts'
 import { lex, highlight, languageOf } from './markdown.ts'
 import { activity } from './activity.ts'
+import { conversationIndex } from './conversationIndex.ts'
+
+test('history groups rooms and matches Persian spelling, numerals and earlier replies', () => {
+  const now = new Date(2026, 7, 2, 12).getTime()
+  const jobs = [
+    { room: 'a', created: now - 86400000, input: 'سلام', output: { text: 'آماده‌ام' } },
+    { room: 'b', created: now - 30000, input: 'شیراز' },
+    { room: 'a', created: now - 20000, input: '**کتاب ۳**', output: { text: 'روزنامه‌نگار' } },
+    { room: 'a', created: now, input: 'ادامه بده' },
+  ]
+  const list = conversationIndex(jobs, '', now)
+  assert.deepEqual(
+    list.map((j) => j.title),
+    ['کتاب ۳', 'شیراز'],
+  )
+  assert.equal(list[0].group, 0)
+  for (const q of ['كتاب ٣', 'کتاب3', 'روزنامه نگار'])
+    assert.equal(conversationIndex(jobs, q, now)[0].room, 'a')
+  assert.equal(conversationIndex(jobs, 'شـيراز', now)[0].room, 'b')
+  assert.equal(conversationIndex(jobs, 'اصفهان', now).length, 0)
+})
 
 test('home prioritizes approvals, new results and running tasks with one row per other room', () => {
   const job = (room, status, created = 1) => ({ room, status, created, input: 'موضوع ' + room })

@@ -328,10 +328,11 @@ export async function run(
   i: Input,
   confirmed: Side | null,
   signal: AbortSignal,
+  files?: import('./attachments.ts').Part[],
 ): Promise<Reply> {
   if (ctx.member || ctx.chat?.baseUrl === 'local:codex') {
     if (i.kind !== 'text') throw Error('DENIED')
-    return runPersonal(ctx, room, i.text, confirmed, signal)
+    return runPersonal(ctx, room, i.text, confirmed, signal, undefined, files)
   }
   const tools = await catalog(ctx)
   try {

@@ -1,14 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
+import { jwtVerify, type JWTVerifyGetKey } from 'jose'
+import { googleKeys as keys } from './googleKeys.ts'
 import { z } from 'zod'
 import { context, type Ctx } from './config.ts'
 import { one, rows, hash, token } from './db.ts'
 import { isPersonal } from './personal.ts'
 
-const keys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'), {
-  timeoutDuration: 5500,
-  cooldownDuration: 30000,
-})
 function client() {
   const id = process.env.TIMIFI_GOOGLE_CLIENT_ID || ''
   return /^[0-9]+-[a-z0-9_-]+\.apps\.googleusercontent\.com$/i.test(id) ? id : null

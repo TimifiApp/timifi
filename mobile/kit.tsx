@@ -20,6 +20,17 @@ export const green = primary,
   edge = personal ? '#E6E6EE' : '#e2ebe5',
   paper = personal ? '#FCFCFE' : '#fafbf8'
 const paths: Record<string, string> = {
+  more: 'M5 12h.2M12 12h.2M19 12h.2M5 11.5v1m7-1v1m7-1v1',
+  link: 'M13 6l2-2a5 5 0 0 1 7 7l-4 4a5.1 5.1 0 0 1-7 0M11 18l-2 2a5 5 0 0 1-7-7l4-4a5.1 5.1 0 0 1 7 0M9 15l6-6',
+  erase: 'M9 5h12v14H9l-7-7zM12 9l6 6m0-6l-6 6',
+  tab: 'M4 12h12m-6-6 6 6-6 6M20 5v14',
+  pinStar: 'M12 3l2.8 5.9L21 10l-4.6 4.6 1.1 6.4-5.5-3.2L6.5 21l1-6.4L3 10l6.2-1.1Z',
+  picture:
+    'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM3 16l6-6 5 5 3-3 4 4M15 8a1 1 0 1 0 2 0 1 1 0 1 0-2 0',
+  camera: 'M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  document: 'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h5',
+  panel: 'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM14 4v16m3-12h1m-1 4h1',
+  search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5',
   sparkle:
     'M10 4c.8 5.6 2.4 7.2 8 8-5.6.8-7.2 2.4-8 8-.8-5.6-2.4-7.2-8-8 5.6-.8 7.2-2.4 8-8ZM19 2v5m-2.5-2.5h5M19 17v4m-2-2h4',
   phone: 'M7 4a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2zM11 19h2',
@@ -145,6 +156,7 @@ export function Btn({
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled}
+      {...(Platform.OS === 'web' && round ? { title: label } : {})}
       onPress={go}
       style={({ pressed }) => [
         s.btn,
@@ -154,7 +166,7 @@ export function Btn({
         { opacity: disabled ? 0.45 : pressed ? 0.66 : 1 },
       ]}
     >
-      {icon && <Icon name={icon} size={round ? 22 : 19} color={tint} />}
+      {icon && <Icon name={icon} size={round ? 19 : 17} color={tint} />}
       {!round && (
         <T bold style={{ color: tint, fontSize: 14, textAlign: 'center' }}>
           {label}
@@ -232,9 +244,11 @@ export const s = StyleSheet.create({
     backgroundColor: '#fff',
   },
   round: {
-    borderRadius: 30,
-    width: 45,
-    height: 45,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    borderRadius: 13,
+    width: 42,
+    height: 44,
     minHeight: 44,
     paddingHorizontal: 0,
     paddingVertical: 0,

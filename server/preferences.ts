@@ -3,7 +3,11 @@ import { one } from './db.ts'
 
 // Chat and the settings panel share the same closed set of owner preferences.
 // No settings in this document can select a tool, provider or account.
-const identity = { assistantName: 'تیمیفی', assistantTitle: 'دستیار شخصی' }
+const identity = {
+  assistantName: 'تیمیفی',
+  assistantTitle: 'دستیار شخصی',
+  assistantIcon: 'timifi' as const,
+}
 // Empty text restores a default. A missing patch field leaves that label untouched.
 function label(limit: number, fallback: string) {
   return z
@@ -18,6 +22,7 @@ function label(limit: number, fallback: string) {
     )
 }
 const schema = z.strictObject({
+  assistantIcon: z.enum(['timifi', 'robot', 'orbit', 'spark', 'pixel', 'echo', 'nova', 'pilot']),
   browserDays: z.enum(['1', '7', '30']),
   assistantName: label(32, identity.assistantName),
   assistantTitle: label(64, identity.assistantTitle),

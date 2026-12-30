@@ -1,5 +1,8 @@
 import { Accent, heading, colors, personal, primary, customer } from './identity'
+import { AvatarContext } from './Companions'
 import { RichText, Copy } from './RichText'
+import { Chips, fileLabels } from './Attachments'
+import type { Upload } from './net'
 import { Composer } from './Composer'
 import { GoogleButton, type GoogleProof } from './GoogleButton'
 import { BrowserWindow } from './Browser'
@@ -8,12 +11,13 @@ import { languageOf } from './markdown'
 import { Settings } from './Settings'
 import { WatchCenter } from './WatchCenter'
 import { activity, type WatchItem } from './activity'
+import { Conversations } from './Conversations'
 import { ActivityList } from './ActivityList'
 import { canUseKey, signInKey, type LoginResult } from './loginKey'
 import { useOutstanding, PendingButton } from './Review'
 import { reviewBlock } from './permissionRules'
 import type { Options, Preferences, McpPage } from './net'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState, useMemo } from 'react'
 import {
   ActivityIndicator,
   Animated,
@@ -308,6 +312,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const enter = options?.enterToSend ?? true
   const savingLock = useRef(false)
   const retryRequest = useRef<{ room: string; value: string; id: string } | null>(null)
+  const [uploads, setUploads] = useState<Record<string, Upload[]>>({})
+  const files = uploads[room] || []
+  const attach = (value: Upload[]) => setUploads((old) => ({ ...old, [room]: value }))
   const drafts = useRef(new Map<string, string>())
   function switchRoom(next: string) {
     if (next !== room) {
@@ -375,11 +382,26 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     log = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const position = useRef({ height: 0, y: 0, view: 0 })
   const scope = useRef(me.scope)
-  const { width, height } = useWindowDimensions(),
+  const [collapsed, collapse] = useState(false)
+  const [archive, extend] = useState<{ list: Job[]; done: boolean }>({ list: [], done: false })
+  const history = useMemo(
+    () =>
+      archive.list.length
+        ? [...new Map([...archive.list, ...jobs].map((j) => [j.id, j])).values()].sort(
+            (a, b) => a.created - b.created,
+          )
+        : jobs,
+    [jobs, archive],
+  )
+  const { width: viewportWidth, height } = useWindowDimensions(),
+    desktop = viewportWidth >= 980 && height >= 510,
+    docked = desktop && !collapsed && dialog !== 'history',
+    panelWidth = viewportWidth >= 1280 ? 286 : 256,
+    width = viewportWidth - (docked ? panelWidth : 0),
     wide = width >= 720 && height >= 630,
     small = height < 670 || width <= 350,
     landscape = height < 470
-  const items = jobs.filter((j) => j.room === room),
+  const items = history.filter((j) => j.room === room),
     front = !items.length && !busy
   const voice = dialog === 'voice'
   const overview = !!prefs && front && !voice && !kbd && !landscape
@@ -412,6 +434,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         scope.current = info.scope
         report([])
         drafts.current.clear()
+        setUploads({})
+        extend({ list: [], done: false })
         setRoom(uuid())
         type('')
         dismiss()
@@ -518,7 +542,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     setVoiceTitle('میکروفون')
     show('voice')
   }
-  async function send(input: Turn) {
+  async function send(input: Turn, media: Upload[] = []) {
     if (lock.current || disabled) return
     if (
       me.preferences &&
@@ -542,13 +566,14 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       retry && retry.room === room && input.kind === 'text' && retry.value === input.text
         ? retry.id
         : uuid()
-    const body = { id, room, input }
+    const body = { id, room, input, ...(media.length ? { attachments: media } : {}) }
     if (input.kind === 'text') {
       type('')
       update({
         id,
         room,
         input: input.text,
+        files: fileLabels(media),
         status: 'sending',
         created: Date.now(),
         until: null,
@@ -566,6 +591,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         job = await apiCall<Job>('jobs', body)
       }
       retryRequest.current = null
+      if (media.length) attach([])
       drafts.current.delete(room)
       update(job)
     } catch (e) {
@@ -667,532 +693,570 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         send={(v) => {
           type(v)
           dismiss()
-          void send({ kind: 'text', text: v.trim() })
+          void send({ kind: 'text', text: v.trim() }, files)
         }}
       />
     ) : (
       <Composer
-        browser={prefs ? openWeb : undefined}
+        key={room}
+        attach={
+          prefs
+            ? {
+                files,
+                change: (next) => {
+                  retryRequest.current = null
+                  attach(next)
+                },
+                error: fail,
+                browser: openWeb,
+                disabled,
+                active: !dialog,
+              }
+            : undefined
+        }
         value={text}
         change={type}
         enter={enter}
         disabled={disabled}
         dictate={dictate}
         send={() => {
-          if (text.trim()) void send({ kind: 'text', text: text.trim() })
+          if (text.trim() || files.length)
+            void send({ kind: 'text', text: text.trim() || 'این پیوست‌ها رو بررسی کن.' }, files)
         }}
       />
     )
-  const rooms = [...new Map(jobs.map((j) => [j.room, j])).values()].sort((a, b) => b.created - a.created)
+  async function earlier() {
+    const bound = archive.list.length ? archive.list.at(-1) : jobs.at(-80)
+    if (!bound) return
+    const current = scope.current
+    try {
+      const result = await apiCall<Job[]>(
+        'jobs?before=' + bound.created + '&cursor=' + encodeURIComponent(bound.id),
+      )
+      if (!active.current || current !== scope.current) return
+      extend((old) => ({ list: [...old.list, ...result], done: result.length < 80 }))
+    } catch (e) {
+      if (e instanceof NetworkError && e.status === 401) logout()
+      throw e
+    }
+  }
+  const conversations = (side: boolean) => (
+    <Conversations
+      key={me.scope}
+      docked={side}
+      size={panelWidth}
+      disabled={voice || busy}
+      open={switchRoom}
+      close={side ? () => collapse(true) : dismiss}
+      room={room}
+      jobs={history}
+      watches={watches}
+      reviews={reviews}
+      more={prefs && !archive.done && (jobs.length >= 80 || archive.list.length) ? earlier : undefined}
+    />
+  )
   return (
-    <Accent.Provider value={green}>
-      {front && <Backdrop />}
-      <SafeAreaView style={{ flex: 1 }}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={{ flex: 1 }}
-        >
-          <View
-            style={[
-              s.row,
-              styles.head,
-              {
-                paddingHorizontal: wide ? 38 : width < 365 ? 7 : 14,
-                paddingVertical: small ? 8 : 13,
-                gap: width < 420 ? 4 : 9,
-              },
-            ]}
+    <AvatarContext.Provider value={options?.assistantIcon || 'timifi'}>
+      <Accent.Provider value={green}>
+        {front && <Backdrop />}
+        <SafeAreaView style={{ flex: 1, flexDirection: 'row-reverse' }}>
+          {docked && conversations(true)}
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={{ flex: 1, minWidth: 0 }}
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="حساب من"
-              disabled={voice}
-              style={[s.row, { flex: 1, minWidth: 0, gap: small ? 4 : 9 }]}
-              onPress={() => {
-                Keyboard.dismiss()
-                show('account')
-              }}
+            <View
+              style={[
+                s.row,
+                styles.head,
+                {
+                  paddingHorizontal: wide ? 38 : width < 365 ? 7 : 14,
+                  paddingVertical: small ? 8 : 13,
+                  gap: width < 420 ? 4 : 9,
+                },
+              ]}
             >
-              <View style={[styles.mark, { backgroundColor: green + '0D' }]}>
-                <Hero size={29} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <T bold numberOfLines={1} style={{ fontSize: 16 }}>
-                  {assistantName}
-                </T>
-                <T numberOfLines={1} style={{ color: dim, fontSize: 12 }}>
-                  {assistantTitle}
-                </T>
-              </View>
-            </Pressable>
-            {prefs && (
-              <WatchCenter
-                key={me.scope}
-                token={token}
-                open={dialog === 'watches'}
-                disabled={busy || voice}
-                report={report}
-                viewRef={viewWatch}
-                toggle={(v) => {
-                  Keyboard.dismiss()
-                  show(v ? 'watches' : '')
-                }}
-                reload={refresh}
-                room={switchRoom}
-                changed={
-                  jobs.filter((j) => j.output?.tracking || j.output?.notification).at(-1)?.id || ''
-                }
-              />
-            )}
-            {prefs && (
-              <Btn
-                round
-                label="تنظیمات"
-                icon="settings"
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="حساب من"
                 disabled={voice}
-                go={openSettings}
-                style={{ borderWidth: 0, backgroundColor: green + '0D' }}
-              />
-            )}
-            <Btn
-              round
-              disabled={voice || busy}
-              label="گفتگوهای اخیر"
-              icon="history"
-              go={() => show('history')}
-            />
-            <Btn
-              round
-              label="گفتگوی تازه"
-              disabled={busy || voice}
-              icon="edit"
-              go={() => switchRoom(uuid())}
-            />
-          </View>
-          {prefs && !overview && !voice && unread > 0 && (
-            <View
-              style={{
-                alignSelf: 'center',
-                width: '100%',
-                maxWidth: 780,
-                paddingHorizontal: 14,
-                paddingBottom: 7,
-              }}
-            >
-              <Btn
-                icon="bell"
-                label={fa(unread) + ' نتیجهٔ جدید · مشاهدهٔ پیگیری‌ها'}
-                style={{ backgroundColor: green + '10', borderWidth: 0 }}
-                go={() => {
+                style={[s.row, { flex: 1, minWidth: 0, gap: small ? 4 : 9 }]}
+                onPress={() => {
                   Keyboard.dismiss()
-                  show('watches')
+                  show('account')
                 }}
-              />
-            </View>
-          )}
-          {prefs && !overview && !voice && reviews.length > 0 && (
-            <View
-              style={{
-                alignSelf: 'center',
-                width: '100%',
-                maxWidth: 780,
-                paddingHorizontal: 14,
-                paddingBottom: 6,
-              }}
-            >
-              <PendingButton
-                count={reviews.length}
-                go={() => {
-                  Keyboard.dismiss()
-                  show('pending')
-                }}
-              />
-            </View>
-          )}
-          {wide && front && <View style={{ flex: 1 }} />}
-          {front ? (
-            <View
-              style={{
-                flex: wide ? undefined : 1,
-                justifyContent: 'center',
-                alignItems: 'center',
-                paddingHorizontal: 14,
-                marginBottom: wide ? 28 : 0,
-              }}
-            >
-              {!landscape && !kbd && (
-                <>
-                  <View style={{ alignItems: 'center', justifyContent: 'center' }}>
-                    {voice && (
-                      <>
-                        <Animated.View
-                          style={[
-                            styles.halo,
-                            {
-                              width: '119%',
-                              height: '119%',
-                              transform: [
-                                {
-                                  scale: energy.interpolate({
-                                    inputRange: [0, 1],
-                                    outputRange: [1, 1.07],
-                                  }),
-                                },
-                              ],
-                            },
-                          ]}
-                        />
-                        <Animated.View
-                          style={[
-                            styles.halo,
-                            {
-                              width: '143%',
-                              height: '143%',
-                              backgroundColor: 'transparent',
-                              transform: [
-                                {
-                                  scale: energy.interpolate({
-                                    inputRange: [0, 1],
-                                    outputRange: [1, 1.11],
-                                  }),
-                                },
-                              ],
-                            },
-                          ]}
-                        />
-                      </>
-                    )}
-                    <Hero
-                      size={ongoing.length ? (small ? 44 : wide ? 70 : 58) : wide ? 88 : small ? 58 : 74}
-                    />
-                  </View>
-                  <T
-                    bold
-                    style={{
-                      fontSize: voice ? (small ? 21 : 24) : wide ? 32 : small ? 22 : 27,
-                      marginTop: voice ? (small ? 34 : 50) : small ? 6 : 16,
-                    }}
-                  >
-                    {voice ? voiceTitle : 'چطور کمکت کنم؟'}
+              >
+                <View style={[styles.mark, { backgroundColor: green + '0D' }]}>
+                  <Hero size={29} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <T bold numberOfLines={1} style={{ fontSize: 16 }}>
+                    {assistantName}
                   </T>
-                  {!!ongoing.length && (
-                    <ActivityList
-                      items={ongoing}
-                      compact={small || height < 740}
-                      open={(item) => {
-                        if (item.watch && viewWatch.current) void viewWatch.current(item.watch)
-                        else switchRoom(item.room)
-                      }}
-                    />
-                  )}
+                  <T numberOfLines={1} style={{ color: dim, fontSize: 12 }}>
+                    {assistantTitle}
+                  </T>
+                </View>
+              </Pressable>
+              {prefs && (
+                <WatchCenter
+                  key={me.scope}
+                  token={token}
+                  open={dialog === 'watches'}
+                  disabled={busy || voice}
+                  report={report}
+                  viewRef={viewWatch}
+                  toggle={(v) => {
+                    Keyboard.dismiss()
+                    show(v ? 'watches' : '')
+                  }}
+                  reload={refresh}
+                  room={switchRoom}
+                  changed={
+                    jobs.filter((j) => j.output?.tracking || j.output?.notification).at(-1)?.id || ''
+                  }
+                />
+              )}
+              {prefs && (
+                <Btn
+                  round
+                  label="تنظیمات"
+                  icon="settings"
+                  disabled={voice}
+                  go={openSettings}
+                  style={{ borderWidth: 0, backgroundColor: 'transparent' }}
+                />
+              )}
+              {!docked && (
+                <>
+                  <Btn
+                    round
+                    disabled={voice || busy}
+                    label="گفتگوهای اخیر"
+                    icon="panel"
+                    go={() => {
+                      Keyboard.dismiss()
+                      if (desktop) collapse(false)
+                      else show('history')
+                    }}
+                  />
+                  <Btn
+                    round
+                    label="گفتگوی تازه"
+                    disabled={busy || voice}
+                    icon="edit"
+                    go={() => switchRoom(uuid())}
+                  />
                 </>
               )}
             </View>
-          ) : (
-            <ScrollView
-              ref={log}
-              onLayout={(e) => {
-                position.current.view = e.nativeEvent.layout.height
-              }}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{
-                padding: 14,
-                gap: 26,
-                width: '100%',
-                maxWidth: 774,
-                alignSelf: 'center',
-              }}
-            >
-              {items.map((j) => (
-                <View
-                  key={j.id}
-                  onLayout={(e) => {
-                    if (j.id === items.at(-1)?.id) {
-                      const { height, y } = e.nativeEvent.layout
-                      position.current = { ...position.current, height, y }
-                      bottom()
-                    }
+            {prefs && !overview && !voice && unread > 0 && (
+              <View
+                style={{
+                  alignSelf: 'center',
+                  width: '100%',
+                  maxWidth: 780,
+                  paddingHorizontal: 14,
+                  paddingBottom: 7,
+                }}
+              >
+                <Btn
+                  icon="bell"
+                  label={fa(unread) + ' نتیجهٔ جدید · مشاهدهٔ پیگیری‌ها'}
+                  style={{ backgroundColor: green + '10', borderWidth: 0 }}
+                  go={() => {
+                    Keyboard.dismiss()
+                    show('watches')
                   }}
-                  style={{ gap: 12 }}
-                >
-                  {j.output?.notification ? (
-                    <View style={[s.row, { paddingVertical: 10 }]}>
-                      <Icon name="bell" color={green} size={19} />
-                      <T bold style={{ flex: 1, color: green }}>
-                        {j.input}
-                      </T>
-                    </View>
-                  ) : (
-                    <View style={[styles.bubble, { backgroundColor: green + '12' }]}>
-                      {/^(?:\x60{3}|~~~)/m.test(j.input) || languageOf(j.input) === 'json' ? (
-                        <RichText body={j.input} size={size} />
-                      ) : (
-                        <T
-                          style={{
-                            color: ink,
-                            fontSize: size,
-                            lineHeight: Math.round(size * 1.82),
-                            textAlign: rtl(j.input) ? 'right' : 'left',
-                            writingDirection: rtl(j.input) ? 'rtl' : 'ltr',
-                            direction: rtl(j.input) ? 'rtl' : 'ltr',
-                          }}
-                          selectable
-                        >
-                          {j.input}
-                        </T>
-                      )}
-                    </View>
-                  )}
-                  <View style={{ gap: 8 }}>
-                    <View style={s.row}>
-                      <Hero size={23} />
-                      <T bold numberOfLines={1} style={{ fontSize: 14, color: green, flexShrink: 1 }}>
-                        {personal ? assistantName : customer?.name || me.assistant}
-                      </T>
-                      {(live(j) || j.status === 'sending') && (
+                />
+              </View>
+            )}
+            {prefs && !overview && !voice && reviews.length > 0 && (
+              <View
+                style={{
+                  alignSelf: 'center',
+                  width: '100%',
+                  maxWidth: 780,
+                  paddingHorizontal: 14,
+                  paddingBottom: 6,
+                }}
+              >
+                <PendingButton
+                  count={reviews.length}
+                  go={() => {
+                    Keyboard.dismiss()
+                    show('pending')
+                  }}
+                />
+              </View>
+            )}
+            {wide && front && <View style={{ flex: 1 }} />}
+            {front ? (
+              <View
+                style={{
+                  flex: wide ? undefined : 1,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  paddingHorizontal: 14,
+                  marginBottom: wide ? 28 : 0,
+                }}
+              >
+                {!landscape && !kbd && (
+                  <>
+                    <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+                      {voice && (
                         <>
-                          <ActivityIndicator color={green} size="small" />
-                          <T accessibilityLiveRegion="polite" style={s.sub}>
-                            {j.status === 'sending' ? 'در حال ارسال…' : 'در حال پاسخ…'}
-                          </T>
+                          <Animated.View
+                            style={[
+                              styles.halo,
+                              {
+                                width: '119%',
+                                height: '119%',
+                                transform: [
+                                  {
+                                    scale: energy.interpolate({
+                                      inputRange: [0, 1],
+                                      outputRange: [1, 1.07],
+                                    }),
+                                  },
+                                ],
+                              },
+                            ]}
+                          />
+                          <Animated.View
+                            style={[
+                              styles.halo,
+                              {
+                                width: '143%',
+                                height: '143%',
+                                backgroundColor: 'transparent',
+                                transform: [
+                                  {
+                                    scale: energy.interpolate({
+                                      inputRange: [0, 1],
+                                      outputRange: [1, 1.11],
+                                    }),
+                                  },
+                                ],
+                              },
+                            ]}
+                          />
                         </>
                       )}
+                      <Hero
+                        size={
+                          ongoing.length ? (small ? 44 : wide ? 70 : 58) : wide ? 88 : small ? 58 : 74
+                        }
+                      />
                     </View>
-                    {!!j.output?.text && !reviewBlock(j) && (
-                      <>
-                        <RichText body={j.output.text} size={size} />
-                        <View style={[s.row, { flexWrap: 'wrap', gap: 5 }]}>
-                          <Copy value={j.output.text} />
-                          {prefs && j.output.tracking && (
-                            <Btn label="پیگیری‌ها و اعلان‌ها" icon="bell" go={() => show('watches')} />
-                          )}
-                          {prefs &&
-                            j.id === items.at(-1)?.id &&
-                            !j.output.tracking &&
-                            j.output.blocks?.some(
-                              (b) =>
-                                b.type === 'mcpReceipt' &&
-                                ['griffin_tasks', 'griffin_send', 'griffin_wait'].includes(b.tool),
-                            ) && (
-                              <Btn
-                                label="پیگیری در پس‌زمینه"
-                                icon="clock"
-                                disabled={disabled || voice}
-                                go={() =>
-                                  send({
-                                    kind: 'text',
-                                    text: 'همین کار در گریفین رو در پس‌زمینه پیگیری کن و وقتی نتیجه آماده شد خبرم کن.',
-                                  })
-                                }
-                              />
+                    <T
+                      bold
+                      style={{
+                        fontSize: voice ? (small ? 21 : 24) : wide ? 32 : small ? 22 : 27,
+                        marginTop: voice ? (small ? 34 : 50) : small ? 6 : 16,
+                      }}
+                    >
+                      {voice ? voiceTitle : 'چطور کمکت کنم؟'}
+                    </T>
+                    {!!ongoing.length && (
+                      <ActivityList
+                        items={ongoing}
+                        compact={small || height < 740}
+                        open={(item) => {
+                          if (item.watch && viewWatch.current) void viewWatch.current(item.watch)
+                          else switchRoom(item.room)
+                        }}
+                      />
+                    )}
+                  </>
+                )}
+              </View>
+            ) : (
+              <ScrollView
+                ref={log}
+                onLayout={(e) => {
+                  position.current.view = e.nativeEvent.layout.height
+                }}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{
+                  padding: 14,
+                  gap: 26,
+                  width: '100%',
+                  maxWidth: 774,
+                  alignSelf: 'center',
+                }}
+              >
+                {items.map((j) => (
+                  <View
+                    key={j.id}
+                    onLayout={(e) => {
+                      if (j.id === items.at(-1)?.id) {
+                        const { height, y } = e.nativeEvent.layout
+                        position.current = { ...position.current, height, y }
+                        bottom()
+                      }
+                    }}
+                    style={{ gap: 12 }}
+                  >
+                    {j.output?.notification ? (
+                      <View style={[s.row, { paddingVertical: 10 }]}>
+                        <Icon name="bell" color={green} size={19} />
+                        <T bold style={{ flex: 1, color: green }}>
+                          {j.input}
+                        </T>
+                      </View>
+                    ) : (
+                      <View style={[styles.bubble, { backgroundColor: green + '12' }]}>
+                        {!!j.files?.length && <Chips files={j.files} />}
+                        {/^(?:\x60{3}|~~~)/m.test(j.input) || languageOf(j.input) === 'json' ? (
+                          <RichText body={j.input} size={size} />
+                        ) : (
+                          <T
+                            style={{
+                              color: ink,
+                              fontSize: size,
+                              lineHeight: Math.round(size * 1.82),
+                              textAlign: rtl(j.input) ? 'right' : 'left',
+                              writingDirection: rtl(j.input) ? 'rtl' : 'ltr',
+                              direction: rtl(j.input) ? 'rtl' : 'ltr',
+                            }}
+                            selectable
+                          >
+                            {j.input}
+                          </T>
+                        )}
+                      </View>
+                    )}
+                    <View style={{ gap: 8 }}>
+                      <View style={s.row}>
+                        <Hero size={23} />
+                        <T bold numberOfLines={1} style={{ fontSize: 14, color: green, flexShrink: 1 }}>
+                          {personal ? assistantName : customer?.name || me.assistant}
+                        </T>
+                        {(live(j) || j.status === 'sending') && (
+                          <>
+                            <ActivityIndicator color={green} size="small" />
+                            <T accessibilityLiveRegion="polite" style={s.sub}>
+                              {j.status === 'sending' ? 'در حال ارسال…' : 'در حال پاسخ…'}
+                            </T>
+                          </>
+                        )}
+                      </View>
+                      {!!j.output?.text && !reviewBlock(j) && (
+                        <>
+                          <RichText body={j.output.text} size={size} />
+                          <View style={[s.row, { flexWrap: 'wrap', gap: 5 }]}>
+                            <Copy value={j.output.text} />
+                            {prefs && j.output.tracking && (
+                              <Btn label="پیگیری‌ها و اعلان‌ها" icon="bell" go={() => show('watches')} />
                             )}
-                          {prefs &&
-                            j.output.browserOpen &&
-                            (j.output.browserTarget || j === items.at(-1)) && (
+                            {prefs &&
+                              j.id === items.at(-1)?.id &&
+                              !j.output.tracking &&
+                              j.output.blocks?.some(
+                                (b) =>
+                                  b.type === 'mcpReceipt' &&
+                                  ['griffin_tasks', 'griffin_send', 'griffin_wait'].includes(b.tool),
+                              ) && (
+                                <Btn
+                                  label="پیگیری در پس‌زمینه"
+                                  icon="clock"
+                                  disabled={disabled || voice}
+                                  go={() =>
+                                    send({
+                                      kind: 'text',
+                                      text: 'همین کار در گریفین رو در پس‌زمینه پیگیری کن و وقتی نتیجه آماده شد خبرم کن.',
+                                    })
+                                  }
+                                />
+                              )}
+                            {prefs &&
+                              j.output.browserOpen &&
+                              (j.output.browserTarget || j === items.at(-1)) && (
+                                <Btn
+                                  icon="globe"
+                                  label={
+                                    j.output.browserTarget
+                                      ? 'باز کردن ' + j.output.browserTarget.split('/')[2]
+                                      : 'مرورگر من'
+                                  }
+                                  go={() => launchWeb(j.output?.browserTarget)}
+                                  style={{
+                                    minHeight: 40,
+                                    backgroundColor: green + '0D',
+                                    borderWidth: 0,
+                                  }}
+                                />
+                              )}
+                            {prefs && j.output.mcpOpen && (
                               <Btn
-                                icon="globe"
+                                icon="plug"
                                 label={
-                                  j.output.browserTarget
-                                    ? 'باز کردن ' + j.output.browserTarget.split('/')[2]
-                                    : 'مرورگر من'
+                                  j.output.mcpOpen.page === 'new'
+                                    ? 'افزودن اتصال'
+                                    : j.output.mcpOpen.page === 'edit'
+                                      ? 'ویرایش اتصال'
+                                      : 'اتصال‌های MCP'
                                 }
-                                go={() => launchWeb(j.output?.browserTarget)}
+                                go={() => connections(j.output?.mcpOpen)}
                                 style={{ minHeight: 40, backgroundColor: green + '0D', borderWidth: 0 }}
                               />
                             )}
-                          {prefs && j.output.mcpOpen && (
-                            <Btn
-                              icon="plug"
-                              label={
-                                j.output.mcpOpen.page === 'new'
-                                  ? 'افزودن اتصال'
-                                  : j.output.mcpOpen.page === 'edit'
-                                    ? 'ویرایش اتصال'
-                                    : 'اتصال‌های MCP'
-                              }
-                              go={() => connections(j.output?.mcpOpen)}
-                              style={{ minHeight: 40, backgroundColor: green + '0D', borderWidth: 0 }}
-                            />
-                          )}
-                          {prefs && j.output.openSettings && (
-                            <Btn
-                              icon="settings"
-                              label="تنظیمات"
-                              go={openSettings}
-                              style={{ minHeight: 38, borderWidth: 0, backgroundColor: green + '0D' }}
-                            />
-                          )}
-                          {prefs && j.output.settingsChange?.revision === prefs.revision && (
-                            <Btn
-                              icon="undo"
-                              label="برگردان"
-                              disabled={saving}
-                              go={() => {
-                                const change = j.output?.settingsChange
-                                if (change) void apply(change.undo, change.revision)
-                              }}
-                              style={{ minHeight: 38, backgroundColor: 'transparent' }}
-                            />
-                          )}
-                          {j.status === 'failed' && personal && (
-                            <Btn
-                              icon="retry"
-                              label="تلاش دوباره"
-                              disabled={disabled || voice}
-                              go={() => send({ kind: 'text', text: j.input })}
-                            />
-                          )}
-                        </View>
-                      </>
-                    )}
+                            {prefs && j.output.openSettings && (
+                              <Btn
+                                icon="settings"
+                                label="تنظیمات"
+                                go={openSettings}
+                                style={{ minHeight: 38, borderWidth: 0, backgroundColor: green + '0D' }}
+                              />
+                            )}
+                            {prefs && j.output.settingsChange?.revision === prefs.revision && (
+                              <Btn
+                                icon="undo"
+                                label="برگردان"
+                                disabled={saving}
+                                go={() => {
+                                  const change = j.output?.settingsChange
+                                  if (change) void apply(change.undo, change.revision)
+                                }}
+                                style={{ minHeight: 38, backgroundColor: 'transparent' }}
+                              />
+                            )}
+                            {j.status === 'failed' && personal && (
+                              <Btn
+                                icon="retry"
+                                label={j.files?.length ? 'پیوست را دوباره انتخاب کن' : 'تلاش دوباره'}
+                                disabled={disabled || voice}
+                                go={() =>
+                                  j.files?.length ? type(j.input) : send({ kind: 'text', text: j.input })
+                                }
+                              />
+                            )}
+                          </View>
+                        </>
+                      )}
+                    </View>
+                    <Cards
+                      job={j}
+                      disabled={voice || (reviewBlock(j) ? busy : disabled)}
+                      send={send}
+                      decide={decide}
+                    />
                   </View>
-                  <Cards
-                    job={j}
-                    disabled={voice || (reviewBlock(j) ? busy : disabled)}
-                    send={send}
-                    decide={decide}
-                  />
-                </View>
-              ))}
-              {busy && !items.some((j) => j.status === 'sending') && <ActivityIndicator color={green} />}
-            </ScrollView>
-          )}
-          <View
-            style={{
-              alignItems: 'center',
-              paddingHorizontal: 14,
-              paddingBottom: landscape ? 5 : 15,
-              paddingTop: 6,
-              gap: front && !kbd && !landscape && !voice ? (wide ? 24 : small ? 20 : 38) : 6,
-            }}
-          >
-            {!!error && (
-              <Pressable onPress={() => refresh()} style={s.row}>
-                <Icon name="retry" size={18} />
-                <T style={[s.sub, { flexShrink: 1, color: '#964330' }]}>{error}</T>
-              </Pressable>
+                ))}
+                {busy && !items.some((j) => j.status === 'sending') && (
+                  <ActivityIndicator color={green} />
+                )}
+              </ScrollView>
             )}
-            {!voice && !(wide && front) && !kbd && (!landscape || front) && shortcuts}
-            {!voice && site?.room === room && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="مدیریت مرورگر"
-                onPress={openWeb}
-                style={[
-                  s.row,
-                  {
-                    backgroundColor: green + '0C',
-                    borderRadius: 18,
-                    paddingVertical: 6,
-                    paddingHorizontal: 13,
-                    maxWidth: '95%',
-                  },
-                ]}
-              >
-                <Icon name="globe" size={17} />
-                <T numberOfLines={1} style={{ color: green, fontSize: 13, flexShrink: 1 }}>
-                  {site.host}
-                </T>
-                <Icon name="sliders" size={15} />
-              </Pressable>
-            )}
-            {composer}
-            {!voice && wide && front && shortcuts}
-          </View>
-          {wide && front && <View style={{ flex: 1 }} />}
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-      {dialog === 'browser' && prefs && (
-        <BrowserWindow
-          token={token}
-          room={room}
-          requested={requested}
-          days={prefs.values.browserDays || '7'}
-          close={dismiss}
-          status={(host) => setSite(host ? { room, host } : null)}
-        />
-      )}
-      {inSettings && prefs && (
-        <Settings
-          room={room}
-          revision={prefs.revision}
-          status={(host) => setSite(host ? { room, host } : null)}
-          token={token}
-          initial={dialog === 'mcp' ? mcp : undefined}
-          start={
-            dialog === 'account' || dialog === 'pending'
-              ? dialog
-              : dialog === 'settings' && me.member && prefs.revision === 0
-                ? 'identity'
-                : undefined
-          }
-          values={prefs.values}
-          save={apply}
-          error={settingsError}
-          saving={saving}
-          close={dismiss}
-          logout={logout}
-          reviews={reviews}
-          busy={busy}
-          decide={decide}
-          store={me.store}
-          assistant={me.assistant}
-          voice={me.voice}
-          refresh={() => {
-            dismiss()
-            void refresh()
-          }}
-        />
-      )}
-      {dialog === 'account' && !prefs && (
-        <Sheet title={customer?.name || me.store} close={dismiss}>
-          <T>{me.assistant}</T>
-          <T style={s.sub}>
-            {me.chat ? 'گفتگو فعال است' : 'فعلاً میان‌برها فعال‌اند'} ·{' '}
-            {me.voice ? 'گفتار فعال است' : 'گفتار غیرفعال است'}
-          </T>
-          <Btn
-            icon="retry"
-            label="به‌روزرسانی دسترسی"
-            go={() => {
+            <View
+              style={{
+                alignItems: 'center',
+                paddingHorizontal: 14,
+                paddingBottom: landscape ? 5 : 15,
+                paddingTop: 6,
+                gap: front && !kbd && !landscape && !voice ? (wide ? 24 : small ? 20 : 38) : 6,
+              }}
+            >
+              {!!error && (
+                <Pressable onPress={() => refresh()} style={s.row}>
+                  <Icon name="retry" size={18} />
+                  <T style={[s.sub, { flexShrink: 1, color: '#964330' }]}>{error}</T>
+                </Pressable>
+              )}
+              {!voice && !(wide && front) && !kbd && (!landscape || front) && shortcuts}
+              {!voice && site?.room === room && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="مدیریت مرورگر"
+                  onPress={openWeb}
+                  style={[
+                    s.row,
+                    {
+                      backgroundColor: green + '0C',
+                      borderRadius: 18,
+                      paddingVertical: 6,
+                      paddingHorizontal: 13,
+                      maxWidth: '95%',
+                    },
+                  ]}
+                >
+                  <Icon name="globe" size={17} />
+                  <T numberOfLines={1} style={{ color: green, fontSize: 13, flexShrink: 1 }}>
+                    {site.host}
+                  </T>
+                  <Icon name="sliders" size={15} />
+                </Pressable>
+              )}
+              {composer}
+              {!voice && wide && front && shortcuts}
+            </View>
+            {wide && front && <View style={{ flex: 1 }} />}
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+        {dialog === 'browser' && prefs && (
+          <BrowserWindow
+            token={token}
+            room={room}
+            requested={requested}
+            days={prefs.values.browserDays || '7'}
+            close={dismiss}
+            status={(host) => setSite(host ? { room, host } : null)}
+          />
+        )}
+        {inSettings && prefs && (
+          <Settings
+            room={room}
+            revision={prefs.revision}
+            status={(host) => setSite(host ? { room, host } : null)}
+            token={token}
+            initial={dialog === 'mcp' ? mcp : undefined}
+            start={
+              dialog === 'account' || dialog === 'pending'
+                ? dialog
+                : dialog === 'settings' && me.member && prefs.revision === 0
+                  ? 'identity'
+                  : undefined
+            }
+            values={prefs.values}
+            save={apply}
+            error={settingsError}
+            saving={saving}
+            close={dismiss}
+            logout={logout}
+            reviews={reviews}
+            busy={busy}
+            decide={decide}
+            store={me.store}
+            assistant={me.assistant}
+            voice={me.voice}
+            refresh={() => {
               dismiss()
               void refresh()
             }}
           />
-          <Btn label="خروج از حساب" icon="logout" go={logout} />
-        </Sheet>
-      )}
-      {dialog === 'history' && (
-        <Sheet title="گفتگوهای اخیر" close={dismiss}>
-          {!jobs.length && <T style={s.sub}>هنوز درخواستی نداری.</T>}
-          {rooms.map((j) => (
-            <Pressable
-              accessibilityRole="button"
-              key={j.id}
-              onPress={() => switchRoom(j.room)}
-              style={[s.row, s.sep]}
-            >
-              <View style={{ flex: 1 }}>
-                <T bold numberOfLines={1}>
-                  {j.input}
-                </T>
-                <T numberOfLines={1} style={s.sub}>
-                  {live(j)
-                    ? 'در حال انجام'
-                    : j.status === 'review'
-                      ? reviewBlock(j) && !reviews.some((pending) => pending.id === j.id)
-                        ? 'مهلت تأیید تمام شد'
-                        : 'منتظر تأیید'
-                      : j.output?.text.replace(/[\x60*_#]/g, '')}
-                </T>
-              </View>
-              <T style={s.sub}>{new Date(j.created).toLocaleDateString('fa-IR')}</T>
-              <Icon name="back" size={18} />
-            </Pressable>
-          ))}
-        </Sheet>
-      )}
-    </Accent.Provider>
+        )}
+        {dialog === 'account' && !prefs && (
+          <Sheet title={customer?.name || me.store} close={dismiss}>
+            <T>{me.assistant}</T>
+            <T style={s.sub}>
+              {me.chat ? 'گفتگو فعال است' : 'فعلاً میان‌برها فعال‌اند'} ·{' '}
+              {me.voice ? 'گفتار فعال است' : 'گفتار غیرفعال است'}
+            </T>
+            <Btn
+              icon="retry"
+              label="به‌روزرسانی دسترسی"
+              go={() => {
+                dismiss()
+                void refresh()
+              }}
+            />
+            <Btn label="خروج از حساب" icon="logout" go={logout} />
+          </Sheet>
+        )}
+        {dialog === 'history' && conversations(false)}
+      </Accent.Provider>
+    </AvatarContext.Provider>
   )
 }
 const styles = StyleSheet.create({

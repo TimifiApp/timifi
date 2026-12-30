@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the Timifi Google signing key snapshot every fifteen minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+RandomizedDelaySec=45
+Unit=timifi-google-keys.service
+
+[Install]
+WantedBy=timers.target

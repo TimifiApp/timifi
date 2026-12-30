@@ -5,6 +5,7 @@ import * as Crypto from 'expo-crypto'
 import { File } from 'expo-file-system'
 export const uuid = () => Crypto.randomUUID()
 export type Options = {
+  assistantIcon: import('./Companions').CompanionId
   browserDays: '1' | '7' | '30'
   assistantName: string
   assistantTitle: string
@@ -53,7 +54,10 @@ export type Turn =
   | { kind: 'text'; text: string }
   | { kind: 'shortcut'; key: string }
   | { kind: 'order'; sku: number; customer: string; qty: number }
+export type Upload = { kind: 'image' | 'pdf' | 'text'; name: string; data: string; preview?: string }
+export type FileLabel = Omit<Upload, 'data'> & { size: number }
 export type Job = {
+  files?: FileLabel[]
   id: string
   room: string
   status: string
@@ -120,7 +124,15 @@ export async function api<T>(
   signal?.addEventListener('abort', cancel)
   const timer = setTimeout(
     () => control.abort(),
-    mime ? 48000 : path === 'browser' ? 34500 : path === 'mcp' ? 25000 : 12500,
+    path === 'jobs' && (body as { attachments?: unknown })?.attachments
+      ? 65000
+      : mime
+        ? 48000
+        : path === 'browser'
+          ? 34500
+          : path === 'mcp'
+            ? 25000
+            : 12500,
   )
   try {
     const res = await fetch(url + '/v1/' + path, {

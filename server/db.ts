@@ -49,6 +49,9 @@ export async function init() {
     await rows(sql)
   if (process.env.TIMIFI_ENV === 'personal') {
     await rows(
+      'CREATE TABLE IF NOT EXISTS personal_files(account TEXT NOT NULL,job TEXT NOT NULL,digest TEXT NOT NULL,body TEXT NOT NULL,created BIGINT NOT NULL,PRIMARY KEY(account,job,digest))',
+    )
+    await rows(
       'CREATE TABLE IF NOT EXISTS personal_usage (id TEXT PRIMARY KEY, account TEXT NOT NULL, created BIGINT NOT NULL, model TEXT NOT NULL, input_tokens BIGINT, output_tokens BIGINT, cached_tokens BIGINT, reasoning_tokens BIGINT)',
     )
     await rows('CREATE INDEX IF NOT EXISTS personal_usage_account ON personal_usage(account,created)')

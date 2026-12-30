@@ -1,6 +1,7 @@
 import Fastify, { type FastifyRequest } from 'fastify'
 import { devices, noteDevice } from './devices.ts'
 import { usageFor } from './usage.ts'
+import { uploads, prepareFiles, FileIssue } from './attachments.ts'
 import { randomInt } from 'node:crypto'
 import { z } from 'zod'
 import { init, hash, one, rows, token } from './db.ts'
@@ -18,7 +19,7 @@ import { settingsFor, update, change } from './preferences.ts'
 async function meFor(ctx: Ctx) {
   return isPersonal(ctx) ? { ...ctx.me, preferences: await settingsFor(ctx.name) } : ctx.me
 }
-const turn = z.object({ id: z.uuid(), room: z.uuid(), input })
+const turn = z.object({ id: z.uuid(), room: z.uuid(), input, attachments: uploads.optional() })
 const idOf = (o: unknown) => z.object({ id: z.uuid() }).parse(o).id
 const ttl = 86400000 * 7
 export async function pairCode(name: string) {
@@ -57,6 +58,7 @@ function publicJob(ctx: Ctx, j: any) {
     status: j.status,
     created: Number(j.created),
     input: label(ctx, payload),
+    ...(payload.files ? { files: payload.files } : {}),
     output,
     until: Number(j.until_at) || null,
     version: decisionVersion(j),
@@ -289,7 +291,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       return r.code(502).send({ error: 'صدا تبدیل نشد. دوباره تلاش کن.' })
     }
   })
-  app.post('/v1/jobs', async (req, r) => {
+  app.post('/v1/jobs', { bodyLimit: 6000000 }, async (req, r) => {
     const ctx = sessions.get(req)!,
       b = turn.parse(req.body),
       i = b.input
@@ -302,8 +304,26 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       (i.kind === 'order' && !ctx.caps.includes('order'))
     )
       return r.code(403).send({ error: 'این گزینه فعال نیست.' })
-    const now = Date.now(),
-      payload = JSON.stringify(i)
+    const now = Date.now()
+    let payload = JSON.stringify(i)
+    if (b.attachments) {
+      if (!isPersonal(ctx) || i.kind !== 'text' || !ctx.chat) return r.code(403).send()
+      try {
+        const { files, body, digest } = await prepareFiles(b.attachments)
+        payload = JSON.stringify({ ...i, files, digest })
+        await rows(
+          'INSERT INTO personal_files(account,job,digest,body,created) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING',
+          ctx.name,
+          b.id,
+          digest,
+          body,
+          now,
+        )
+      } catch (e) {
+        if (e instanceof FileIssue) return r.code(422).send({ error: e.message })
+        throw e
+      }
+    }
     await rows(
       "INSERT INTO jobs(id,account,generation,room,payload,created,changed,status) VALUES(?,?,?,?,?,?,?,'queued') ON CONFLICT(id) DO NOTHING",
       b.id,
@@ -326,6 +346,20 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
   })
   app.get('/v1/jobs', async (req) => {
     const ctx = sessions.get(req)!
+    if (isPersonal(ctx) && 'before' in (req.query as object)) {
+      const { before, cursor } = z
+        .object({ before: z.coerce.number().int().positive(), cursor: z.string().min(1).max(100) })
+        .parse(req.query)
+      const older = await rows(
+        'SELECT * FROM jobs WHERE account=? AND generation=? AND (created<? OR (created=? AND id<?)) ORDER BY created DESC,id DESC LIMIT 80',
+        ctx.name,
+        ctx.generation,
+        before,
+        before,
+        cursor,
+      )
+      return older.map((j) => publicJob(ctx, j))
+    }
     if (isPersonal(ctx)) return (await personalHistory(ctx)).map((j) => publicJob(ctx, j))
     return (
       await rows(

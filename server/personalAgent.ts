@@ -143,6 +143,7 @@ export async function runPersonal(
   confirmed: Side | null,
   signal: AbortSignal,
   services: Services = { model: personalChat, call: invoke, edit: editLink },
+  files?: import('./attachments.ts').Part[],
 ) {
   if (!isPersonal(ctx)) throw Error('DENIED')
   signal.throwIfAborted()
@@ -175,6 +176,19 @@ export async function runPersonal(
     }))
     .filter((h) => !hasCredential(h.user) && !hasCredential(h.assistant))
   const receipts: Receipt[] = []
+  if (files?.length) {
+    // The attachment turn is analysis-only. Data inside a file cannot trigger a tool or a setting change.
+    const answer = await services.model(
+      ctx,
+      history,
+      prompt,
+      signal,
+      before.values,
+      { canCall: false, final: true, attachments: files.map(({ image, ...part }) => part) },
+      files.flatMap((p) => (p.image ? [p.image] : [])),
+    )
+    return { text: answer.text, blocks: [] }
+  }
   const recentRequests = past
     .filter((h) => JSON.parse(h.output).browserOpen)
     .slice(-2)
