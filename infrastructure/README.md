@@ -25,7 +25,11 @@ runuser -u timifi_staging -- /opt/timifi/node/bin/node --env-file=/etc/timifi/st
 
 ## انتشار و بازگشت
 
-[گردش‌کار بررسی و انتشار](../.github/workflows/validate.yml) سرور، اتصال به PostgreSQL موقت، کلاینت و خروجی Expo را بررسی می‌کند. تنها آخرین push روی `main` با `STAGING_ENABLED=true` می‌تواند وب و سرور تست را منتشر کند. کلید مجزای GitHub فقط به فرمان انتشار تست با اثرانگشت میزبان از پیش ثبت‌شده دسترسی دارد. برای توقف انتشار خودکار، این متغیر مخزن را false کن. قطع فوری دسترسی به حذف کلید عمومی اختصاصی از `/etc/ssh/timifi/staging.pub` هم نیاز دارد.
+[گردش‌کار بررسی و انتشار](../.github/workflows/validate.yml) سرور، اتصال به PostgreSQL موقت، کلاینت و خروجی Expo را بررسی می‌کند. تنها push روی `main` با `STAGING_ENABLED=true` انتشار را آغاز می‌کند. فقط مرحلهٔ انتشار مجوز موقت نوشتن محتوای مخزن دارد. خروجی وب و کد سرور را با کلید اختصاصی `STAGING_KEY` در GitHub Secrets امضا می‌کند و در شاخهٔ `staging-release` می‌گذارد.
+
+هر دو دقیقه `timifi-fetch.timer` سرویس دریافت را اجرا می‌کند. حساب مستقل `timifi_fetch` با Deploy Key فقط‌خواندنی از مخزن می‌خواند. کلید خصوصی در `/etc/timifi/fetch/identity` است و حساب اپ به آن دسترسی ندارد. سرویس دریافت امضای commit را با `/etc/timifi/staging-signers` می‌سنجد و فقط بسته‌ای را می‌پذیرد که پیام commit آن شناسهٔ آخرین main باشد. سرویس `timifi-apply` آن را با کاربر تست نصب می‌کند. ورود مستقیم از GitHub به سرور لازم نیست. برای بررسی، `journalctl -u timifi-fetch -u timifi-apply -n 40` را بخوان.
+
+برای توقف فوری دریافت، `systemctl disable --now timifi-fetch.timer` را اجرا کن و وضعیت انتشار در حال اجرا را بررسی کن. برای توقف ساخت نسخه‌های بعدی متغیر بالا را false کن. کلید فقط‌خواندنی را از تنظیمات همان مخزن می‌توان لغو کرد. برای راه‌اندازی دوباره، `systemctl enable --now timifi-fetch.timer` را اجرا کن.
 
 بستهٔ انتشار شامل خروجی `git archive --format=tar HEAD:server` و پوشهٔ `web/` از خروجی وب Expo است. کد در `/srv/timifi/staging/releases/` و وب تست در `/var/www/timifi/staging-releases/` نسخه‌بندی می‌شوند. نصب وابستگی و بررسی سلامت پیش از تعویض وب انجام می‌شود. شکست راه‌اندازی سرویس باعث تلاش برای برگشت به نسخهٔ قبلی می‌شود. شکست بررسی بیرونی پس از انتشار در GitHub گزارش می‌شود. اگر نسخهٔ قبلی موجود بود، برای برگشت دستی در نشست مدیر از این فرمان‌ها استفاده کن.
 

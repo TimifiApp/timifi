@@ -1,0 +1,12 @@
+[Unit]
+Description=Apply verified Timifi staging release
+After=network-online.target timifi-fetch.service
+ConditionPathExists=/var/lib/timifi-packages/ready
+[Service]
+Type=oneshot
+User=timifi_staging
+Group=timifi_staging
+WorkingDirectory=/srv/timifi/staging
+ExecStart=/usr/local/lib/timifi/apply
+TimeoutStartSec=6min
+UMask=0027

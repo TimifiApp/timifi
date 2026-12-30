@@ -69,6 +69,8 @@ jobs:
           if-no-files-found: error
   staging:
     needs: validate
+    permissions:
+      contents: write
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -81,36 +83,64 @@ jobs:
         with:
           name: timifi-web
           path: ${{ runner.temp }}/web
-      - name: Prepare staging and check main
-        id: release
+      - name: Sign the tested server and website and publish staging-release
+        id: sign
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test -s "$RUNNER_TEMP/web/index.html"
-          git archive --format=tar "$GITHUB_SHA:server" > "$RUNNER_TEMP/release.tar"
-          tar -rf "$RUNNER_TEMP/release.tar" -C "$RUNNER_TEMP" web
-          if [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) == "$GITHUB_SHA" ]]; then
-            echo "latest=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Newer commit on main, skipping this release"
-          fi
-      - name: Deploy server and web to staging
-        if: steps.release.outputs.latest == 'true'
-        env:
-          HOST: ${{ secrets.STAGING_HOST }}
-          HOST_KEY: ${{ secrets.STAGING_KNOWN_HOSTS }}
           KEY: ${{ secrets.STAGING_KEY }}
         shell: bash
         run: |
           set -euo pipefail
           umask 077
+          test -s "$RUNNER_TEMP/web/index.html"
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) != "$GITHUB_SHA" ]]; then
+            echo "Newer commit on main, skipping this release"
+            exit 0
+          fi
           printf '%s\n' "$KEY" > "$RUNNER_TEMP/timifi.key"
-          printf '%s\n' "$HOST_KEY" > "$RUNNER_TEMP/hosts"
+          unset KEY
           trap 'rm -f "$RUNNER_TEMP/timifi.key"' EXIT
-          ssh -i "$RUNNER_TEMP/timifi.key" -o BatchMode=yes -o IdentitiesOnly=yes \
-            -o ConnectTimeout=25 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hosts" \
-            "timifi_staging@$HOST" "$GITHUB_SHA" < "$RUNNER_TEMP/release.tar"
-          curl --fail --silent --show-error --max-time 20 https://staging.timifi.ir/health
-          curl --fail --silent --show-error --max-time 20 https://staging.timifi.ir/ -o "$RUNNER_TEMP/live.html"
-          cmp "$RUNNER_TEMP/live.html" "$RUNNER_TEMP/web/index.html"
+          git config --local credential.helper '!gh auth git-credential'
+          git config --local user.name "Timifi staging"
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          parents=()
+          heads=$(git ls-remote --heads origin refs/heads/staging-release)
+          if [[ -n "$heads" ]]; then
+            git fetch --no-tags --depth=1 origin refs/heads/staging-release
+            parents=(-p "$(git rev-parse FETCH_HEAD)")
+          fi
+          export GIT_INDEX_FILE="$RUNNER_TEMP/staging-index"
+          git read-tree "$GITHUB_SHA:server"
+          mkdir web
+          cp -R "$RUNNER_TEMP/web/." web/
+          printf '%s' "$GITHUB_SHA" | sha256sum | cut -d' ' -f1 > web/build-id.txt
+          git add -f -- web
+          tree=$(git write-tree)
+          release=$(git -c gpg.format=ssh -c user.signingkey="$RUNNER_TEMP/timifi.key" commit-tree -S "$tree" "${parents[@]}" -m "$GITHUB_SHA")
+          git push origin "$release:refs/heads/staging-release"
+          echo 'published=true' >> "$GITHUB_OUTPUT"
+      - name: Verify public staging release
+        if: steps.sign.outputs.published == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url=https://staging.timifi.ir
+          for i in $(seq 1 25); do
+            if curl -fsS --max-time 10 "$url/build-id.txt?check=$GITHUB_RUN_ID-$i" -o "$RUNNER_TEMP/remote-build" &&
+                cmp -s web/build-id.txt "$RUNNER_TEMP/remote-build"; then
+              curl -fsS --retry 2 --max-time 12 "$url/health" | grep -q '"ok":true'
+              curl -fsS --retry 2 --max-time 12 "$url/" -o "$RUNNER_TEMP/live.html"
+              cmp "$RUNNER_TEMP/live.html" web/index.html
+              echo "Staging verified"
+              exit 0
+            fi
+            if [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) != "$GITHUB_SHA" ]]; then
+              echo "Superseded by a newer revision"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Public staging did not confirm the expected release"
+          exit 1

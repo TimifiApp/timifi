@@ -1,0 +1,8 @@
+[Unit]
+Description=Check for signed Timifi staging updates every two minutes
+[Timer]
+OnBootSec=60s
+OnUnitActiveSec=2min
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

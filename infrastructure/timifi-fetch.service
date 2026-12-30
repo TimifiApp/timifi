@@ -1,0 +1,20 @@
+[Unit]
+Description=Fetch and verify signed Timifi staging package
+Wants=network-online.target
+After=network-online.target
+OnSuccess=timifi-apply.service
+[Service]
+Type=oneshot
+User=timifi_fetch
+Group=timifi_fetch
+ExecStart=/usr/local/lib/timifi/fetch
+TimeoutStartSec=110
+NoNewPrivileges=true
+UMask=0027
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/timifi-fetch /var/lib/timifi-packages
+ProtectHome=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=512M
