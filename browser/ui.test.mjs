@@ -258,6 +258,10 @@ for (const width of [390, 1240]) {
               ],
             }
           }
+          if (input.text === 'آزمون خطا') {
+            job.status = 'failed'
+            job.output = { text: 'سرویس در دسترس نیست. اتصال و تنظیمات سرور را بررسی کن.', blocks: [] }
+          }
           if (input.text === 'آزمون اجازه') {
             job.until = job.version = Date.now() + 300000
             job.status = 'review'
@@ -269,8 +273,8 @@ for (const width of [390, 1240]) {
                   browser: true,
                   service: 'مرورگر من',
                   url: 'https://example.org',
-                  params: null,
-                  title: 'انتخاب گزینهٔ آزمایشی',
+                  params: { نشانی: 'https://example.org/' },
+                  title: 'باز کردن سایت و خواندن متن صفحه',
                 },
               ],
             }
@@ -588,10 +592,44 @@ for (const width of [390, 1240]) {
               (e) => e.scrollWidth > e.clientWidth && document.documentElement.scrollWidth <= innerWidth,
             ),
         )
+        await composer.fill('آزمون خطا')
+        await composer.press('Enter')
+        const alert = page.getByTestId('reply-error')
+        await alert.waitFor()
+        const copy = page.getByTestId('reply-frame').last().getByRole('button', { name: 'کپی پاسخ' })
+        const opacity = () => copy.evaluate((el) => getComputedStyle(el).opacity)
+        if (width >= 980) {
+          await page.mouse.move(4, 4)
+          assert.equal(await opacity(), '0')
+          await copy.focus()
+          await page.waitForFunction(() => getComputedStyle(document.activeElement).opacity === '1')
+          await composer.focus()
+          await alert.hover()
+          await page.waitForTimeout(80)
+          assert.equal(await opacity(), '1')
+          await page.mouse.move(4, 4)
+          await page.waitForTimeout(80)
+          assert.equal(await opacity(), '0')
+        } else assert.equal(await opacity(), '1')
+        await shot('error')
         await composer.fill('آزمون اجازه')
         await composer.press('Enter')
         const proceed = page.getByRole('button', { name: 'تأیید و ادامه', exact: true })
         await proceed.waitFor()
+        const approval = page.getByTestId('approval-card')
+        await approval.scrollIntoViewIfNeeded()
+        await page.waitForTimeout(220)
+        assert.equal(await page.getByText(/درخواست در انتظار تأیید/).count(), 0)
+        await shot('approval')
+        const bounds = await approval.boundingBox()
+        console.log('approval', width, bounds.width, bounds.height)
+        assert.ok(bounds.height < (width < 980 ? 138 : 95))
+        assert.equal(await approval.getByText('https://example.org/', { exact: true }).count(), 1)
+        const details = approval.getByTestId('approval-details')
+        await approval.getByRole('button', { name: 'نمایش جزئیات' }).click()
+        await details.waitFor()
+        await approval.getByRole('button', { name: 'بستن جزئیات' }).click()
+        await details.waitFor({ state: 'hidden' })
         await composer.fill('بله دیگه')
         await composer.press('Enter')
         await page.getByText('برای همین درخواست، «تأیید و ادامه» را بزن.').waitFor()
@@ -608,6 +646,7 @@ for (const width of [390, 1240]) {
         await composer.fill('آزمون ابزار')
         await composer.press('Enter')
         await page.getByText(/سرویس فقط‌خواندنی بودن ابزار/).waitFor()
+        await shot('consent')
         await page.getByRole('button', { name: 'شروع پیگیری', exact: true }).last().click()
         await page.getByText('سه نمایشگاه برای این هفته پیدا شد.').waitFor()
         await page.getByText('ظرفیت سالن‌ها رو بررسی می‌کنم.').waitFor()

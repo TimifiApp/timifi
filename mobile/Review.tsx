@@ -27,18 +27,19 @@ export function PendingButton({ count, go }: { count: number; go: () => void }) 
         s.row,
         {
           backgroundColor: '#FFF5E5',
-          padding: 13,
-          borderRadius: 16,
-          gap: 9,
+          alignSelf: 'flex-end',
+          paddingHorizontal: 10,
+          paddingVertical: 6,
+          borderRadius: 12,
+          gap: 6,
           opacity: pressed ? 0.7 : 1,
         },
       ]}
     >
-      <Icon name="clock" color={amber} size={21} />
-      <T bold style={{ flex: 1, color: amber, fontSize: 14 }}>
+      <Icon name="clock" color={amber} size={16} />
+      <T bold style={{ flexShrink: 1, color: amber, fontSize: 13 }}>
         {fa(count)} درخواست در انتظار تأیید
       </T>
-      <T style={{ color: amber, fontSize: 13 }}>بررسی</T>
       <Icon name="next" size={16} color={amber} />
     </Pressable>
   )
@@ -49,6 +50,7 @@ export function Review({ job, disabled, decide, context }: Props) {
   const color = useContext(Accent)
   const block = reviewBlock(job)
   const [raw, toggle] = useState(false)
+  const [width, measure] = useState(0)
   const remaining = Math.max(0, Math.ceil(((job.until || 0) - time) / 1000))
   useEffect(() => {
     if (job.status !== 'review' || !remaining) return
@@ -63,171 +65,227 @@ export function Review({ job, disabled, decide, context }: Props) {
   const batch: string[] | undefined =
     block.access && Array.isArray(block.params?.tools) ? block.params.tools : undefined
   const clock = fa(Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0'))
-  return (
-    <View
-      style={{
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: expired ? edge : '#F1D9A6',
-        overflow: 'hidden',
-        backgroundColor: 'white',
-      }}
-    >
+  const address =
+    block.browser && typeof block.params?.نشانی === 'string' ? block.params.نشانی : undefined
+  // Only elide the duplicate origin. Keep the full destination and any text,
+  // write arguments or permission changes visible before granting access.
+  const same = address && (address === block.url || address.startsWith(block.url + '/'))
+  const values = same ? params.filter(([key]) => key !== 'نشانی') : params
+  const simple = block.browser && !values.length && !context
+  const inline = simple && width >= 528 && !expired
+  const approve = block.watch
+    ? 'شروع پیگیری'
+    : block.browser
+      ? 'تأیید و ادامه'
+      : call
+        ? 'تأیید همین اجرا'
+        : 'تأیید تغییر'
+  const actionStyle = {
+    minHeight: inline ? 34 : 38,
+    paddingVertical: 4,
+    paddingHorizontal: 11,
+    borderRadius: 11,
+    gap: 5,
+  }
+  const buttons = !expired && (
+    <View style={[s.row, { gap: 5, flexShrink: 0 }]}>
+      <Btn
+        label={approve}
+        primary
+        icon="check"
+        style={actionStyle}
+        disabled={disabled}
+        go={() => {
+          if ((job.until || 0) > serverNow()) decide(job, true)
+        }}
+      />
+      <Btn
+        label="رد کن"
+        color={dim}
+        style={{ ...actionStyle, borderWidth: 0, backgroundColor: '#F4F5F9' }}
+        disabled={disabled}
+        go={() => decide(job, false)}
+      />
+    </View>
+  )
+  const extra = !!params.length
+  const meta = (
+    <View style={[s.row, { gap: 4 }]}>
       <View
+        accessible
+        accessibilityLabel={expired ? 'مهلت تأیید تمام شد' : 'مهلت تأیید ' + clock}
         style={[
           s.row,
           {
-            paddingVertical: 11,
-            paddingHorizontal: 15,
-            backgroundColor: expired ? '#F6F7FB' : '#FFF7E9',
+            gap: 4,
+            paddingHorizontal: 6,
+            paddingVertical: 3,
+            borderRadius: 8,
+            backgroundColor: expired ? '#F5F6FA' : '#FFF6E6',
           },
         ]}
       >
-        <Icon name="clock" size={19} color={expired ? dim : amber} />
-        <T bold style={{ flex: 1, color: expired ? dim : amber, fontSize: 14 }}>
-          {expired ? 'مهلت تأیید تمام شد' : block.watch ? 'اجازهٔ پیگیری' : 'منتظر تأیید تو'}
+        <Icon name="clock" color={expired ? dim : amber} size={14} />
+        <T
+          style={{
+            ...ltr,
+            color: expired ? dim : amber,
+            fontSize: 12,
+            lineHeight: 17,
+            fontVariant: ['tabular-nums'],
+          }}
+        >
+          {expired ? 'منقضی شد' : clock}
         </T>
-        {!expired && (
-          <T style={{ color: amber, fontSize: 14, fontVariant: ['tabular-nums'] }}>مهلت {clock}</T>
-        )}
       </View>
-      <View style={{ padding: 16, gap: 12 }}>
-        {context && (
-          <T style={ui.hint} numberOfLines={3}>
-            {job.input}
-          </T>
-        )}
-        <View style={s.row}>
-          <Glyph name={block.browser ? 'globe' : 'plug'} />
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <T bold style={ui.title}>
-              {block.service}
-            </T>
-            <T selectable style={[s.sub, ltr, { textAlign: 'right', lineHeight: 21 }]}>
-              {block.url}
-            </T>
-          </View>
-        </View>
-        <View style={ui.sep} />
-        <T bold selectable style={[ui.title, call && ltr]}>
+      {extra && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={raw ? 'بستن جزئیات' : 'نمایش جزئیات'}
+          accessibilityState={{ expanded: raw }}
+          hitSlop={5}
+          {...(Platform.OS === 'web' ? { title: raw ? 'بستن جزئیات' : 'نمایش جزئیات' } : {})}
+          onPress={() => toggle(!raw)}
+          style={({ pressed }) => [
+            s.row,
+            {
+              justifyContent: 'center',
+              gap: 3,
+              minWidth: 30,
+              minHeight: 32,
+              borderRadius: 9,
+              backgroundColor: raw || pressed ? color + '0C' : 'transparent',
+            },
+          ]}
+        >
+          {batch && <T style={{ fontSize: 12, color }}>{fa(batch.length)} ابزار</T>}
+          <Icon name={raw ? 'up' : 'down'} size={16} color={raw ? color : dim} />
+        </Pressable>
+      )}
+    </View>
+  )
+  const heading = (
+    <View style={[s.row, { gap: 9, minWidth: 0, flex: inline ? 1 : undefined }]}>
+      <Glyph name={block.browser ? 'globe' : block.watch ? 'clock' : 'plug'} size={33} />
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <T
+          selectable
+          bold
+          style={[{ fontSize: 14, lineHeight: 22 }, call && ltr, { textAlign: 'right' }]}
+        >
           {block.title}
         </T>
-        {block.access?.auto && (
-          <T style={[ui.hint, { color: amber }]}>
-            {block.access.other > 0
-              ? fa(block.access.other) +
-                ' ابزار ممکن است بدون تأیید دوبارهٔ تو اطلاعات را تغییر دهد یا حذف کند.'
-              : 'دفعات بعد اجرا بدون پرسیدن انجام می‌شود.'}
-          </T>
-        )}
-        {batch ? (
-          <View style={{ borderRadius: 14, backgroundColor: '#F6F7FB', padding: 13, gap: 6 }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: raw }}
-              onPress={() => toggle(!raw)}
-              style={[s.row, { minHeight: 40 }]}
-            >
-              <Icon name="checks" size={19} />
-              <T bold style={{ color, fontSize: 14, flex: 1 }}>
-                {raw ? 'بستن فهرست' : 'مشاهدهٔ ' + fa(batch.length) + ' ابزار'}
-              </T>
-              <Icon name={raw ? 'minus' : 'down'} size={16} />
-            </Pressable>
-            {raw && (
-              <T selectable style={[ltr, ui.hint]}>
-                {batch.join('\n')}
-              </T>
-            )}
-            {block.access.hidden > 0 && <T style={s.sub}>ابزارهای خاموش تغییری نمی‌کنند.</T>}
-          </View>
-        ) : (
-          params.length > 0 && (
-            <View style={{ borderRadius: 14, backgroundColor: '#F6F7FB', gap: 9, padding: 13 }}>
-              {raw ? (
+        {!block.browser && <T style={{ fontSize: 13, lineHeight: 19, color: ink }}>{block.service}</T>}
+        <T selectable style={[ltr, { textAlign: 'right', fontSize: 12.5, lineHeight: 19, color: dim }]}>
+          {same ? address : block.url}
+        </T>
+      </View>
+    </View>
+  )
+  return (
+    <View
+      testID="approval-card"
+      onLayout={(e) => measure(e.nativeEvent.layout.width)}
+      style={{
+        width: '100%',
+        maxWidth: 576,
+        alignSelf: 'flex-end',
+        backgroundColor: '#fff',
+        borderWidth: 1,
+        borderColor: expired ? edge : color + '28',
+        borderRadius: 16,
+        paddingHorizontal: 12,
+        paddingVertical: 11,
+        gap: 9,
+        overflow: 'hidden',
+      }}
+    >
+      {context && (
+        <T style={ui.hint} numberOfLines={2}>
+          {job.input}
+        </T>
+      )}
+      {inline ? (
+        <View style={[s.row, { gap: 10 }]}>
+          {heading}
+          {meta}
+          {buttons}
+        </View>
+      ) : (
+        heading
+      )}
+      {!!block.access?.auto && (
+        <T style={[ui.hint, { color: amber }]}>
+          {block.access.other > 0
+            ? fa(block.access.other) +
+              ' ابزار ممکن است بدون تأیید دوبارهٔ تو اطلاعات را تغییر دهد یا حذف کند.'
+            : 'دفعات بعد اجرا بدون پرسیدن انجام می‌شود.'}
+        </T>
+      )}
+      {batch && block.access.hidden > 0 && <T style={s.sub}>ابزارهای خاموش تغییری نمی‌کنند.</T>}
+      {!batch && values.length > 0 && (
+        <View style={{ padding: 9, borderRadius: 10, gap: 5, backgroundColor: '#F7F8FB' }}>
+          {values.map(([key, value]) => {
+            const text =
+              typeof value === 'string' && value.trim() === value && value.length
+                ? value
+                : JSON.stringify(value)
+            return (
+              <View key={key} style={[s.row, { alignItems: 'flex-start', flexWrap: 'wrap', gap: 5 }]}>
+                <T selectable style={{ fontSize: 12, color: dim, lineHeight: 21 }}>
+                  {key}
+                </T>
                 <T
                   selectable
                   style={[
-                    ltr,
-                    {
-                      fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-                      fontSize: 14,
-                      lineHeight: 22,
-                    },
+                    { flexGrow: 1, flexShrink: 1, fontSize: 13, lineHeight: 21, color: ink },
+                    !/[آ-ی]/.test(text) && ltr,
                   ]}
                 >
-                  {lines}
+                  {text}
                 </T>
-              ) : (
-                params.map(([k, v]) => {
-                  const text =
-                    typeof v === 'string' && v.trim() === v && v.length ? v : JSON.stringify(v)
-                  return (
-                    <View key={k} style={{ gap: 4 }}>
-                      <T selectable style={[s.sub, ltr]}>
-                        {k}
-                      </T>
-                      <T selectable style={[{ color: ink, lineHeight: 23 }, !/[آ-ی]/.test(text) && ltr]}>
-                        {text}
-                      </T>
-                    </View>
-                  )
-                })
-              )}
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => toggle(!raw)}
-                style={[s.row, { minHeight: 32 }]}
-              >
-                <Icon name="sliders" size={16} />
-                <T style={{ color, fontSize: 13 }}>{raw ? 'نمای ساده' : 'نمایش JSON'}</T>
-              </Pressable>
-            </View>
-          )
-        )}
-        <T style={ui.hint}>
-          {expired
-            ? 'برای ادامه، درخواست را دوباره بفرست.'
-            : block.watch
-              ? (block.unverified
-                  ? 'سرویس فقط‌خواندنی بودن ابزار را اعلام نکرده. فقط اگر مطمئنی اجرای تکراری تغییری ایجاد نمی‌کند، تأیید کن. '
-                  : '') + 'فقط همین ابزار و ورودی، هر دقیقه تا ۲۴ ساعت. از بخش زنگ می‌توانی متوقفش کنی.'
-              : block.browser
-                ? 'با تأیید این مرحله، دستیار بررسی سایت را خودش ادامه می‌دهد.'
-                : call
-                  ? 'با تأیید، فقط همین درخواست اجرا می‌شود. دفعهٔ بعد دوباره می‌پرسیم.'
-                  : 'این تغییر روی دستگاه‌های متصل به حسابت اعمال می‌شود.'}
-        </T>
-        {!expired && (
-          <View style={[s.row, { flexWrap: 'wrap' }]}>
-            <Btn
-              label={
-                block.watch
-                  ? 'شروع پیگیری'
-                  : block.browser
-                    ? 'تأیید و ادامه'
-                    : call
-                      ? 'تأیید همین اجرا'
-                      : 'تأیید تغییر'
-              }
-              icon="check"
-              primary
-              style={{ flexGrow: 1, minHeight: 48 }}
-              disabled={disabled}
-              go={() => {
-                if ((job.until || 0) > serverNow()) decide(job, true)
-              }}
-            />
-            <Btn
-              label="رد کن"
-              color={dim}
-              style={{ minWidth: 76, minHeight: 48 }}
-              disabled={disabled}
-              go={() => decide(job, false)}
-            />
-          </View>
-        )}
-      </View>
+              </View>
+            )
+          })}
+        </View>
+      )}
+      {!!block.watch && (
+        <View style={{ gap: 3 }}>
+          {!!block.unverified && (
+            <T style={{ color: amber, fontSize: 13, lineHeight: 21 }}>
+              سرویس فقط‌خواندنی بودن ابزار را اعلام نکرده. فقط اگر مطمئنی تکرارش تغییری ایجاد نمی‌کند،
+              تأیید کن.
+            </T>
+          )}
+          <T style={s.sub}>فقط همین ورودی، هر دقیقه تا ۲۴ ساعت. توقف از بخش اعلان‌ها.</T>
+        </View>
+      )}
+      {expired && <T style={s.sub}>مهلت تأیید تمام شد. برای ادامه، درخواست را دوباره بفرست.</T>}
+      {raw && extra && (
+        <View style={{ backgroundColor: '#F6F7FB', padding: 10, borderRadius: 11, gap: 4 }}>
+          {block.browser && <T style={s.sub}>دستیار بعد از این مرحله بررسی سایت را ادامه می‌دهد.</T>}
+          <T
+            testID="approval-details"
+            selectable
+            style={[
+              ltr,
+              {
+                fontSize: 12,
+                lineHeight: 19,
+                fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+              },
+            ]}
+          >
+            {batch ? batch.join('\n') : lines}
+          </T>
+        </View>
+      )}
+      {!inline && (
+        <View style={[s.row, { gap: 5, justifyContent: 'space-between', flexWrap: 'wrap' }]}>
+          {buttons}
+          {meta}
+        </View>
+      )}
     </View>
   )
 }

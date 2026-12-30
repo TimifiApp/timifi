@@ -23,6 +23,30 @@ const align = (right: boolean): TextStyle =>
     ...(web ? { overflowWrap: 'anywhere' } : {}),
   }) as TextStyle
 const persian = (s: string) => /[\u0620-\u064a\u066e-\u06d5]/.test(s) || rtl(s)
+const ShowCopy = React.createContext(true)
+export function ReplyFrame({ children }: { children: React.ReactNode }) {
+  const [over, hover] = useState(false)
+  const [pointer, detect] = useState(
+    () => !!(web && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches),
+  )
+  return (
+    <View
+      testID="reply-frame"
+      style={{ gap: 5 }}
+      {...(web
+        ? {
+            onPointerEnter: (e: { nativeEvent: { pointerType: string } }) => {
+              detect(e.nativeEvent.pointerType === 'mouse')
+              hover(true)
+            },
+            onPointerLeave: () => hover(false),
+          }
+        : {})}
+    >
+      <ShowCopy.Provider value={!pointer || over}>{children}</ShowCopy.Provider>
+    </View>
+  )
+}
 export function Copy({ value, code = false }: { value: string; code?: boolean }) {
   const [state, set] = useState<'idle' | 'success' | 'error'>('idle')
   const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -37,6 +61,9 @@ export function Copy({ value, code = false }: { value: string; code?: boolean })
     clearTimeout(timer.current)
     timer.current = setTimeout(() => set('idle'), 2000)
   }
+  const shown = useContext(ShowCopy)
+  const [focus, highlight] = useState(false)
+  const visible = shown || focus || state !== 'idle'
   const color = code ? '#E3E5F0' : dim
   const message =
     state === 'error' ? 'کپی نشد' : state === 'success' ? 'کپی شد' : code ? 'کپی کد' : 'کپی پاسخ'
@@ -46,6 +73,9 @@ export function Copy({ value, code = false }: { value: string; code?: boolean })
       accessibilityRole="button"
       hitSlop={4}
       onPress={copy}
+      onFocus={() => highlight(true)}
+      onBlur={() => highlight(false)}
+      {...(web ? { title: message } : {})}
       style={({ pressed }) => ({
         flexDirection: 'row',
         gap: 6,
@@ -54,7 +84,8 @@ export function Copy({ value, code = false }: { value: string; code?: boolean })
         paddingHorizontal: 8,
         minHeight: 36,
         minWidth: 36,
-        opacity: pressed ? 0.55 : 1,
+        opacity: visible ? (pressed ? 0.55 : 1) : 0,
+        pointerEvents: visible ? 'auto' : 'none',
       })}
     >
       <Icon

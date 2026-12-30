@@ -3,7 +3,7 @@ import { threadTitle } from './conversationIndex'
 import { WorkProgress } from './WorkProgress'
 import { Accent, heading, colors, personal, primary, customer } from './identity'
 import { AvatarContext } from './Companions'
-import { RichText, Copy } from './RichText'
+import { RichText, Copy, ReplyFrame } from './RichText'
 import { Chips, fileLabels } from './Attachments'
 import type { Upload } from './net'
 import { Composer } from './Composer'
@@ -406,6 +406,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     landscape = height < 470
   const items = history.filter((j) => j.room === room),
     front = !items.length && !busy
+  const otherReviews = reviews.filter((j) => j.id !== items.at(-1)?.id)
   const voice = dialog === 'voice'
   const overview = !!prefs && front && !voice && !kbd && !landscape
   const ongoing = overview ? activity(jobs, reviews, watches, room) : []
@@ -929,7 +930,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                 />
               </View>
             )}
-            {prefs && !overview && !voice && reviews.length > 0 && (
+            {prefs && !overview && !voice && otherReviews.length > 0 && (
               <View
                 style={{
                   alignSelf: 'center',
@@ -940,7 +941,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                 }}
               >
                 <PendingButton
-                  count={reviews.length}
+                  count={otherReviews.length}
                   go={() => {
                     Keyboard.dismiss()
                     show('pending')
@@ -1091,48 +1092,113 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                         )}
                       </View>
                     )}
-                    <View style={{ gap: 8 }}>
-                      <WorkProgress
-                        key={j.id + '-' + (live(j) ? 'live' : 'past')}
-                        job={j}
-                        live={live(j) || j.status === 'sending'}
-                        stop={() => void stopWork(j)}
-                      />
-                      {!!j.output?.text && !reviewBlock(j) && (
-                        <>
-                          <RichText body={j.output.text} size={size} />
-                          <View style={[s.row, { flexWrap: 'wrap', gap: 5 }]}>
-                            <Copy value={j.output.text} />
-                            {prefs && j.output.tracking && (
-                              <Btn label="پیگیری‌ها و اعلان‌ها" icon="bell" go={() => show('watches')} />
+                    {(!reviewBlock(j) || !!j.progress?.length) && (
+                      <View style={{ gap: 8 }}>
+                        <WorkProgress
+                          key={j.id + '-' + (live(j) ? 'live' : 'past')}
+                          job={j}
+                          live={live(j) || j.status === 'sending'}
+                          stop={() => void stopWork(j)}
+                        />
+                        {!!j.output?.text && !reviewBlock(j) && (
+                          <ReplyFrame>
+                            {j.status === 'failed' || j.status === 'expired' ? (
+                              <View
+                                testID="reply-error"
+                                accessibilityRole="alert"
+                                style={[
+                                  s.row,
+                                  {
+                                    alignSelf: 'flex-end',
+                                    maxWidth: '100%',
+                                    gap: 9,
+                                    backgroundColor: '#FFF3F2',
+                                    borderRadius: 14,
+                                    borderColor: '#F6DAD7',
+                                    borderWidth: 1,
+                                    paddingVertical: 10,
+                                    paddingHorizontal: 13,
+                                    alignItems: 'flex-start',
+                                  },
+                                ]}
+                              >
+                                <View style={{ paddingTop: 2 }}>
+                                  <Icon name="alert" size={18} color="#BD4137" />
+                                </View>
+                                <View style={{ flexShrink: 1, gap: 2 }}>
+                                  <T bold style={{ fontSize: 14, lineHeight: 22, color: '#A9362F' }}>
+                                    {j.status === 'expired'
+                                      ? 'مهلت تأیید تمام شد'
+                                      : 'خطا در انجام درخواست'}
+                                  </T>
+                                  <T
+                                    selectable
+                                    style={{
+                                      fontSize: Math.max(size - 1, 14),
+                                      color: '#743731',
+                                      lineHeight: 24,
+                                    }}
+                                  >
+                                    {j.output.text}
+                                  </T>
+                                </View>
+                              </View>
+                            ) : (
+                              <RichText body={j.output.text} size={size} />
                             )}
-                            {prefs &&
-                              j.id === items.at(-1)?.id &&
-                              !j.output.tracking &&
-                              j.output.watchable && (
+                            <View style={[s.row, { flexWrap: 'wrap', gap: 5 }]}>
+                              {prefs && j.output.tracking && (
                                 <Btn
-                                  label="پیگیری در پس‌زمینه"
-                                  icon="clock"
-                                  disabled={disabled || voice}
-                                  go={() =>
-                                    send({
-                                      kind: 'text',
-                                      text: 'همین مورد رو در پس‌زمینه پیگیری کن و نتیجه رو در همین گفتگو بهم خبر بده.',
-                                    })
-                                  }
+                                  label="پیگیری‌ها و اعلان‌ها"
+                                  icon="bell"
+                                  go={() => show('watches')}
                                 />
                               )}
-                            {prefs &&
-                              j.output.browserOpen &&
-                              (j.output.browserTarget || j === items.at(-1)) && (
+                              {prefs &&
+                                j.id === items.at(-1)?.id &&
+                                !j.output.tracking &&
+                                j.output.watchable && (
+                                  <Btn
+                                    label="پیگیری در پس‌زمینه"
+                                    icon="clock"
+                                    disabled={disabled || voice}
+                                    go={() =>
+                                      send({
+                                        kind: 'text',
+                                        text: 'همین مورد رو در پس‌زمینه پیگیری کن و نتیجه رو در همین گفتگو بهم خبر بده.',
+                                      })
+                                    }
+                                  />
+                                )}
+                              {prefs &&
+                                j.output.browserOpen &&
+                                (j.output.browserTarget || j === items.at(-1)) && (
+                                  <Btn
+                                    icon="globe"
+                                    label={
+                                      j.output.browserTarget
+                                        ? 'باز کردن ' + j.output.browserTarget.split('/')[2]
+                                        : 'مرورگر من'
+                                    }
+                                    go={() => launchWeb(j.output?.browserTarget)}
+                                    style={{
+                                      minHeight: 40,
+                                      backgroundColor: green + '0D',
+                                      borderWidth: 0,
+                                    }}
+                                  />
+                                )}
+                              {prefs && j.output.mcpOpen && (
                                 <Btn
-                                  icon="globe"
+                                  icon="plug"
                                   label={
-                                    j.output.browserTarget
-                                      ? 'باز کردن ' + j.output.browserTarget.split('/')[2]
-                                      : 'مرورگر من'
+                                    j.output.mcpOpen.page === 'new'
+                                      ? 'افزودن اتصال'
+                                      : j.output.mcpOpen.page === 'edit'
+                                        ? 'ویرایش اتصال'
+                                        : 'اتصال‌های MCP'
                                   }
-                                  go={() => launchWeb(j.output?.browserTarget)}
+                                  go={() => connections(j.output?.mcpOpen)}
                                   style={{
                                     minHeight: 40,
                                     backgroundColor: green + '0D',
@@ -1140,54 +1206,55 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                   }}
                                 />
                               )}
-                            {prefs && j.output.mcpOpen && (
-                              <Btn
-                                icon="plug"
-                                label={
-                                  j.output.mcpOpen.page === 'new'
-                                    ? 'افزودن اتصال'
-                                    : j.output.mcpOpen.page === 'edit'
-                                      ? 'ویرایش اتصال'
-                                      : 'اتصال‌های MCP'
-                                }
-                                go={() => connections(j.output?.mcpOpen)}
-                                style={{ minHeight: 40, backgroundColor: green + '0D', borderWidth: 0 }}
-                              />
-                            )}
-                            {prefs && j.output.openSettings && (
-                              <Btn
-                                icon="settings"
-                                label="تنظیمات"
-                                go={openSettings}
-                                style={{ minHeight: 38, borderWidth: 0, backgroundColor: green + '0D' }}
-                              />
-                            )}
-                            {prefs && j.output.settingsChange?.revision === prefs.revision && (
-                              <Btn
-                                icon="undo"
-                                label="برگردان"
-                                disabled={saving}
-                                go={() => {
-                                  const change = j.output?.settingsChange
-                                  if (change) void apply(change.undo, change.revision)
-                                }}
-                                style={{ minHeight: 38, backgroundColor: 'transparent' }}
-                              />
-                            )}
-                            {j.status === 'failed' && personal && (
-                              <Btn
-                                icon="retry"
-                                label={j.files?.length ? 'پیوست را دوباره انتخاب کن' : 'تلاش دوباره'}
-                                disabled={disabled || voice}
-                                go={() =>
-                                  j.files?.length ? type(j.input) : send({ kind: 'text', text: j.input })
-                                }
-                              />
-                            )}
-                          </View>
-                        </>
-                      )}
-                    </View>
+                              {prefs && j.output.openSettings && (
+                                <Btn
+                                  icon="settings"
+                                  label="تنظیمات"
+                                  go={openSettings}
+                                  style={{
+                                    minHeight: 38,
+                                    borderWidth: 0,
+                                    backgroundColor: green + '0D',
+                                  }}
+                                />
+                              )}
+                              {prefs && j.output.settingsChange?.revision === prefs.revision && (
+                                <Btn
+                                  icon="undo"
+                                  label="برگردان"
+                                  disabled={saving}
+                                  go={() => {
+                                    const change = j.output?.settingsChange
+                                    if (change) void apply(change.undo, change.revision)
+                                  }}
+                                  style={{ minHeight: 38, backgroundColor: 'transparent' }}
+                                />
+                              )}
+                              {j.status === 'failed' && personal && (
+                                <Btn
+                                  icon="retry"
+                                  style={{
+                                    minHeight: 34,
+                                    paddingHorizontal: 9,
+                                    paddingVertical: 5,
+                                    borderWidth: 0,
+                                    backgroundColor: 'transparent',
+                                  }}
+                                  label={j.files?.length ? 'پیوست را دوباره انتخاب کن' : 'تلاش دوباره'}
+                                  disabled={disabled || voice}
+                                  go={() =>
+                                    j.files?.length
+                                      ? type(j.input)
+                                      : send({ kind: 'text', text: j.input })
+                                  }
+                                />
+                              )}
+                              <Copy value={j.output.text} />
+                            </View>
+                          </ReplyFrame>
+                        )}
+                      </View>
+                    )}
                     <Cards
                       job={j}
                       disabled={voice || (reviewBlock(j) ? busy : disabled)}
@@ -1211,8 +1278,21 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               }}
             >
               {!!error && (
-                <Pressable onPress={() => refresh()} style={s.row}>
-                  <Icon name="retry" size={18} />
+                <Pressable
+                  accessibilityRole="alert"
+                  onPress={() => refresh()}
+                  style={[
+                    s.row,
+                    {
+                      backgroundColor: '#FFF3F2',
+                      borderRadius: 11,
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      maxWidth: 740,
+                    },
+                  ]}
+                >
+                  <Icon name="alert" size={17} color="#BD4137" />
                   <T style={[s.sub, { flexShrink: 1, color: '#964330' }]}>{error}</T>
                 </Pressable>
               )}
