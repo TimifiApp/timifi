@@ -7,6 +7,7 @@ import { isPersonal } from './personal.ts'
 import { runWatches } from './watches.ts'
 import { cleanFiles, loadParts } from './attachments.ts'
 import { ToolError } from './mcp.ts'
+import { announce } from './push.ts'
 
 const message = (text: string, retry?: false) => JSON.stringify({ text, blocks: [], retry })
 export async function step(execute: typeof run = run) {
@@ -121,6 +122,7 @@ export async function step(execute: typeof run = run) {
       job.id,
       job.status,
     )
+    if (isPersonal(ctx) && !monitoring) announce(ctx, job.id, job.room)
   } catch (e) {
     const reason = e instanceof Error ? e.message : ''
     if (reason === 'CANCELLED' || cancelled.signal.aborted) return true

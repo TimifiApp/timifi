@@ -39,9 +39,15 @@ module.exports = ({ config }) => {
       },
     }
   }
+  // The phone's assistant role is offered by the personal app only.
+  const assist = personal && {
+    plugins: [...(config.plugins || []), './assistant.plugin.js'],
+    extra: { ...config.extra, assist: true },
+  }
   const icon = personal ? './personal-icon.png' : './icon.png'
   return {
     ...config,
+    ...assist,
     icon,
     web: { ...config.web, favicon: icon },
     name: personal ? 'تیمیفی شخصی' : 'تیمیفی',

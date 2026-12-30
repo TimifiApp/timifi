@@ -11,6 +11,7 @@ import assert from 'node:assert/strict'
 import { submitKey, fieldHeight, rtl, safeHref, replyTime } from './chatRules.ts'
 import { lex, highlight, languageOf } from './markdown.ts'
 import { activity } from './activity.ts'
+import { body, deliver, pause, withParcels } from './outbox.ts'
 import { conversationIndex } from './conversationIndex.ts'
 
 test('reply time uses the device clock and elapsed wall time, even across midnight', () => {
@@ -223,4 +224,77 @@ test('pin sorting and unread results survive until the actual answer is seen', (
   assert.equal(activity([a, b], [], [], '').at(0).kind, 'result')
   assert.equal(activity([{ ...a, unreadAt: undefined }, b], [], [], '').length, 0)
   assert.equal(activity([a, b], [], [], 'a').length, 0)
+})
+
+test('waiting messages go once, in order, and stay when the connection or the server is not ready', async () => {
+  const parcel = (id, extra) => ({
+    id,
+    room: 'r',
+    scope: 's',
+    input: { kind: 'text', text: id },
+    label: id,
+    media: [],
+    created: 1,
+    ...extra,
+  })
+  let line = [parcel('a'), parcel('b'), parcel('c')]
+  const seen = [],
+    server = new Map()
+  const answers = [0, 503, 'ok', 422, 'lost', 'ok']
+  const post = async (p) => {
+    const next = answers.shift()
+    seen.push(p.id)
+    if (next === 'lost') server.set(p.id, 1)
+    if (next === 'lost' || !next) throw Object.assign(Error('offline'), { status: 0 })
+    if (next !== 'ok') throw Object.assign(Error('refused'), { status: next })
+    server.set(p.id, (server.get(p.id) ? 0 : 0) + 1)
+    return { id: p.id }
+  }
+  const on = {
+    sent: (p) => (line = line.filter((x) => x.id !== p.id)),
+    refused: (p, fault) => (line = line.map((x) => (x.id === p.id ? { ...x, fault } : x))),
+  }
+  const go = () => deliver(() => line, post, on)
+  assert.equal(await go(), 'offline')
+  assert.equal(await go(), 'busy')
+  assert.equal(line.length, 3)
+  // a arrives, b is refused and does not hold back c, whose answer is lost on the way.
+  assert.equal(await go(), 'offline')
+  assert.deepEqual(
+    line.map((p) => [p.id, p.fault]),
+    [
+      ['b', 'refused'],
+      ['c', undefined],
+    ],
+  )
+  assert.equal(await go(), 'empty')
+  assert.deepEqual(seen, ['a', 'a', 'a', 'b', 'c', 'c'])
+  assert.deepEqual(
+    [...server],
+    [
+      ['a', 1],
+      ['c', 1],
+    ],
+  )
+  assert.equal(
+    await deliver(
+      () => [parcel('x')],
+      async () => {
+        throw Object.assign(Error(), { status: 401 })
+      },
+      on,
+    ),
+    'signin',
+  )
+  assert.ok(pause(0) < pause(3) && pause(50) === 30000)
+  assert.equal(body(parcel('x')).attachments, undefined)
+  const shown = withParcels(
+    [{ id: 'a' }],
+    [parcel('a'), parcel('b', { fault: 'no' }), parcel('c'), parcel('d')],
+    'd',
+  )
+  assert.deepEqual(
+    shown.map((j) => j.status),
+    [undefined, 'refused', 'waiting', 'sending'],
+  )
 })

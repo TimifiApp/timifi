@@ -4,7 +4,7 @@ import { threadTitle } from './conversationIndex'
 import { WorkProgress } from './WorkProgress'
 import { Accent, Look, heading, colors, personal, primary, customer } from './identity'
 import { RichText, Copy, ReplyFrame } from './RichText'
-import { Chips, fileLabels } from './Attachments'
+import { Chips } from './Attachments'
 import type { Upload } from './net'
 import { Composer } from './Composer'
 import { GoogleButton, type GoogleProof } from './GoogleButton'
@@ -53,8 +53,15 @@ import {
   type Turn,
 } from './net'
 import { Cards } from './Cards'
+import { onAssist } from './assist'
+import { away } from './background'
+import { Delivery } from './Delivery'
+import { keep } from './keep'
+import { body, deliver, pause, withParcels, type Parcel } from './outbox'
 import { Voice } from './Voice'
-type Account = { token: string; user: User }
+// The last known conversations open at once, also without a connection.
+type Saved = { user: User; jobs: Job[] }
+type Account = { token: string; user: User; jobs?: Job[] }
 type Dialog =
   'voice' | 'history' | 'account' | 'settings' | 'mcp' | 'pending' | 'watches' | 'browser' | ''
 const errorText = (e: unknown) =>
@@ -78,7 +85,9 @@ export default function App() {
     try {
       if (auto) {
         const token = await storage.get('.token')
-        if (token) setAuth({ token, user: await api<User>('me', token) })
+        const saved = token ? keep.read<Saved>('session') : null
+        if (token && saved) setAuth({ token, ...saved })
+        else if (token) setAuth({ token, user: await api<User>('me', token) })
       } else {
         const result = google
           ? await api<LoginResult>('login/google', '', google)
@@ -111,6 +120,8 @@ export default function App() {
     fail('')
     await storage.del('.token')
     await storage.del('.pending')
+    keep.drop('session')
+    void away.stop().catch(() => {})
     if (previous) void api('logout', previous.token, {}).catch(() => {})
   }
   useEffect(() => {
@@ -271,8 +282,13 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const { token } = session
   const energy = useRef(new Animated.Value(0)).current
   const [me, user] = useState(session.user),
-    [room, setRoom] = useState(uuid),
-    [jobs, save] = useState<Job[]>([])
+    // An unsent message opens in its conversation, also when the app starts without a connection.
+    [room, setRoom] = useState(
+      () =>
+        (keep.read<Parcel[]>('outbox') || []).filter((p) => p.scope === session.user.scope).at(-1)
+          ?.room || uuid(),
+    ),
+    [jobs, save] = useState<Job[]>(session.jobs || [])
   const [text, type] = useState(''),
     [dialog, show] = useState<Dialog>(
       session.user.member && session.user.preferences?.revision === 0 ? 'settings' : '',
@@ -326,8 +342,22 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const green = options && options.accent !== 'brand' ? colors[options.accent] : brand?.color || primary
   const size = heading[options?.fontSize || 'medium']
   const enter = options?.enterToSend ?? true
+  // Messages of another account on this device are never sent from this one.
+  const box = useRef<Parcel[]>([])
+  const loadBox = () => (keep.read<Parcel[]>('outbox') || []).filter((p) => p.scope === scope.current)
+  const [parcels, showParcels] = useState<Parcel[]>(
+    () =>
+      (box.current = (keep.read<Parcel[]>('outbox') || []).filter(
+        (p) => p.scope === session.user.scope,
+      )),
+  )
+  const [sending, setSending] = useState('')
+  function setBox(next: Parcel[]) {
+    box.current = next
+    showParcels(next)
+    return keep.write('outbox', next)
+  }
   const savingLock = useRef(false)
-  const retryRequest = useRef<{ room: string; input: Turn; media: Upload[]; id: string } | null>(null)
   const [uploads, setUploads] = useState<Record<string, Upload[]>>({})
   const files = uploads[room] || []
   const attach = (value: Upload[]) => setUploads((old) => ({ ...old, [room]: value }))
@@ -403,6 +433,11 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       setSaving(false)
     }
   }
+  // Choosing to leave also drops what was not sent. An expired session keeps it for the next sign-in.
+  function signOut() {
+    setBox([])
+    logout()
+  }
   function openSettings() {
     Keyboard.dismiss()
     setSettingsError('')
@@ -430,12 +465,16 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const [archive, extend] = useState<{ list: Job[]; done: boolean }>({ list: [], done: false })
   const history = useMemo(
     () =>
-      archive.list.length
-        ? [...new Map([...archive.list, ...jobs].map((j) => [j.id, j])).values()].sort(
-            (a, b) => a.created - b.created,
-          )
-        : jobs,
-    [jobs, archive],
+      withParcels(
+        archive.list.length
+          ? [...new Map([...archive.list, ...jobs].map((j) => [j.id, j])).values()].sort(
+              (a, b) => a.created - b.created,
+            )
+          : jobs,
+        parcels,
+        sending,
+      ),
+    [jobs, archive, parcels, sending],
   )
   const { width: viewportWidth, height } = useWindowDimensions(),
     desktop = viewportWidth >= 980 && height >= 510,
@@ -520,6 +559,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         type('')
         dismiss()
         await storage.del('.pending')
+        setBox(loadBox())
       }
       user((prev) =>
         info.scope === prev.scope &&
@@ -528,11 +568,13 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
           : info,
       )
       save(list.reverse())
+      void flush()
       if (initial) {
         const id = await storage.get('.pending')
         const j = list.find((x) => x.id === id)
-        if (j) setRoom(j.room)
-        if (id && !j) {
+        const parcel = box.current.find((x) => x.id === id)
+        if (j || parcel) setRoom((j || parcel)!.room)
+        if (id && !j && !parcel) {
           try {
             const current = await apiCall<Job>('jobs/' + id)
             update(current)
@@ -549,10 +591,35 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   }
   useEffect(() => {
     active.current = true
+    setBox(box.current)
     void refresh(true)
     const app = AppState.addEventListener('change', (a) => {
-      if (a === 'active') void refresh()
+      if (a === 'active') {
+        // The background task may have sent some of these.
+        setBox(loadBox())
+        void away.stop().catch(() => {})
+        void refresh()
+      } else if (a === 'background') leaving.current()
     })
+    const online = () => void refresh()
+    if (Platform.OS === 'web') window.addEventListener('online', online)
+    const visit = (next: string) => {
+      setRoom(next)
+      dismiss()
+      void refresh()
+    }
+    const opened = away.onOpen(visit)
+    // A browser alert about an answer opens its conversation.
+    const alert = (e: MessageEvent) => {
+      if (e.data?.topic === 'answer-open' && typeof e.data.room === 'string') visit(e.data.room)
+    }
+    const alerts = Platform.OS === 'web' && personal ? navigator.serviceWorker : undefined
+    alerts?.addEventListener('message', alert)
+    const linked = alerts && location.hash.match(/^#room=([a-f0-9-]{36})$/)?.[1]
+    if (linked) {
+      window.history.replaceState(null, '', location.pathname + location.search)
+      setRoom(linked)
+    }
     const viewport = Platform.OS === 'web' ? window.visualViewport : null
     const resize = () => {
       if (viewport) key(window.innerHeight - viewport.height > 120 && viewport.scale === 1)
@@ -562,6 +629,10 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       down = Keyboard.addListener('keyboardDidHide', () => key(false))
     return () => {
       active.current = false
+      clearTimeout(again.current)
+      opened()
+      alerts?.removeEventListener('message', alert)
+      if (Platform.OS === 'web') window.removeEventListener('online', online)
       viewport?.removeEventListener('resize', resize)
       app.remove()
       up.remove()
@@ -625,7 +696,19 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     items.at(-1)?.progress?.at(-1)?.result,
     kbd,
   ])
-  const disabled = busy || items.some(live)
+  const remember = () => keep.write('session', { user: me, jobs: jobs.slice(-40) } satisfies Saved)
+  useEffect(() => {
+    const timer = setTimeout(remember, 700)
+    return () => clearTimeout(timer)
+  }, [me, jobs])
+  const leaving = useRef(() => {})
+  leaving.current = () => {
+    remember()
+    const ids = jobs.filter(live).map((j) => j.id)
+    if (ids.length || box.current.some((p) => !p.fault)) void away.start(ids).catch(() => {})
+  }
+  // Without a connection the last state is old, so it does not hold back the next message.
+  const disabled = busy || (!offline && items.some(live))
   function dictate() {
     if (disabled) return
     fail('')
@@ -633,6 +716,17 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     setVoiceTitle('میکروفون')
     show('voice')
   }
+  // The assist gesture starts a new conversation with the microphone, never in the middle of a send.
+  const assist = useRef(() => {})
+  assist.current = () => {
+    if (busy || lock.current) return
+    if (dialog === 'voice') return
+    switchRoom(uuid())
+    if (!me.voice) return
+    setVoiceTitle('میکروفون')
+    show('voice')
+  }
+  useEffect(() => onAssist(() => assist.current()), [])
   // Typed text returns to the composer when it could not be sent. A form keeps its own answers.
   async function send(input: Turn, media: Upload[] = [], typed = false): Promise<boolean> {
     if (lock.current || disabled) return false
@@ -672,63 +766,88 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     working(true)
     fail('')
     if (Platform.OS !== 'web') Keyboard.dismiss()
-    const retry = retryRequest.current
-    const id =
-      retry?.room === room &&
-      JSON.stringify(retry.input) === JSON.stringify(input) &&
-      (retry.media === media || !(retry.media.length || media.length))
-        ? retry.id
-        : uuid()
-    const body = { id, room, input, ...(media.length ? { attachments: media } : {}) }
+    const id = uuid()
     if (typed) type('')
-    update({
-      id,
-      room,
-      input:
-        input.kind === 'text'
-          ? input.text
-          : (me.shortcuts.find((x) => x.id === input.key)?.title || '') +
-            (input.kind === 'action' ? ' · ' + input.item : ''),
-      files: fileLabels(media),
-      status: 'sending',
-      created: Date.now(),
-      until: null,
-      version: 1,
-      output: null,
-    })
-    try {
-      await storage.set('.pending', id)
-      let job: Job
-      try {
-        job = await apiCall<Job>('jobs', body)
-      } catch (e) {
-        if (!(e instanceof NetworkError) || e.status) throw e
-        job = await apiCall<Job>('jobs', body)
-      }
-      retryRequest.current = null
-      if (media.length) attach([])
-      drafts.current.delete(room)
-      cut(false)
-      update(job)
-      return true
-    } catch (e) {
-      const lost = e instanceof NetworkError && (!e.status || e.status >= 500)
-      // The same request keeps its id, so sending it again can never run it twice.
-      retryRequest.current = lost ? { room, input, media, id } : null
+    if (media.length) attach([])
+    drafts.current.delete(room)
+    const kept = setBox([
+      ...box.current,
+      {
+        id,
+        room,
+        scope: scope.current,
+        input,
+        label:
+          input.kind === 'text'
+            ? input.text
+            : (me.shortcuts.find((x) => x.id === input.key)?.title || '') +
+              (input.kind === 'action' ? ' · ' + input.item : ''),
+        media,
+        created: serverNow(),
+      },
+    ])
+    setSending(id)
+    await storage.set('.pending', id).catch(() => {})
+    // A slow connection gives the screen back. The message stays in line and is still on its way.
+    await Promise.race([flush(), new Promise((ok) => setTimeout(ok, 3000))])
+    setSending('')
+    lock.current = false
+    working(false)
+    const refused = box.current.find((p) => p.id === id && p.fault)
+    if (refused) {
+      setBox(box.current.filter((p) => p.id !== id))
       if (typed && input.kind === 'text') type((draft) => draft || input.text)
-      save((old) => old.filter((x) => x.id !== id))
-      if (lost && !e.status) fail('فرستاده نشد. ' + e.message)
-      else await problem(e)
+      if (media.length) attach(media)
+      fail(refused.fault!)
       return false
-    } finally {
-      lock.current = false
-      working(false)
     }
+    if (!kept && box.current.some((p) => p.id === id))
+      fail('این پیام روی دستگاه ذخیره نشد. تا فرستاده شدنش برنامه را نبند.')
+    return true
   }
-  function resend() {
-    const last = retryRequest.current
-    if (last)
-      void send(last.input, last.media, last.input.kind === 'text' && last.input.text === text.trim())
+  const again = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const misses = useRef(0)
+  const running = useRef<Promise<void> | null>(null)
+  function flush() {
+    clearTimeout(again.current)
+    again.current = undefined
+    return (running.current ??= (async () => {
+      const outcome = await deliver(
+        () => (active.current ? box.current : []),
+        (p) => apiCall<Job>('jobs', body(p)),
+        {
+          sent: (p, job) => {
+            misses.current = 0
+            cut(false)
+            // First the answer of the server, then the line: the message never disappears between them.
+            update(job)
+            setBox(box.current.filter((x) => x.id !== p.id))
+          },
+          refused: (p, fault) => {
+            cut(false)
+            setBox(box.current.map((x) => (x.id === p.id ? { ...x, fault } : x)))
+          },
+        },
+      )
+      if (!active.current) return
+      if (outcome === 'signin') return logout()
+      if (outcome === 'empty') return
+      if (outcome === 'offline') cut(true)
+      again.current = setTimeout(() => void flush(), pause(misses.current++))
+    })().finally(() => {
+      running.current = null
+      // A message can join in the moment the line was found empty.
+      if (active.current && !again.current && box.current.some((p) => !p.fault)) void flush()
+    }))
+  }
+  function takeBack(id: string, restore: boolean) {
+    const p = box.current.find((x) => x.id === id)
+    if (!p) return
+    setBox(box.current.filter((x) => x.id !== id))
+    if (!restore || p.input.kind !== 'text') return
+    const said = p.input.text
+    type((draft) => (draft ? draft + '\n' + said : said))
+    if (p.media.length && !files.length) attach(p.media)
   }
   async function stopWork(job: Job) {
     if (lock.current || (!job.browsing && !job.usingTools && !job.answering)) return
@@ -824,7 +943,6 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             ? {
                 files,
                 change: (next) => {
-                  retryRequest.current = null
                   attach(next)
                 },
                 error: fail,
@@ -908,7 +1026,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                 <ConversationTitle
                   key={room}
                   title={threadTitle(items)}
-                  editable={!voice && items.some((j) => j.status !== 'sending')}
+                  editable={
+                    !voice && items.some((j) => !['sending', 'waiting', 'refused'].includes(j.status))
+                  }
                   rename={renameRoom}
                 />
               ) : (
@@ -1186,6 +1306,19 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                           live={live(j) || j.status === 'sending'}
                           stop={() => void stopWork(j)}
                         />
+                        <Delivery
+                          job={j}
+                          alerts={
+                            prefs &&
+                            Platform.OS === 'web' &&
+                            'Notification' in window &&
+                            Notification.permission === 'default'
+                              ? () => show('watches')
+                              : undefined
+                          }
+                          edit={() => takeBack(j.id, true)}
+                          remove={() => takeBack(j.id, false)}
+                        />
                         {!!j.output?.text && !reviewBlock(j) && (
                           <ReplyFrame>
                             {j.status === 'failed' || j.status === 'expired' ? (
@@ -1345,19 +1478,16 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               }}
             >
               {error ? (
-                <Notice
-                  text={error}
-                  disabled={disabled}
-                  close={() => fail('')}
-                  {...(retryRequest.current?.room === room
-                    ? { action: 'دوباره بفرست', go: resend }
-                    : {})}
-                />
+                <Notice text={error} disabled={disabled} close={() => fail('')} />
               ) : (
                 offline && (
                   <Notice
                     tone="info"
-                    text="ارتباط با سرور قطع است."
+                    text={
+                      parcels.some((p) => !p.fault)
+                        ? fa(parcels.filter((p) => !p.fault).length) + ' پیام منتظر وصل شدن است.'
+                        : 'ارتباط با سرور قطع است. می‌توانی پیامت را بنویسی.'
+                    }
                     action="تلاش دوباره"
                     go={() => void refresh()}
                   />
@@ -1425,6 +1555,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             saving={saving}
             close={dismiss}
             logout={logout}
+            signOut={signOut}
             reviews={reviews}
             busy={busy}
             decide={decide}
@@ -1464,7 +1595,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                 void refresh()
               }}
             />
-            <Btn label="خروج از حساب" icon="logout" go={logout} />
+            <Btn label="خروج از حساب" icon="logout" go={signOut} />
           </Sheet>
         )}
         {dialog === 'history' && conversations(false)}

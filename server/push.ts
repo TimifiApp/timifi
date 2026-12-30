@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
 import webpush from 'web-push'
-import { rows, hash } from './db.ts'
+import { rows, one, hash } from './db.ts'
 import type { Ctx } from './config.ts'
 function config() {
   try {
@@ -59,7 +59,19 @@ export async function setPush(ctx: Ctx, session: string, body: unknown) {
     )
   } else await rows('DELETE FROM push_devices WHERE session=?', session)
 }
-export async function notify(ctx: Ctx, id: string) {
+// An answer that nobody has read a few seconds after it is ready is worth an alert.
+export function announce(ctx: Ctx, id: string, room: string, send = notify, delay = 8000) {
+  if (send === notify && !config()) return
+  setTimeout(async () => {
+    try {
+      const j = await one('SELECT status,unread FROM jobs WHERE id=? AND account=?', id, ctx.name)
+      if (j && (Number(j.unread) === 1 || j.status === 'review')) await send(ctx, id, room)
+    } catch {
+      console.warn('Answer alert failed')
+    }
+  }, delay).unref()
+}
+export async function notify(ctx: Ctx, id: string, room?: string) {
   const vapidDetails = config()
   if (!vapidDetails) return
   await rows(
@@ -75,7 +87,7 @@ export async function notify(ctx: Ctx, id: string) {
     clients.map(async (c) => {
       try {
         const sub = subscription.parse(JSON.parse(c.subscription))
-        await webpush.sendNotification(sub, JSON.stringify({ id }), {
+        await webpush.sendNotification(sub, JSON.stringify({ id, room }), {
           TTL: 7200,
           timeout: 8000,
           vapidDetails,

@@ -1,4 +1,4 @@
-import test from 'node:test'
+import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,6 +16,7 @@ const { runPersonal } = await import('../personalAgent.ts')
 const { planWatch, startWatch, listWatches, editWatch, watchStep, personalHistory } =
   await import('../watches.ts')
 const { destination } = await import('../push.ts')
+after(closeDb)
 test('web push subscriptions are restricted to HTTPS browser push services', () => {
   for (const url of [
     'https://fcm.googleapis.com/fcm/send/test',
@@ -33,7 +34,6 @@ test('web push subscriptions are restricted to HTTPS browser push services', () 
 })
 test('Timifi understands a pending task, persists a watch, checks exact task and delivers once to the same room', async (t) => {
   await init()
-  t.after(closeDb)
   save(
     JSON.parse(
       readFileSync(
@@ -248,4 +248,26 @@ test('Timifi understands a pending task, persists a watch, checks exact task and
   assert.ok(!ids.includes(otherId) && !ids.includes(expiredId))
   assert.equal(ids.length, new Set(ids).size)
   for (const w of await listWatches(ctx)) if (!w.seen) assert.ok(ids.includes(w.id))
+})
+test('an unread answer is announced once its reader had time to see it', async () => {
+  const { announce } = await import('../push.ts')
+  const ctx = { name: 'owner' } as any
+  const jobs = [
+    ['done', 1],
+    ['done', 0],
+    ['review', 0],
+  ] as const
+  const sent: string[] = []
+  for (const [status, unread] of jobs) {
+    const id = randomUUID()
+    await rows(
+      "INSERT INTO jobs(id,account,generation,room,payload,created,changed,status,unread) VALUES(?,'owner','g','room','{}',1,1,?,?)",
+      id,
+      status,
+      unread,
+    )
+    announce(ctx, id, 'room', async (_ctx, _id, room) => void sent.push(status + unread + room), 5)
+  }
+  await new Promise((ok) => setTimeout(ok, 60))
+  assert.deepEqual(sent.sort(), ['done1room', 'review0room'])
 })

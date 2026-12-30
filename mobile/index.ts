@@ -1,4 +1,5 @@
 import { registerRootComponent } from 'expo'
+import './background'
 import App from './App'
 if (typeof document !== 'undefined') {
   document.documentElement.lang = 'fa'

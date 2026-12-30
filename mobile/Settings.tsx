@@ -23,6 +23,7 @@ import { Usage } from './Usage'
 import { Access } from './Access'
 import { Review } from './Review'
 import { settingsLayout } from './permissionRules'
+import { assistReady, chooseAssistant } from './assist'
 import { fa, type Job, type McpPage, type Options, type Shared } from './net'
 
 const colorsFa: Record<Shared['accent'], string> = {
@@ -54,7 +55,9 @@ type Props = {
   start?: Section
   values: Options
   close: () => void
+  // Ends an expired session. signOut is the person's own choice and also drops unsent messages.
   logout: () => void
+  signOut: () => void
   save: (patch: Partial<Options>, revision?: number) => Promise<boolean>
   saving: boolean
   error: string
@@ -608,7 +611,7 @@ function AssistantProfile({
   )
 }
 export function Settings(props: Props) {
-  const { initial, close, logout, reviews, busy, decide, name, assistant, refresh } = props
+  const { initial, close, logout, signOut, reviews, busy, decide, name, assistant, refresh } = props
   const { width, height } = useWindowDimensions()
   const { desktop, pad } = settingsLayout(width, height)
   const insets = useSafeAreaInsets()
@@ -718,6 +721,9 @@ export function Settings(props: Props) {
             <T style={[ui.title, { flex: 1 }]}>پیام صوتی</T>
             <T style={ui.hint}>{props.voice ? 'فعال' : 'غیرفعال'}</T>
           </View>
+          {assistReady && (
+            <Btn label="انتخاب به‌عنوان دستیار گوشی" icon="phone" go={() => void chooseAssistant()} />
+          )}
           <Btn label="ورود و امنیت" primary icon="fingerprint" go={() => secure(true)} />
           <Btn label="مدیریت نشست‌ها" icon="monitor" go={() => go('sessions')} />
           <Btn label="به‌روزرسانی دسترسی‌ها" icon="retry" go={refresh} />
@@ -729,7 +735,7 @@ export function Settings(props: Props) {
               body="برای ورود دوباره از کلید ورود یا کد یک‌بارمصرف استفاده کن."
               action={
                 <View style={s.row}>
-                  <Btn label="خروج از حساب" color={red} go={logout} />
+                  <Btn label="خروج از حساب" color={red} go={signOut} />
                   <Btn label="لغو" go={() => leave(false)} />
                 </View>
               }

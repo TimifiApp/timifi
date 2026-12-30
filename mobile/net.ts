@@ -89,6 +89,8 @@ export type Job = {
   answering?: boolean
   // Present on a failed request that changed nothing, so it is safe to send again.
   retry?: Turn
+  // Why the server did not take a message that still waits on this device.
+  fault?: string
   files?: FileLabel[]
   id: string
   room: string
@@ -125,7 +127,7 @@ const url = (
       process.env.EXPO_PUBLIC_API_URL ||
       (__DEV__ && host ? 'http://' + host + ':4390' : '')
 ).replace(/\/$/, '')
-const storageKey = 'timifi.' + url.replace(/[^a-zA-Z0-9_-]/g, '_')
+export const storageKey = 'timifi.' + url.replace(/[^a-zA-Z0-9_-]/g, '_')
 export const storage = {
   get: (k: string) =>
     web
@@ -134,7 +136,10 @@ export const storage = {
   set: (k: string, v: string) =>
     web
       ? Promise.resolve(sessionStorage.setItem(storageKey + k, v))
-      : SecureStore.setItemAsync(storageKey + k, v),
+      : // The background task also runs while the phone is locked.
+        SecureStore.setItemAsync(storageKey + k, v, {
+          keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK,
+        }),
   del: (k: string) =>
     web
       ? Promise.resolve(sessionStorage.removeItem(storageKey + k))
