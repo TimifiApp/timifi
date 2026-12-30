@@ -1,0 +1,68 @@
+name: Internal personal Android APK
+on:
+  push:
+    tags: ['internal-apk-*']
+permissions:
+  contents: read
+jobs:
+  apk:
+    if: github.event.created && github.repository == 'TimifiApp/timifi'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_PUBLIC_PERSONAL: '1'
+      EXPO_PUBLIC_API_URL: https://timifi.ir/personal
+      EXPO_NO_TELEMETRY: '1'
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check personal profile and prepare native sources
+        run: |
+          npm ci --include=dev --no-audit --no-fund
+          npm run check
+          npm test
+          node expo.mjs prebuild --platform android --no-install
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+      - name: Build offline-capable release for internal testing
+        run: |
+          cd android
+          # Never ship the public template key. This private test key stays on this runner.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/internal.jks" -storetype JKS -alias androiddebugkey \
+            -storepass android -keypass android -keyalg RSA -keysize 3072 -validity 3650 \
+            -dname "CN=Timifi Internal Android,O=Timifi"
+          install -m600 "$RUNNER_TEMP/internal.jks" app/debug.keystore
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 --console=plain \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
+            '-Dorg.gradle.jvmargs=-Xmx3584m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8'
+      - name: Verify signer, release manifest and embedded application
+        run: |
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          cp android/app/build/outputs/apk/release/app-release.apk Timifi-Personal.apk
+          "$tools/apksigner" verify --verbose --print-certs Timifi-Personal.apk > "$RUNNER_TEMP/signer"
+          grep 'Timifi Internal Android' "$RUNNER_TEMP/signer"
+          "$tools/aapt" dump badging Timifi-Personal.apk > "$RUNNER_TEMP/manifest"
+          grep -F "package: name='ir.timifi.app'" "$RUNNER_TEMP/manifest"
+          if grep -q 'application-debuggable' "$RUNNER_TEMP/manifest"; then exit 1; fi
+          unzip -p Timifi-Personal.apk assets/index.android.bundle > "$RUNNER_TEMP/app.bundle"
+          grep -aFq 'https://timifi.ir/personal' "$RUNNER_TEMP/app.bundle"
+          sha256sum Timifi-Personal.apk > Timifi-Personal.sha256
+          cat Timifi-Personal.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: timifi-personal-internal
+          path: |
+            mobile/Timifi-Personal.apk
+            mobile/Timifi-Personal.sha256
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
