@@ -31,8 +31,18 @@ const tool = z.object({
   capability: id,
 })
 export const linkSchema = z.object({ url, key, shop: id, tools: z.record(z.string(), tool) })
+const web = z
+  .object({
+    search: z
+      .object({ kind: z.enum(['searxng', 'brave', 'tavily']), url: url.optional(), key })
+      .refine((s) => (s.kind === 'searxng' ? s.url : s.key), 'SearXNG needs a URL, others need a key')
+      .optional(),
+    browser: z.boolean().default(false),
+  })
+  .optional()
 export const settings = z
   .object({
+    web,
     models: z.record(id, model),
     servers: z.record(id, linkSchema),
     profiles: z.record(
@@ -87,6 +97,7 @@ export const settings = z
 export type Config = z.infer<typeof settings>
 export type Connector = z.infer<typeof linkSchema>
 export type Model = z.infer<typeof model>
+export type Web = NonNullable<z.infer<typeof web>>
 const file = process.env.TIMIFI_CONFIG || home + '/settings.json'
 export function load() {
   if (process.env.NODE_ENV === 'production' && !existsSync(file))
@@ -124,8 +135,18 @@ export function context(name: string) {
   const shortcuts = profile.shortcuts.filter((x) => caps.includes(x.capability))
   const chat = profile.chat ? config.models[profile.chat] : null
   const speech = profile.speech && caps.includes('voice') ? config.models[profile.speech] : null
+  const web = config.web && caps.includes('web') ? config.web : null
   const generation = hash(
-    JSON.stringify([account, profile, caps, chat, speech, allowed.map((id) => config.servers[id])]),
+    JSON.stringify([
+      account,
+      profile,
+      caps,
+      chat,
+      speech,
+      allowed.map((id) => config.servers[id]),
+      // Accounts without web access keep the history they already have.
+      ...(web ? [web] : []),
+    ]),
   )
   const scope = hash(JSON.stringify([name, account.shop, account.profile]))
   const me = {
@@ -150,6 +171,7 @@ export function context(name: string) {
     me,
     chat,
     speech,
+    web,
   }
 }
 export type Ctx = ReturnType<typeof context>

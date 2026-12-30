@@ -106,6 +106,13 @@
       border-radius: 12px;
       padding: 12px;
     }
+    #note.bad {
+      background: #8f3a28;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
     #note:empty {
       display: none;
     }
@@ -215,6 +222,26 @@
         پروفایل انتخابی بالا اعمال می‌شود.
       </p>
     </section>
+    <section>
+      <h2>جست‌وجوی اینترنت و خواندن صفحه</h2>
+      <p>
+        برای همهٔ پروفایل‌ها مشترک است و فقط به حسابی می‌رسد که قابلیت <bdi>web</bdi> در نقش و اشتراکش
+        باشد. متن جست‌وجو برای همین سرویس فرستاده می‌شود. نام متغیر کلید را بنویس، نه خود کلید.
+      </p>
+      <div class="row">
+        <label
+          >سرویس جست‌وجو<select id="wkind">
+            <option value="">غیرفعال</option>
+            <option value="searxng">SearXNG</option>
+            <option value="brave">Brave</option>
+            <option value="tavily">Tavily</option>
+          </select></label
+        ><label>نشانی (فقط SearXNG)<input id="wurl" placeholder="https://search.example" /></label
+        ><label>متغیر کلید<input id="wkey" placeholder="TIMIFI_KEY_SEARCH" /></label
+        ><label><input id="wbrowser" type="checkbox" /> مرورگر برای صفحه‌های پویا</label
+        ><button id="webApply">اعمال</button>
+      </div>
+    </section>
     <details>
       <summary>حساب‌ها، نقش‌ها، اشتراک‌ها و تنظیمات کامل</summary>
       <p>
@@ -236,13 +263,24 @@
   <script>
     const el = (id) => document.getElementById(id)
     const v = (id) => el(id).value.trim()
-    const say = (t) => (el('note').textContent = t)
+    let fade
+    function say(t, bad = false) {
+      clearTimeout(fade)
+      el('note').textContent = t
+      el('note').className = bad ? 'bad' : ''
+      // Results leave on their own, errors stay until the next action.
+      if (!bad) fade = setTimeout(() => (el('note').textContent = ''), 7000)
+    }
     function click(id, cb) {
       el(id).onclick = async () => {
+        el(id).disabled = true
         try {
+          if (el('note').className) say('')
           await cb()
         } catch (e) {
-          say(e.message)
+          say(e.message, true)
+        } finally {
+          if (el(id)) el(id).disabled = false
         }
       }
     }
@@ -276,6 +314,10 @@
         el(id).replaceChildren(...keys.map((i) => new Option(i || 'غیرفعال', i)))
         if (keys.includes(prev)) el(id).value = prev
       }
+      el('wkind').value = s.web?.search?.kind || ''
+      el('wurl').value = s.web?.search?.url || ''
+      el('wkey').value = s.web?.search?.key || ''
+      el('wbrowser').checked = !!s.web?.browser
       loadAccount()
       statusInfo()
     }
@@ -346,6 +388,21 @@
     click('assign', () => {
       const s = config()
       s.profiles[v('profile')][v('kind')] = v('existing') || null
+      pending(s)
+    })
+    click('webApply', () => {
+      const s = config(),
+        kind = v('wkind')
+      if (kind === 'searxng' && !v('wurl')) throw Error('نشانی SearXNG را وارد کن.')
+      if (kind && kind !== 'searxng' && !v('wkey')) throw Error('نام متغیر کلید این سرویس لازم است.')
+      const browser = el('wbrowser').checked
+      s.web = kind || browser ? { browser } : undefined
+      if (kind)
+        s.web.search = {
+          kind,
+          url: (kind === 'searxng' && v('wurl')) || undefined,
+          key: v('wkey') || undefined,
+        }
       pending(s)
     })
     click('add', () => {
@@ -427,6 +484,6 @@
           el('address').textContent = d.address
         }
       })
-      .catch((e) => say(e.message))
+      .catch((e) => say(e.message, true))
   </script>
 </html>

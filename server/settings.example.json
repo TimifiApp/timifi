@@ -83,7 +83,8 @@
       "order",
       "sales",
       "clients",
-      "voice"
+      "voice",
+      "web"
     ],
     "basic": [
       "inventory",
@@ -96,13 +97,15 @@
       "order",
       "sales",
       "clients",
-      "voice"
+      "voice",
+      "web"
     ],
     "reader": [
       "inventory",
       "sales",
       "clients",
-      "voice"
+      "voice",
+      "web"
     ]
   },
   "accounts": {

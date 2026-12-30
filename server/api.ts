@@ -17,17 +17,23 @@ export async function pairCode(name: string) {
   await rows('INSERT INTO codes(digest,account,expires) VALUES(?,?,?)', hash(pin), name, expires)
   return { pin, expires }
 }
+const busy = ['running', 'writing', 'approved', 'queued']
 function publicJob(ctx: Ctx, j: any) {
+  const stored = JSON.parse(j.output || 'null'),
+    live = busy.includes(j.status)
   return {
     id: j.id,
     room: j.room,
     status: j.status,
     created: Number(j.created),
     input: label(ctx, JSON.parse(j.payload)),
-    output: ['running', 'writing', 'approved', 'queued'].includes(j.status)
-      ? null
-      : JSON.parse(j.output || 'null'),
+    output: live || !stored ? null : { text: stored.text, blocks: stored.blocks },
+    steps: live ? stored?.steps || [] : undefined,
+    // Present only when nothing was changed, so sending again is safe.
+    retry: !live && stored?.retry ? JSON.parse(j.payload) : undefined,
     until: Number(j.until_at) || null,
+    // Remaining time, because the clock of a phone can be wrong.
+    left: j.status === 'review' ? Math.max(0, Number(j.until_at) - Date.now()) : undefined,
     version: 1,
   }
 }
@@ -184,6 +190,20 @@ export function api() {
       idOf(req.params),
     )
     if (!j) return r.code(404).send({ error: 'درخواست پیدا نشد یا دسترسی تغییر کرده است.' })
+    return publicJob(ctx, j)
+  })
+  app.post('/v1/jobs/:id/cancel', async (req, r) => {
+    const ctx = sessions.get(req)!
+    // An approved write is never cancelled because it may already be on its way.
+    const j = await one(
+      "UPDATE jobs SET status='cancelled',changed=?,output=?,pending=NULL WHERE id=? AND status IN ('queued','running') AND account=? AND generation=? RETURNING *",
+      Date.now(),
+      JSON.stringify({ text: 'متوقف شد.', blocks: [], retry: true }),
+      idOf(req.params),
+      ctx.name,
+      ctx.generation,
+    )
+    if (!j) return r.code(409).send({ error: 'این درخواست دیگر قابل توقف نیست.' })
     return publicJob(ctx, j)
   })
   app.post('/v1/jobs/:id/decision', async (req, r) => {
