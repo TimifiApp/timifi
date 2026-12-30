@@ -14,9 +14,20 @@ type InputProps = {
   disabled: boolean
   ready?: boolean
   limit?: number
+  placeholder?: string
   focus?: (value: boolean) => void
 }
-export function MessageField({ value, change, send, enter, disabled, focus, limit, ready }: InputProps) {
+export function MessageField({
+  value,
+  change,
+  send,
+  enter,
+  disabled,
+  focus,
+  limit,
+  ready,
+  placeholder,
+}: InputProps) {
   const accent = useContext(Accent)
   const ref = useRef<React.ComponentRef<typeof TextInput>>(null)
   const [height, resize] = useState(46)
@@ -69,7 +80,7 @@ export function MessageField({ value, change, send, enter, disabled, focus, limi
       numberOfLines={web ? 1 : undefined}
       maxLength={limit}
       onChangeText={change}
-      placeholder={ready ? 'دربارهٔ پیوست بپرس…' : 'پیامت رو بنویس…'}
+      placeholder={ready ? 'دربارهٔ پیوست بپرس…' : placeholder || 'پیامت رو بنویس…'}
       placeholderTextColor={dim}
       onFocus={() => focus?.(true)}
       onBlur={() => focus?.(false)}

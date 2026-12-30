@@ -12,11 +12,29 @@ export const colors = {
   rose: '#BD366F',
   graphite: '#384154',
 }
+// A white-label build knows only what is needed before sign-in. The rest comes from the server.
 export const customer = !personal
-  ? (Constants.expoConfig?.extra?.brand as { name: string; color: string; mark: string } | undefined)
+  ? (Constants.expoConfig?.extra?.brand as
+      { name: string; color?: string; mark: string; server: string } | undefined)
   : undefined
-export const primary = personal ? colors.iris : customer?.color || '#0a5a4b'
+export const primary = personal ? colors.iris : customer?.color || '#335C81'
 export const Accent = React.createContext(primary)
+const Logo = React.createContext(customer?.mark)
+export function Look({
+  avatar,
+  logo,
+  children,
+}: {
+  avatar: CompanionId
+  logo?: string
+  children: React.ReactNode
+}) {
+  return (
+    <AvatarContext.Provider value={avatar}>
+      <Logo.Provider value={logo || customer?.mark}>{children}</Logo.Provider>
+    </AvatarContext.Provider>
+  )
+}
 export const heading = { small: 14, medium: 16, large: 19 }
 const openEye =
   'M46.5 30a3.15 3.15 0 0 1 3.1 3.7l-.9 5a3.15 3.15 0 0 1-6.2-1.1l.9-5a3.15 3.15 0 0 1 3.1-2.6Z'
@@ -117,16 +135,11 @@ export function Brand({
 }) {
   const accent = React.useContext(Accent)
   const value = React.useContext(AvatarContext)
+  const logo = React.useContext(Logo)
   const current = avatar || value
   const id = personal && Object.prototype.hasOwnProperty.call(companions, current) ? current : 'timifi'
-  if (customer)
-    return (
-      <Image
-        source={{ uri: customer.mark }}
-        resizeMode="contain"
-        style={{ width: size, height: size }}
-      />
-    )
+  if (logo)
+    return <Image source={{ uri: logo }} resizeMode="contain" style={{ width: size, height: size }} />
   return size >= 44 && !paused ? (
     <MovingMark key={id} size={size} id={id} accent={accent} replay={replay} />
   ) : (
@@ -178,15 +191,7 @@ export function Artwork({
           d="M53.9 2.5Q54.9 0 55.8 2.5Q57.1 7.6 62.2 9.1Q64.8 10 62.2 10.9Q57.1 12.4 55.8 17.5Q54.9 20 53.9 17.5Q52.6 12.4 47.5 10.9Q44.9 10 47.5 9.1Q52.6 7.6 53.9 2.5Z"
           fill={accent}
         />
-      ) : (
-        <Path
-          d="M49 5H59L63 10L54 19L45 10Z M46 10H62"
-          fill="none"
-          stroke="#B57D24"
-          strokeWidth={2.6}
-          strokeLinejoin="round"
-        />
-      )}
+      ) : null}
     </Svg>
   )
 }

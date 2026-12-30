@@ -1,142 +1,212 @@
 import { DataTable } from './DataTable'
 import { Review } from './Review'
 import { reviewBlock } from './permissionRules'
-import React, { useEffect, useState } from 'react'
-import { Pressable, View, TextInput, ScrollView } from 'react-native'
-import { T, Btn, Icon, Notice, Sheet, edge, green, dim, s } from './kit'
+import { Accent } from './identity'
+import React, { useContext, useEffect, useState } from 'react'
+import { Linking, Pressable, View, TextInput, ScrollView } from 'react-native'
+import { T, Btn, Icon, Notice, Sheet, edge, dim, s } from './kit'
 import { digits, fa, serverNow, type Turn, type Job } from './net'
-type Item = { name: string; sku: number; available: number; grams: number }
+type Item = { id: string; title: string; details: string[]; left?: number }
+type Field = {
+  // Set by a shortcut action. A form written by the assistant has only labels.
+  name?: string
+  label: string
+  kind: 'text' | 'code' | 'number' | 'count' | 'choice'
+  options?: string[]
+  optional?: boolean
+}
+type Action = { key: string; label: string; fields: Field[] }
 type Props = {
   job: Job
   disabled: boolean
   send: (i: Turn) => Promise<boolean>
   decide: (j: Job, yes: boolean) => void
 }
-function Inventory({
+const complete = (f: Field, v: string) =>
+  v.trim() ? f.kind !== 'number' || Number.isFinite(Number(v)) : !!f.optional
+function Entry({
+  field: f,
+  value,
+  set,
+  max = 99,
+}: {
+  field: Field
+  value: string
+  set: (v: string) => void
+  max?: number
+}) {
+  if (f.kind === 'count') {
+    const n = Number(value) || 1
+    return (
+      <View style={s.row}>
+        <T style={{ flex: 1 }}>{f.label}</T>
+        <Btn round icon="minus" label="کم کردن" disabled={n <= 1} go={() => set(String(n - 1))} />
+        <T bold style={{ minWidth: 24, textAlign: 'center' }}>
+          {fa(n)}
+        </T>
+        <Btn round icon="plus" label="زیاد کردن" disabled={n >= max} go={() => set(String(n + 1))} />
+      </View>
+    )
+  }
+  const numeric = f.kind === 'number' || f.kind === 'code'
+  return (
+    <View style={{ gap: 5 }}>
+      <T bold style={{ fontSize: 14 }}>
+        {f.label}
+        {f.optional ? ' (اختیاری)' : ''}
+      </T>
+      {f.kind === 'choice' ? (
+        <View style={[s.row, { flexWrap: 'wrap' }]}>
+          {f.options?.map((v, k) => (
+            <Btn key={k} label={v} primary={value === v} go={() => set(v)} />
+          ))}
+        </View>
+      ) : (
+        <TextInput
+          style={s.field}
+          maxLength={f.kind === 'code' ? 20 : 280}
+          value={numeric ? fa(value) : value}
+          keyboardType={
+            f.kind === 'number' ? 'decimal-pad' : f.kind === 'code' ? 'number-pad' : 'default'
+          }
+          accessibilityLabel={f.label}
+          onChangeText={(v) =>
+            set(
+              f.kind === 'number'
+                ? digits(v)
+                    .replace('٫', '.')
+                    .replace(/[^0-9.-]/g, '')
+                : f.kind === 'code'
+                  ? digits(v).replace(/\D/g, '')
+                  : v,
+            )
+          }
+        />
+      )}
+    </View>
+  )
+}
+function Items({
   items,
-  canOrder,
+  search,
+  empty,
+  action,
   send,
   disabled,
 }: {
   items: Item[]
-  canOrder: boolean
+  search?: string
+  empty?: string
+  action?: Action
   send: Props['send']
   disabled: boolean
 }) {
+  const accent = useContext(Accent)
   const [q, query] = useState(''),
     [item, select] = useState<Item | null>(null),
-    [qty, count] = useState(1),
-    [customer, code] = useState('')
+    [values, fill] = useState<string[]>([])
   const normalize = (x: string) => digits(x).replace(/[\s‌]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک')
-  const list = items.filter((i) => normalize(i.name + i.sku).includes(normalize(q)))
+  const list = items.filter((i) =>
+    normalize([i.id, i.title, ...i.details].join(' ')).includes(normalize(q)),
+  )
   return (
     <View>
-      <View
-        style={[
-          s.row,
-          {
-            borderWidth: 1,
-            borderColor: edge,
-            borderRadius: 12,
-            paddingHorizontal: 11,
-            marginBottom: 3,
-          },
-        ]}
-      >
-        <Icon name="find" color={dim} size={16} />
-        <TextInput
+      {!!search && (
+        <View
           style={[
-            s.field,
+            s.row,
             {
-              borderWidth: 0,
-              flex: 1,
-              minWidth: 0,
-              minHeight: 40,
-              paddingHorizontal: 0,
-              paddingVertical: 6,
-              fontSize: 14,
-              writingDirection: 'rtl',
-              backgroundColor: 'transparent',
+              borderWidth: 1,
+              borderColor: edge,
+              borderRadius: 12,
+              paddingHorizontal: 11,
+              marginBottom: 3,
             },
           ]}
-          value={q}
-          onChangeText={query}
-          placeholderTextColor={dim}
-          placeholder="نام یا کد کالا"
-          accessibilityLabel="جست‌وجوی کالا"
-        />
-      </View>
-      {!list.length && <T style={s.sub}>کالایی پیدا نشد.</T>}
-      {list.map((i) => (
-        <Pressable
-          key={i.sku}
-          accessibilityRole="button"
-          accessibilityLabel={'انتخاب ' + i.name}
-          disabled={disabled || !canOrder || !i.available}
-          onPress={() => {
-            select(i)
-            count(1)
-            code('')
-          }}
-          style={({ pressed }) => [s.row, s.sep, { opacity: pressed ? 0.6 : 1 }]}
         >
-          <View style={{ flex: 1 }}>
-            <T bold style={{ fontSize: 14 }}>
-              {i.name} · {fa(i.sku)}
-            </T>
-            <T style={s.sub}>
-              ۱۸ عیار · {fa(i.grams.toFixed(3))} گرم ·{' '}
-              {i.available > 0 ? fa(i.available) + ' عدد' : 'ناموجود'}
-            </T>
-          </View>
-          {canOrder && i.available > 0 && (
-            <View style={{ backgroundColor: '#edf5f1', borderRadius: 11, padding: 8 }}>
-              <Icon name="cart" size={17} />
-            </View>
-          )}
-        </Pressable>
-      ))}
-      {item && (
-        <Sheet title="جزئیات سفارش" close={() => select(null)}>
-          <T bold>
-            {item.name} · {fa(item.sku)}
-          </T>
-          <T style={s.sub}>
-            هر عدد {fa(item.grams)} گرم · موجودی {fa(item.available)} عدد
-          </T>
+          <Icon name="find" color={dim} size={16} />
           <TextInput
-            accessibilityLabel="کد مشتری"
-            placeholder="کد مشتری"
+            style={[
+              s.field,
+              {
+                borderWidth: 0,
+                flex: 1,
+                minWidth: 0,
+                minHeight: 40,
+                paddingHorizontal: 0,
+                paddingVertical: 6,
+                fontSize: 14,
+                writingDirection: 'rtl',
+                backgroundColor: 'transparent',
+              },
+            ]}
+            value={q}
+            onChangeText={query}
             placeholderTextColor={dim}
-            keyboardType="number-pad"
-            value={fa(customer)}
-            maxLength={8}
-            onChangeText={(v) => code(digits(v).replace(/\D/g, ''))}
-            style={s.field}
+            placeholder={search}
+            accessibilityLabel={search}
           />
-          <View style={s.row}>
-            <T style={{ flex: 1 }}>تعداد</T>
-            <Btn round icon="minus" label="کم کردن" disabled={qty <= 1} go={() => count(qty - 1)} />
-            <T bold style={{ minWidth: 24, textAlign: 'center' }}>
-              {fa(qty)}
-            </T>
-            <Btn
-              round
-              icon="plus"
-              label="زیاد کردن"
-              disabled={qty >= item.available}
-              go={() => count(qty + 1)}
-            />
+        </View>
+      )}
+      {!list.length && <T style={s.sub}>{empty || 'موردی پیدا نشد.'}</T>}
+      {list.map((i, n) => {
+        const open = !!action && i.left !== 0
+        return (
+          <Pressable
+            key={i.id}
+            accessibilityRole={open ? 'button' : undefined}
+            accessibilityLabel={open ? action.label + '، ' + i.title : undefined}
+            disabled={disabled || !open}
+            onPress={() => {
+              select(i)
+              fill(action!.fields.map((f) => (f.kind === 'count' ? '1' : '')))
+            }}
+            style={({ pressed }) => [
+              s.row,
+              s.sep,
+              n === list.length - 1 && { borderBottomWidth: 0 },
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <View style={{ flex: 1 }}>
+              <T bold style={{ fontSize: 14, color: i.left === 0 ? dim : undefined }}>
+                {fa(i.title)}
+              </T>
+              <T style={s.sub}>{fa(i.details.join(' · '))}</T>
+            </View>
+            {open && <Icon name="next" size={17} color={accent} />}
+          </Pressable>
+        )
+      })}
+      {item && action && (
+        <Sheet title={action.label} close={() => select(null)}>
+          <View>
+            <T bold>{fa(item.title)}</T>
+            <T style={s.sub}>{fa(item.details.join(' · '))}</T>
           </View>
+          {action.fields.map((f, k) => (
+            <Entry
+              key={k}
+              field={f}
+              value={values[k]}
+              max={item.left}
+              set={(v) => fill((a) => a.map((old, x) => (x === k ? v : old)))}
+            />
+          ))}
           <Btn
-            label="پیش‌نمایش سفارش"
+            label="ادامه و بازبینی"
             primary
             style={{ alignSelf: 'flex-end' }}
             icon="back"
-            disabled={disabled || !/^[1-9]\d{0,7}$/.test(customer)}
+            disabled={disabled || !action.fields.every((f, k) => complete(f, values[k]))}
             go={() => {
               select(null)
-              void send({ kind: 'order', sku: item.sku, customer, qty })
+              void send({
+                kind: 'action',
+                key: action.key,
+                item: item.id,
+                values: Object.fromEntries(action.fields.map((f, k) => [f.name!, values[k]])),
+              })
             }}
           />
         </Sheet>
@@ -147,8 +217,33 @@ function Inventory({
 function Grid({ headers, rows }: { headers: string[]; rows: string[][] }) {
   return <DataTable rows={[headers, ...rows].map((row) => row.map(fa))} size={13} compact />
 }
+function Sources({ items }: { items: { url: string; title: string }[] }) {
+  return (
+    <View style={{ gap: 4 }}>
+      {items.map((x) => (
+        <Pressable
+          key={x.url}
+          accessibilityRole="link"
+          accessibilityLabel={x.title}
+          hitSlop={4}
+          onPress={() => void Linking.openURL(x.url).catch(() => {})}
+          style={({ pressed }) => [s.row, { minHeight: 32, gap: 7, opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Icon name="globe" size={15} color={dim} />
+          <T numberOfLines={1} style={[s.sub, { flexShrink: 1 }]}>
+            {x.title}
+          </T>
+          <T numberOfLines={1} style={{ fontSize: 12, color: dim, writingDirection: 'ltr' }}>
+            {x.url.split('/')[2].replace(/^www\./, '')}
+          </T>
+        </Pressable>
+      ))}
+    </View>
+  )
+}
 function Chart({ points, unit }: { points: { label: string; value: number }[]; unit: string }) {
   const [asGrid, toggle] = useState(false)
+  const accent = useContext(Accent)
   const max = Math.max(...points.map((p) => p.value), 0.001)
   const [w, width] = useState(300)
   const barWidth = Math.max(37, Math.floor(w / points.length))
@@ -173,7 +268,7 @@ function Chart({ points, unit }: { points: { label: string; value: number }[]; u
                     width: Math.min(26, barWidth * 0.55),
                     height: Math.max(2, (96 * x.value) / max),
                     borderRadius: 6,
-                    backgroundColor: x.value === max ? '#c59247' : '#358671',
+                    backgroundColor: x.value === max ? accent : accent + '80',
                   }}
                 />
                 <T style={{ color: dim, fontSize: 10.5 }} numberOfLines={1}>
@@ -186,14 +281,13 @@ function Chart({ points, unit }: { points: { label: string; value: number }[]; u
       )}
       <Btn
         label={asGrid ? 'نمودار' : 'نمایش جدول'}
-        icon={asGrid ? 'sales' : 'report'}
+        icon={asGrid ? 'chart' : 'report'}
         style={{ alignSelf: 'center', minHeight: 36, borderWidth: 0, backgroundColor: 'transparent' }}
         go={() => toggle(!asGrid)}
       />
     </View>
   )
 }
-type Field = { label: string; kind: 'text' | 'number' | 'choice'; options?: string[] }
 function Form({ fields, send, disabled }: { fields: Field[]; send: Props['send']; disabled: boolean }) {
   const [values, fill] = useState<string[]>(fields.map(() => '')),
     [sent, mark] = useState(false)
@@ -202,34 +296,7 @@ function Form({ fields, send, disabled }: { fields: Field[]; send: Props['send']
   return (
     <View style={{ gap: 12 }}>
       {fields.map((f, i) => (
-        <View key={i} style={{ gap: 5 }}>
-          <T bold>{f.label}</T>
-          {f.kind === 'choice' ? (
-            <View style={[s.row, { flexWrap: 'wrap' }]}>
-              {f.options?.map((v, k) => (
-                <Btn key={k} label={v} primary={values[i] === v} go={() => set(i, v)} />
-              ))}
-            </View>
-          ) : (
-            <TextInput
-              style={s.field}
-              maxLength={280}
-              value={f.kind === 'number' ? fa(values[i]) : values[i]}
-              keyboardType={f.kind === 'number' ? 'decimal-pad' : 'default'}
-              accessibilityLabel={f.label}
-              onChangeText={(v) =>
-                set(
-                  i,
-                  f.kind === 'number'
-                    ? digits(v)
-                        .replace('٫', '.')
-                        .replace(/[^0-9.-]/g, '')
-                    : v,
-                )
-              }
-            />
-          )}
-        </View>
+        <Entry key={i} field={f} value={values[i]} set={(v) => set(i, v)} />
       ))}
       <T style={s.sub}>رمز و کد ورود را در گفتگو ننویس.</T>
       <Btn
@@ -237,12 +304,7 @@ function Form({ fields, send, disabled }: { fields: Field[]; send: Props['send']
         label="ارسال پاسخ"
         icon="send"
         style={{ alignSelf: 'flex-end' }}
-        disabled={
-          disabled ||
-          values.some(
-            (v, i) => !v.trim() || (fields[i].kind === 'number' && !Number.isFinite(Number(v))),
-          )
-        }
+        disabled={disabled || !fields.every((f, i) => complete(f, values[i]))}
         go={() => {
           mark(true)
           void send({
@@ -274,6 +336,7 @@ function Deadline({ until }: { until: number }) {
 }
 export function Cards({ job, disabled, send, decide }: Props) {
   const { output } = job
+  const accent = useContext(Accent)
   if (reviewBlock(job)) return <Review job={job} disabled={disabled} decide={decide} />
   if (!output || !output.blocks.length || job.version !== 1) return null
   return (
@@ -303,10 +366,8 @@ export function Cards({ job, disabled, send, decide }: Props) {
               )}
             </View>
           )
-        if (b.type === 'list')
-          return (
-            <Inventory key={i} items={b.items} canOrder={b.canOrder} disabled={disabled} send={send} />
-          )
+        if (b.type === 'items') return <Items key={i} {...b} disabled={disabled} send={send} />
+        if (b.type === 'sources') return <Sources key={i} items={b.items} />
         if (b.type === 'table') return <Grid key={i} headers={b.headers} rows={b.rows} />
         if (b.type === 'form') return <Form key={i} fields={b.fields} send={send} disabled={disabled} />
         if (b.type === 'chart') return <Chart key={i} points={b.points} unit={b.unit} />
@@ -317,7 +378,7 @@ export function Cards({ job, disabled, send, decide }: Props) {
                 <View
                   key={j}
                   style={{
-                    backgroundColor: j ? '#fbf5e9' : '#eaf4ef',
+                    backgroundColor: accent + '10',
                     borderRadius: 13,
                     paddingHorizontal: 11,
                     paddingVertical: 8,
@@ -325,7 +386,7 @@ export function Cards({ job, disabled, send, decide }: Props) {
                   }}
                 >
                   <T style={{ fontSize: 12, color: dim }}>{k}</T>
-                  <T bold style={{ fontSize: 15, color: j ? '#935a1c' : green }}>
+                  <T bold style={{ fontSize: 15, color: accent }}>
                     {fa(v)}
                   </T>
                 </View>
@@ -337,7 +398,7 @@ export function Cards({ job, disabled, send, decide }: Props) {
             <View key={i}>
               {b.title && (
                 <View style={s.row}>
-                  {b.type === 'receipt' && <Icon name="check" size={17} color={green} />}
+                  {b.type === 'receipt' && <Icon name="check" size={17} color={accent} />}
                   <T bold style={{ flex: 1, fontSize: 15 }}>
                     {b.title}
                   </T>

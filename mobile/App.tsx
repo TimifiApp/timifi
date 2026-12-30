@@ -2,8 +2,7 @@ import { SeenReply } from './SeenReply'
 import { ConversationTitle } from './ConversationTitle'
 import { threadTitle } from './conversationIndex'
 import { WorkProgress } from './WorkProgress'
-import { Accent, heading, colors, personal, primary, customer } from './identity'
-import { AvatarContext } from './Companions'
+import { Accent, Look, heading, colors, personal, primary, customer } from './identity'
 import { RichText, Copy, ReplyFrame } from './RichText'
 import { Chips, fileLabels } from './Attachments'
 import type { Upload } from './net'
@@ -12,7 +11,7 @@ import { GoogleButton, type GoogleProof } from './GoogleButton'
 import { BrowserWindow } from './Browser'
 import { rtl } from './chatRules'
 import { languageOf } from './markdown'
-import { Settings } from './Settings'
+import { Settings, Preferences as Choices } from './Settings'
 import { WatchCenter } from './WatchCenter'
 import { activity, type WatchItem } from './activity'
 import { Conversations } from './Conversations'
@@ -20,7 +19,7 @@ import { ActivityList } from './ActivityList'
 import { canUseKey, signInKey, type LoginResult } from './loginKey'
 import { useOutstanding, PendingButton } from './Review'
 import { reviewBlock } from './permissionRules'
-import type { Options, Preferences, McpPage } from './net'
+import type { Options, Preferences, McpPage, Shared, SharedSettings } from './net'
 import React, { useEffect, useRef, useState, useMemo } from 'react'
 import {
   ActivityIndicator,
@@ -55,12 +54,6 @@ import {
 } from './net'
 import { Cards } from './Cards'
 import { Voice } from './Voice'
-const palette: Record<string, string> = {
-  stock: '#09735f',
-  sales: '#416bb5',
-  clients: '#95588a',
-  bag: '#b27621',
-}
 type Account = { token: string; user: User }
 type Dialog =
   'voice' | 'history' | 'account' | 'settings' | 'mcp' | 'pending' | 'watches' | 'browser' | ''
@@ -325,9 +318,12 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       clearInterval(timer)
     }
   }, [!!prefs, room, site, dialog, token])
-  const options = prefs?.values
-  const assistantName = options?.assistantName || (personal ? 'تیمیفی' : customer?.name || me.store)
-  const green = options ? colors[options.accent] : primary
+  // An organization decides its look on the server. The app only shows it.
+  const { brand, settings: shared } = me
+  const options = prefs?.values || shared?.values
+  const assistantName =
+    prefs?.values.assistantName || (personal ? 'تیمیفی' : brand?.name || customer?.name || me.name)
+  const green = options && options.accent !== 'brand' ? colors[options.accent] : brand?.color || primary
   const size = heading[options?.fontSize || 'medium']
   const enter = options?.enterToSend ?? true
   const savingLock = useRef(false)
@@ -378,6 +374,28 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         setSettingsError(errorText(e))
         if (!dialog) fail(errorText(e))
         await syncPreferences().catch(() => {})
+      }
+      return false
+    } finally {
+      savingLock.current = false
+      setSaving(false)
+    }
+  }
+  async function applyShared(patch: Partial<Shared>) {
+    if (savingLock.current || !shared) return false
+    savingLock.current = true
+    setSaving(true)
+    setSettingsError('')
+    try {
+      const settings = await apiCall<SharedSettings>('preferences', { patch, revision: shared.revision })
+      if (active.current) user((prev) => ({ ...prev, settings }))
+      return true
+    } catch (e) {
+      if (e instanceof NetworkError && e.status === 401) logout()
+      else {
+        setSettingsError(errorText(e))
+        const info = await apiCall<User>('me').catch(() => null)
+        if (active.current && info) user(info)
       }
       return false
     } finally {
@@ -669,9 +687,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       input:
         input.kind === 'text'
           ? input.text
-          : input.kind === 'order'
-            ? 'سفارش کد ' + input.sku
-            : me.shortcuts.find((x) => x.id === input.key)?.title || '',
+          : (me.shortcuts.find((x) => x.id === input.key)?.title || '') +
+            (input.kind === 'action' ? ' · ' + input.item : ''),
       files: fileLabels(media),
       status: 'sending',
       created: Date.now(),
@@ -766,7 +783,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             { opacity: pressed || disabled ? 0.55 : 1 },
           ]}
         >
-          <Icon name={x.icon} size={front ? 18 : 16} color={palette[x.icon] || green} />
+          <Icon name={x.icon} size={front ? 18 : 16} color={green} />
           <T bold numberOfLines={1} style={{ fontSize: front ? 13.5 : 12.5, flexShrink: 1 }}>
             {x.title}
           </T>
@@ -818,6 +835,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             : undefined
         }
         value={text}
+        placeholder={brand?.placeholder}
         change={type}
         enter={enter}
         disabled={disabled}
@@ -869,7 +887,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     />
   )
   return (
-    <AvatarContext.Provider value={options?.assistantIcon || 'timifi'}>
+    <Look avatar={prefs?.values.assistantIcon || 'timifi'} logo={brand?.logo}>
       <Accent.Provider value={green}>
         {front && <Backdrop />}
         <SafeAreaView style={{ flex: 1, flexDirection: 'row-reverse' }}>
@@ -1022,6 +1040,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                           <Animated.View
                             style={[
                               styles.halo,
+                              { borderColor: green + '1A', backgroundColor: green + '09' },
                               {
                                 width: '119%',
                                 height: '119%',
@@ -1039,6 +1058,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                           <Animated.View
                             style={[
                               styles.halo,
+                              { borderColor: green + '1A', backgroundColor: green + '09' },
                               {
                                 width: '143%',
                                 height: '143%',
@@ -1064,11 +1084,15 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                     <T
                       bold
                       style={{
-                        fontSize: voice ? 18 : wide ? 26 : 21,
+                        fontSize: voice
+                          ? 18
+                          : (wide ? 26 : 21) - ((brand?.welcome?.length || 0) > 45 ? 4 : 0),
+                        maxWidth: 520,
+                        textAlign: 'center',
                         marginTop: voice ? (small ? 28 : 38) : small ? 6 : 12,
                       }}
                     >
-                      {voice ? voiceTitle : 'چطور کمکت کنم؟'}
+                      {voice ? voiceTitle : brand?.welcome || 'چطور کمکت کنم؟'}
                     </T>
                     {personal && !docked && !voice && (
                       <T numberOfLines={1} style={{ fontSize: 14, color: dim, marginTop: 4 }}>
@@ -1404,7 +1428,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             reviews={reviews}
             busy={busy}
             decide={decide}
-            store={me.store}
+            name={me.name}
             assistant={me.assistant}
             voice={me.voice}
             refresh={() => {
@@ -1414,12 +1438,24 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
           />
         )}
         {dialog === 'account' && !prefs && (
-          <Sheet title={customer?.name || me.store} close={dismiss}>
-            <T>{me.assistant}</T>
+          <Sheet title={assistantName} close={dismiss}>
+            <T>{me.name + ' · ' + me.assistant}</T>
             <T style={s.sub}>
               {me.chat ? 'گفتگو فعال است' : 'فعلاً میان‌برها فعال‌اند'} ·{' '}
               {me.voice ? 'گفتار فعال است' : 'گفتار غیرفعال است'}
             </T>
+            {!!shared?.allowed.length && (
+              <View style={{ gap: 18, paddingVertical: 8 }}>
+                <Choices
+                  values={shared.values}
+                  allowed={shared.allowed}
+                  brand={brand?.color || primary}
+                  save={applyShared}
+                  saving={saving}
+                />
+                {!!settingsError && <Notice text={settingsError} close={() => setSettingsError('')} />}
+              </View>
+            )}
             <Btn
               icon="retry"
               label="به‌روزرسانی دسترسی"
@@ -1433,19 +1469,11 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         )}
         {dialog === 'history' && conversations(false)}
       </Accent.Provider>
-    </AvatarContext.Provider>
+    </Look>
   )
 }
 const styles = StyleSheet.create({
   head: { justifyContent: 'space-between', gap: 6, width: '100%', maxWidth: 1320, alignSelf: 'center' },
-  mark: {
-    width: 42,
-    height: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: green,
-    borderRadius: 15,
-  },
   chips: {
     flexDirection: 'row-reverse',
     flexWrap: 'wrap',
@@ -1475,8 +1503,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     borderRadius: 200,
     borderWidth: 1,
-    borderColor: 'rgba(21,122,89,.10)',
-    backgroundColor: 'rgba(21,122,89,.035)',
   },
   bubble: {
     alignSelf: 'flex-end',

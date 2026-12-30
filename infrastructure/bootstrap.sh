@@ -64,16 +64,16 @@ ENV
     for unit in timifi-worker@$env.service timifi-api@$env.service; do
       echo "$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart $unit"
     done
-    if [[ $env == staging ]]; then echo "$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart timifi-shop.service"; fi
+    if [[ $env == staging ]]; then echo "$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart timifi-examples.service"; fi
   } >"/etc/sudoers.d/timifi-$env.tmp"
   chmod 0440 "/etc/sudoers.d/timifi-$env.tmp"
   visudo -c -f "/etc/sudoers.d/timifi-$env.tmp"
   mv -T "/etc/sudoers.d/timifi-$env.tmp" "/etc/sudoers.d/timifi-$env"
 done
-for name in api worker shop; do
+for name in api worker examples; do
   unit="timifi-$name@"
   inst='%i'
-  if [[ $name == shop ]]; then unit=timifi-shop; inst=staging; fi
+  if [[ $name == examples ]]; then unit=timifi-examples; inst=staging; fi
   cat >"/etc/systemd/system/$unit.service" <<UNIT
 [Unit]
 Description=Timifi $name $inst
@@ -107,5 +107,5 @@ UNIT
 done
 install -m 0644 timifi-backup.service timifi-backup.timer /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable timifi-{api,worker}@{staging,production}.service timifi-shop.service
+systemctl enable timifi-{api,worker}@{staging,production}.service timifi-examples.service
 systemctl enable --now timifi-backup.timer

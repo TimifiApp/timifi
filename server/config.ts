@@ -57,7 +57,7 @@ const organization = z.strictObject({
   color: z
     .string()
     .regex(/^#[0-9a-f]{6}$/i)
-    .refine(readable, 'This color is too light to read')
+    .refine(readable, 'این رنگ روشن است و متن رویش خوانا نیست. رنگ تیره‌تری انتخاب کن.')
     .optional(),
   logo: z
     .string()

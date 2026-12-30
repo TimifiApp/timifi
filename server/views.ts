@@ -68,9 +68,8 @@ export async function open(ctx: Ctx, tools: Catalog, id: string): Promise<Reply>
           ...v.details
             .filter((d) => row[d.key] != null && row[d.key] !== '')
             .map((d) => [d.label, shown(row[d.key]), d.unit].filter(Boolean).join(' ')),
-          ...(left === undefined
-            ? []
-            : [left ? [left, v.left!.unit].filter(Boolean).join(' ') : v.left!.none]),
+          // Without a unit only an unavailable row is marked.
+          ...(left === 0 ? [v.left!.none] : left && v.left!.unit ? [left + ' ' + v.left!.unit] : []),
         ],
         ...(left === undefined ? {} : { left }),
       }

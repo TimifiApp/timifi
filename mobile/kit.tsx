@@ -13,12 +13,12 @@ import {
 import Svg, { Path } from 'react-native-svg'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Accent, Brand, primary, personal } from './identity'
+import { Accent, Brand, primary } from './identity'
 export const green = primary,
-  ink = personal ? '#222332' : '#143632',
-  dim = personal ? '#666779' : '#62766d',
-  edge = personal ? '#E6E6EE' : '#e2ebe5',
-  paper = personal ? '#FCFCFE' : '#fafbf8'
+  ink = '#222332',
+  dim = '#666779',
+  edge = '#E6E6EE',
+  paper = '#FCFCFE'
 const paths: Record<string, string> = {
   archive: 'M3 4h18v4H3z M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4',
   pin: 'M14 3l7 7-2 2-2-1-4 5 1 3-9-9 3 1 5-4-1-2z M9 15l-6 6',
@@ -67,15 +67,16 @@ const paths: Record<string, string> = {
     'M10 3.5 10.6 2h2.8l.6 1.5 1.9.8 1.6-.7 2 2-.7 1.6.9 2 1.7.6v3.1l-1.7.7-.9 2 .7 1.7-2 2-1.6-.7-1.9.8-.6 1.8h-2.8L10 19.4l-2-.8-1.6.7-2-2 .7-1.7-.8-2-1.7-.7V9.8l1.7-.6.8-2-.7-1.6 2-2 1.6.7Z M15.4 11.6a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 0 1 6.8 0',
   copy: 'M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1',
   undo: 'M9 5l-6 6 6 6M4 11h10a7 7 0 0 1 7 7',
-  gem: 'M7 4h10l5 6-10 11L2 10z M2 10h20 M7 4l2 6 3 11 3-11 2-6 M9 10l3-6 3 6',
   history: 'M3 11a9 9 0 1 1 2.2 7M3 5v6h6 M12 7v5l3 2',
   alert: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7.5v5M12 16v.2',
   pencil: 'M15.6 4.2l4.2 4.2M4 15.8 16.6 3.2a2.97 2.97 0 0 1 4.2 4.2L8.2 20 3 21Z',
   edit: 'M20 13.5v4A3.5 3.5 0 0 1 16.5 21h-10A3.5 3.5 0 0 1 3 17.5v-10A3.5 3.5 0 0 1 6.5 4H11m4.5 1.5 3 3M9 15l.7-3.7 8.4-8.4a2.12 2.12 0 0 1 3 3l-8.4 8.4z',
-  stock: 'M3 7l9-5 9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5v4',
+  box: 'M3 7l9-5 9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5v4',
   bag: 'M5 8h14l2 12H3L5 8zM8 10V7a4 4 0 0 1 8 0v3M12 12v5M9.5 14.5h5',
-  sales: 'M3 21v-7h4v7zM10 21V10h4v11zM17 21V7h4v14zM3 9l6-3 3 1 6-5',
-  clients: 'M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20c0-7 14-7 14 0ZM16 5a3 3 0 0 1 0 6M18 15q4 1 4 5',
+  chart: 'M3 21v-7h4v7zM10 21V10h4v11zM17 21V7h4v14zM3 9l6-3 3 1 6-5',
+  people: 'M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20c0-7 14-7 14 0ZM16 5a3 3 0 0 1 0 6M18 15q4 1 4 5',
+  calendar: 'M4 6h16v15H4zM4 11h16M8 3v5m8-5v5',
+  tool: 'M14.5 6.5a4.5 4.5 0 0 1 6-3l-3 3 .5 2.5 2.5.5 3-3a4.5 4.5 0 0 1-6 6L8 22l-4.5-4.5 9.5-9.5a4.5 4.5 0 0 1 1.5-1.5Z',
   report: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16',
   mic: 'M9 5a3 3 0 1 1 6 0v6a3 3 0 1 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1 M12 18v4M9 22h6',
   send: 'M12 20V4m-7 7 7-7 7 7',
@@ -110,7 +111,7 @@ export function Icon({
       <Path
         d={paths[name] || paths.report}
         stroke={color}
-        fill={['bag', 'stock', 'clients', 'sales', 'stop', 'play'].includes(name) ? color : 'none'}
+        fill={['bag', 'box', 'people', 'chart', 'stop', 'play'].includes(name) ? color : 'none'}
         fillOpacity={['stop', 'play'].includes(name) ? 1 : 0.08}
         strokeWidth={size > 24 ? 1.45 : 1.75}
         strokeLinecap="round"
@@ -198,7 +199,7 @@ export function Sheet({
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{
           flex: 1,
-          backgroundColor: centered ? '#15163746' : '#102f2a56',
+          backgroundColor: '#15163746',
           justifyContent: centered ? 'center' : 'flex-end',
           direction: 'ltr',
         }}
@@ -302,9 +303,7 @@ export function Backdrop() {
   return (
     <LinearGradient
       style={StyleSheet.absoluteFill}
-      colors={
-        personal ? ['#ffffff', accent + '0B', '#FCFCFF'] : ['#fcfbf8', '#f1f6eb', '#f1f8f3', '#fafaf6']
-      }
+      colors={['#ffffff', accent + '0B', '#FCFCFF']}
       start={{ x: 0.2, y: 0 }}
       end={{ x: 0.76, y: 1 }}
     />
@@ -345,7 +344,7 @@ export const s = StyleSheet.create({
   field: {
     borderWidth: 1,
     borderColor: edge,
-    backgroundColor: '#f7faf7',
+    backgroundColor: '#F7F7FB',
     borderRadius: 15,
     padding: 12,
     textAlign: 'right',
@@ -363,7 +362,7 @@ export const s = StyleSheet.create({
     gap: 11,
   },
   sub: { color: dim, fontSize: 13 },
-  sep: { borderBottomWidth: 1, borderColor: '#edf1ed', paddingVertical: 9 },
+  sep: { borderBottomWidth: 1, borderColor: '#EEEEF4', paddingVertical: 9 },
   sheet: {
     maxWidth: 590,
     alignSelf: 'center',

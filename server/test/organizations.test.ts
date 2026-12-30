@@ -68,7 +68,7 @@ test('one server gives two organizations their own look, tools, rules and data',
   const list = () => job(facility.token, { kind: 'shortcut', key: 'requests' })
   const first = await list()
   const block = first.output.blocks[0]
-  assert.deepEqual(block.items[0].details, ['ساختمان ب', 'اولویت فوری', '1 نیازمند تکنسین'])
+  assert.deepEqual(block.items[0].details, ['ساختمان ب', 'اولویت فوری'])
   assert.equal(block.action.fields[0].kind, 'choice')
 
   // A shortcut, an action, a conversation and a tool of one organization do not exist for the other.

@@ -23,9 +23,16 @@ import { Usage } from './Usage'
 import { Access } from './Access'
 import { Review } from './Review'
 import { settingsLayout } from './permissionRules'
-import { fa, type Job, type McpPage, type Options } from './net'
+import { fa, type Job, type McpPage, type Options, type Shared } from './net'
 
-const colorsFa = { iris: 'بنفش', blue: 'آبی', jade: 'یشمی', rose: 'صورتی', graphite: 'ذغالی' }
+const colorsFa: Record<Shared['accent'], string> = {
+  brand: 'سازمان',
+  iris: 'بنفش',
+  blue: 'آبی',
+  jade: 'یشمی',
+  rose: 'صورتی',
+  graphite: 'ذغالی',
+}
 const nav = {
   identity: { label: 'دستیار من', hint: 'چهره، نام و عنوان دستیار', icon: 'sparkle' },
   sessions: { label: 'مدیریت نشست‌ها', hint: 'دستگاه‌ها و ورودهای مرورگر', icon: 'monitor' },
@@ -54,7 +61,7 @@ type Props = {
   reviews: Job[]
   busy: boolean
   decide: (j: Job, yes: boolean) => void
-  store: string
+  name: string
   assistant: string
   voice: boolean
   refresh: () => void
@@ -184,23 +191,31 @@ function Navigation({
     </View>
   )
 }
-function Preferences({
+// Without allowed, the person owns every choice. An organization passes the ones it opened.
+export function Preferences({
   values,
   save,
   saving,
   appearance,
+  allowed,
+  brand,
 }: {
-  values: Options
-  save: Props['save']
+  values: Shared
+  save: (patch: Partial<Omit<Shared, 'accent'>> & { accent?: any }) => Promise<boolean>
   saving: boolean
-  appearance: boolean
+  appearance?: boolean
+  allowed?: (keyof Shared)[]
+  brand?: string
 }) {
   const accent = useContext(Accent)
+  const open = (key: keyof Shared) => !allowed || allowed.includes(key)
+  const swatches: Partial<Record<Shared['accent'], string>> = brand ? { brand, ...colors } : colors
   function group<K extends 'language' | 'replyStyle' | 'tone' | 'fontSize'>(
     key: K,
     title: string,
-    choices: Record<Options[K], string>,
+    choices: Record<Shared[K], string>,
   ) {
+    if (!open(key)) return null
     return (
       <View style={ui.section}>
         <T bold style={ui.title}>
@@ -217,6 +232,7 @@ function Preferences({
     )
   }
   function toggle(key: 'enterToSend' | 'context', title: string, body: string) {
+    if (!open(key)) return null
     return (
       <View style={s.row}>
         <View style={{ flex: 1, gap: 4 }}>
@@ -240,98 +256,103 @@ function Preferences({
   const size = heading[values.fontSize]
   return (
     <>
-      {appearance ? (
+      {(appearance || allowed) && (
         <View style={{ gap: 23 }}>
-          <View style={{ padding: 19, borderRadius: 21, gap: 13, backgroundColor: muted }}>
-            <View
-              style={{
-                paddingHorizontal: 15,
-                paddingVertical: 9,
-                borderRadius: 17,
-                borderBottomRightRadius: 5,
-                alignSelf: 'flex-end',
-                backgroundColor: accent + '17',
-              }}
-            >
-              <T style={{ fontSize: size }}>امروز چه برنامه‌ای داریم؟</T>
-            </View>
-            <View style={[s.row, { alignItems: 'flex-start' }]}>
-              <Brand size={25} />
-              <T style={{ flex: 1, fontSize: size, lineHeight: size * 1.85 }}>
-                ساعت ۱۰ جلسه داری. بعدش برای پیاده‌روی وقت داری.
-              </T>
-            </View>
-          </View>
-          <View style={ui.section}>
-            <View style={s.row}>
-              <T bold style={[ui.title, { flex: 1 }]}>
-                رنگ دستیار
-              </T>
-              <T style={{ color: accent }}>{colorsFa[values.accent]}</T>
-            </View>
-            <View
-              style={[
-                s.row,
-                {
-                  justifyContent: 'space-between',
-                  maxWidth: 340,
-                  width: '100%',
+          {!allowed && (
+            <View style={{ padding: 19, borderRadius: 21, gap: 13, backgroundColor: muted }}>
+              <View
+                style={{
+                  paddingHorizontal: 15,
+                  paddingVertical: 9,
+                  borderRadius: 17,
+                  borderBottomRightRadius: 5,
                   alignSelf: 'flex-end',
-                  gap: 2,
-                },
-              ]}
-            >
-              {(Object.keys(colors) as Options['accent'][]).map((k) => {
-                const selected = k === values.accent
-                return (
-                  <Pressable
-                    key={k}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: selected }}
-                    accessibilityLabel={colorsFa[k]}
-                    disabled={saving}
-                    onPress={() => !selected && save({ accent: k })}
-                    style={{
-                      height: 48,
-                      width: 48,
-                      borderRadius: 24,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      borderColor: selected ? accent : 'transparent',
-                      borderWidth: 2,
-                    }}
-                  >
-                    <View
+                  backgroundColor: accent + '17',
+                }}
+              >
+                <T style={{ fontSize: size }}>امروز چه برنامه‌ای داریم؟</T>
+              </View>
+              <View style={[s.row, { alignItems: 'flex-start' }]}>
+                <Brand size={25} />
+                <T style={{ flex: 1, fontSize: size, lineHeight: size * 1.85 }}>
+                  ساعت ۱۰ جلسه داری. بعدش برای پیاده‌روی وقت داری.
+                </T>
+              </View>
+            </View>
+          )}
+          {open('accent') && (
+            <View style={ui.section}>
+              <View style={s.row}>
+                <T bold style={[ui.title, { flex: 1 }]}>
+                  {allowed ? 'رنگ برنامه' : 'رنگ دستیار'}
+                </T>
+                <T style={{ color: accent }}>{colorsFa[values.accent]}</T>
+              </View>
+              <View
+                style={[
+                  s.row,
+                  {
+                    justifyContent: 'space-between',
+                    maxWidth: 340,
+                    width: '100%',
+                    alignSelf: 'flex-end',
+                    gap: 2,
+                  },
+                ]}
+              >
+                {(Object.keys(swatches) as Shared['accent'][]).map((k) => {
+                  const selected = k === values.accent
+                  return (
+                    <Pressable
+                      key={k}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      accessibilityLabel={colorsFa[k]}
+                      disabled={saving}
+                      onPress={() => !selected && save({ accent: k })}
                       style={{
-                        height: 36,
-                        width: 36,
-                        borderRadius: 20,
-                        backgroundColor: colors[k],
-                        justifyContent: 'center',
+                        height: 48,
+                        width: 48,
+                        borderRadius: 24,
                         alignItems: 'center',
+                        justifyContent: 'center',
+                        borderColor: selected ? accent : 'transparent',
+                        borderWidth: 2,
                       }}
                     >
-                      {selected && <Icon name="check" color="white" />}
-                    </View>
-                  </Pressable>
-                )
-              })}
+                      <View
+                        style={{
+                          height: 36,
+                          width: 36,
+                          borderRadius: 20,
+                          backgroundColor: swatches[k],
+                          justifyContent: 'center',
+                          alignItems: 'center',
+                        }}
+                      >
+                        {selected && <Icon name="check" color="white" />}
+                      </View>
+                    </Pressable>
+                  )
+                })}
+              </View>
             </View>
-          </View>
+          )}
           {group('fontSize', 'اندازهٔ نوشته‌ها', { small: 'کوچک', medium: 'معمولی', large: 'بزرگ' })}
         </View>
-      ) : (
+      )}
+      {!appearance && (
         <>
           {group('replyStyle', 'طول پاسخ', { concise: 'کوتاه', balanced: 'متعادل', detailed: 'مفصل' })}
           {group('tone', 'لحن دستیار', { friendly: 'صمیمی', formal: 'رسمی' })}
           {group('language', 'زبان پاسخ', { auto: 'خودکار', fa: 'فارسی', en: 'انگلیسی' })}
-          <View style={ui.sep} />
+          {!allowed && <View style={ui.sep} />}
           {toggle(
             'context',
             'استفاده از سابقهٔ گفتگو',
             'دستیار تا ۶ پرسش و پاسخ قبلی همین گفتگو را می‌خواند.',
           )}
-          <View style={ui.sep} />
+          {!allowed && <View style={ui.sep} />}
           {toggle(
             'enterToSend',
             'ارسال با Enter',
@@ -587,7 +608,7 @@ function AssistantProfile({
   )
 }
 export function Settings(props: Props) {
-  const { initial, close, logout, reviews, busy, decide, store, assistant, refresh } = props
+  const { initial, close, logout, reviews, busy, decide, name, assistant, refresh } = props
   const { width, height } = useWindowDimensions()
   const { desktop, pad } = settingsLayout(width, height)
   const insets = useSafeAreaInsets()
@@ -686,7 +707,7 @@ export function Settings(props: Props) {
               <Glyph name="account" size={49} />
               <View style={{ flex: 1 }}>
                 <T bold style={ui.title}>
-                  {store}
+                  {name}
                 </T>
                 <T style={ui.hint}>{assistant}</T>
               </View>

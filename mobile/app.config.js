@@ -7,19 +7,24 @@ module.exports = ({ config }) => {
     const fs = require('node:fs')
     const path = require('node:path')
     const folder = path.join(__dirname, 'customer')
-    const { name, color, id } = JSON.parse(fs.readFileSync(path.join(folder, 'brand.json'), 'utf8'))
-    const mark = fs.readFileSync(path.join(folder, 'mark.png'))
+    // Colors, texts, tools and rules come from this server after sign-in.
+    const { name, id, server, color } = JSON.parse(
+      fs.readFileSync(path.join(folder, 'brand.json'), 'utf8'),
+    )
+    const icon = './customer/icon.png'
+    if (!fs.existsSync(path.join(folder, 'icon.png'))) throw Error('Missing customer icon')
+    const small = path.join(folder, 'mark.png')
+    const mark = fs.readFileSync(fs.existsSync(small) ? small : path.join(folder, 'icon.png'))
     if (
       typeof name !== 'string' ||
       !name.trim() ||
-      !/^#[0-9a-f]{6}$/i.test(color) ||
+      (color !== undefined && !/^#[0-9a-f]{6}$/i.test(color)) ||
+      !/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(server) ||
       !/^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/.test(id) ||
-      mark.length > 256 * 1024 ||
       mark.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a'
     )
       throw Error('Invalid public brand assets')
-    const icon = './customer/icon.png'
-    if (!fs.existsSync(path.join(folder, 'icon.png'))) throw Error('Missing customer icon')
+    if (mark.length > 256 * 1024) throw Error('Add a mark.png smaller than 256 KB')
     return {
       ...config,
       name,
@@ -30,16 +35,16 @@ module.exports = ({ config }) => {
       web: { ...config.web, favicon: icon },
       extra: {
         ...config.extra,
-        brand: { name, color, mark: 'data:image/png;base64,' + mark.toString('base64') },
+        brand: { name, color, server, mark: 'data:image/png;base64,' + mark.toString('base64') },
       },
     }
   }
-  const icon = personal ? './personal-icon.png' : './gold-icon.png'
+  const icon = personal ? './personal-icon.png' : './icon.png'
   return {
     ...config,
     icon,
     web: { ...config.web, favicon: icon },
-    name: personal ? 'تیمیفی شخصی' : 'تیمیفی طلا',
+    name: personal ? 'تیمیفی شخصی' : 'تیمیفی',
     ...(process.env.TIMIFI_PERSONAL_WEB === '1' && {
       experiments: { ...config.experiments, baseUrl: '/personal' },
     }),

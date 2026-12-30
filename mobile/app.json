@@ -9,7 +9,7 @@
       "bundleIdentifier": "ir.timifi.app",
       "supportsTablet": true,
       "infoPlist": {
-        "NSLocalNetworkUsageDescription": "اتصال به سرور محلی فروشگاه"
+        "NSLocalNetworkUsageDescription": "اتصال به سرور محلی سازمان"
       }
     },
     "android": {

@@ -49,7 +49,7 @@ foreach ($part in 'server','mobile') {
 ## ۴. اجرا و ورود
 
 - **برای دیدن نسخهٔ فعال** به [نسخهٔ شخصی](https://timifi.ir/personal/) برو. برای بار اول در دستگاه تازه از Passkey قابل دسترس یا کد شش‌رقمی Authenticator که قبلاً فعال شده استفاده کن. اگر هیچ کدام را نداری، قبل از ترک سیستم قبلی با نشست فعلی از «تنظیمات ← حساب من ← ورود و امنیت» Authenticator را فعال و کدهای بازیابی را امن نگه دار. برای اولین اتصال یا بازیابی با دسترسی مدیر، راه صدور کد هشت‌رقمی در [راهنمای سرویس](infrastructure/personal/README.md) آمده است.
-- **برای توسعهٔ محلی نمونهٔ طلا** از `Start-Timifi.cmd` و [راهنمای پروژه](README.md) استفاده کن. نسخهٔ شخصی به سرویس مستقل مدل روی سرور وابسته است.
+- **برای توسعهٔ محلی نمونهٔ سازمانی** از `Start-Timifi.cmd` و [راهنمای پروژه](README.md) استفاده کن. نسخهٔ شخصی به سرویس مستقل مدل روی سرور وابسته است.
 - **برای آزمون شخصی از Expo Go** در شبکهٔ خصوصی و روی دستگاه خودت از ریشهٔ مخزن اجرا کن. این برنامه به حساب و سرویس **واقعی** وصل می‌شود و اجرای ابزارها می‌تواند اطلاعات واقعی را تغییر دهد. برای آزمایش خودکار از تست‌های محلی استفاده کن.
 
 ```powershell
@@ -77,9 +77,9 @@ node expo.mjs start --go --lan
 | مدل و ابزارها | `server/personalAgent.ts`، `server/personalLinks.ts`، `infrastructure/personal/bridge.py` |
 | API، صف و اعلان | `server/api.ts`، `server/worker.ts`، `server/watches.ts`، `server/push.ts`، `mobile/public/alerts.js` |
 | آزمون‌های پیگیری | `server/test/watch.test.ts`، `mobile/chat.test.mjs` |
-| راهنمای عملیات | [شخصی](infrastructure/personal/README.md) · [طلا](infrastructure/README.md) · [سایت](site/README.md) |
+| راهنمای عملیات | [شخصی](infrastructure/personal/README.md) · [سازمانی](infrastructure/README.md) · [سایت](site/README.md) |
 
-هر دو مسیر `timifi.ir/personal/` و `staging.timifi.ir/personal/` به **همان سرویس و دادهٔ شخصی** وصل‌اند. محیط تست طلا مجزاست. انتشار شاخهٔ شخصی با ارسال به GitHub خودکار نیست. قبل از انتشار دوباره وضعیت زنده و صف را بررسی کن. نسخهٔ وب، API، worker و bridge را با هم هماهنگ نگه دار. نام نسخه‌ها در زمان تحویل به صورت زیر بود.
+هر دو مسیر `timifi.ir/personal/` و `staging.timifi.ir/personal/` به **همان سرویس و دادهٔ شخصی** وصل‌اند. محیط تست سازمانی مجزاست. انتشار شاخهٔ شخصی با ارسال به GitHub خودکار نیست. قبل از انتشار دوباره وضعیت زنده و صف را بررسی کن. نسخهٔ وب، API، worker و bridge را با هم هماهنگ نگه دار. نام نسخه‌ها در زمان تحویل به صورت زیر بود.
 
 - برنامه در `/srv/timifi/personal/current` به `watch-v1` و وب در `/var/www/timifi/personal` به `personal-watch-v1` اشاره می‌کند. نسخه‌های قبلی `access-v1` و `personal-access-v1` هستند.
 - پل در `/usr/local/lib/timifi/personal-bridge.py` است. نسخهٔ قبلی آن در `/root/timifi-bootstrap/bridge-pre-watch.py` نگهداری شده است.

@@ -69,7 +69,7 @@ process.on('SIGINT', () => stop())
 process.on('SIGTERM', () => stop())
 const address = 'exp://' + ip + ':8081'
 console.log('Phone:', address, '\nPair on this computer: http://127.0.0.1:4391\nPress Ctrl+C to stop.')
-start('server', ['shop.ts'], { SHOP_PORT: '4392' })
+start('server', ['examples.ts'], { EXAMPLES_PORT: '4392' })
 start('server', ['--env-file-if-exists=.env', 'api.ts'], {
   API_HOST: ip,
   API_PORT: '4390',

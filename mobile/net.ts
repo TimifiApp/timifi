@@ -1,6 +1,7 @@
 import Constants from 'expo-constants'
 import * as SecureStore from 'expo-secure-store'
 import { Platform } from 'react-native'
+import { customer } from './identity'
 import * as Crypto from 'expo-crypto'
 import { File } from 'expo-file-system'
 export const uuid = () => Crypto.randomUUID()
@@ -16,6 +17,19 @@ export type Options = {
   tone: 'friendly' | 'formal'
   language: 'auto' | 'fa' | 'en'
   context: boolean
+}
+// What an organization can open to its people. 'brand' keeps the color of the organization.
+export type Shared = Pick<
+  Options,
+  'fontSize' | 'enterToSend' | 'replyStyle' | 'tone' | 'language' | 'context'
+> & { accent: 'brand' | Options['accent'] }
+export type SharedSettings = { revision: number; values: Shared; allowed: (keyof Shared)[] }
+export type Brand = {
+  name: string
+  color?: string
+  logo?: string
+  welcome?: string
+  placeholder?: string
 }
 export type Preferences = { revision: number; values: Options }
 export type McpPage = {
@@ -43,7 +57,9 @@ export type McpRegistry = { revision: number; links: McpLink[] }
 export type User = {
   member?: boolean
   preferences?: Preferences
-  store: string
+  settings?: SharedSettings
+  brand?: Brand
+  name: string
   assistant: string
   scope: string
   chat: boolean
@@ -53,7 +69,7 @@ export type User = {
 export type Turn =
   | { kind: 'text'; text: string }
   | { kind: 'shortcut'; key: string }
-  | { kind: 'order'; sku: number; customer: string; qty: number }
+  | { kind: 'action'; key: string; item: string; values: Record<string, string | number> }
 export type Upload = { kind: 'image' | 'pdf' | 'text'; name: string; data: string; preview?: string }
 export type FileLabel = Omit<Upload, 'data'> & { size: number }
 export type Folder = 'main' | 'pinned' | 'archive'
@@ -105,7 +121,9 @@ const url = (
   process.env.EXPO_PUBLIC_PERSONAL === '1' &&
   ['timifi.ir', 'staging.timifi.ir'].includes(host || '')
     ? location.origin + '/personal'
-    : process.env.EXPO_PUBLIC_API_URL || (__DEV__ && host ? 'http://' + host + ':4390' : '')
+    : customer?.server ||
+      process.env.EXPO_PUBLIC_API_URL ||
+      (__DEV__ && host ? 'http://' + host + ':4390' : '')
 ).replace(/\/$/, '')
 const storageKey = 'timifi.' + url.replace(/[^a-zA-Z0-9_-]/g, '_')
 export const storage = {

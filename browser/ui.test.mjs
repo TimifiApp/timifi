@@ -20,7 +20,7 @@ for (const width of [390, 1240]) {
       })
       const me = {
         assistant: 'تیمیفی',
-        store: 'آزمایش',
+        name: 'آزمایش',
         scope: 'test',
         chat: true,
         voice: false,

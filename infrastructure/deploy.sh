@@ -4,10 +4,13 @@ set -Eeuo pipefail
 umask 027
 export PATH=/opt/timifi/node/bin:/usr/bin:/bin
 case "$(id -un)" in
-  timifi_staging) env=staging; port=4410; units=(timifi-shop.service);;
+  timifi_staging) env=staging; port=4410; units=(timifi-examples.service);;
   timifi_production) env=production; port=4420; units=();;
   *) echo "Wrong deployment account" >&2; exit 1;;
 esac
+# Hosts prepared earlier run the example services under their first name.
+if [[ $env == staging ]] && ! systemctl cat timifi-examples.service &>/dev/null; then units=(timifi-shop.service); fi
+examples=${units[0]:-}
 units+=("timifi-worker@$env.service" "timifi-api@$env.service")
 base="/srv/timifi/$env"
 cd "$base"
@@ -40,7 +43,7 @@ activate() {
   for _ in $(seq 1 25); do
     if curl -fsS --max-time 2 "http://127.0.0.1:$port/health" 2>/dev/null | grep -q '"ok":true' &&
        systemctl is-active --quiet "timifi-worker@$env.service"; then
-      if [[ $env == staging ]] && ! systemctl is-active --quiet timifi-shop.service; then sleep 1; continue; fi
+      if [[ $env == staging ]] && ! systemctl is-active --quiet "$examples"; then sleep 1; continue; fi
       if [[ $env == staging ]]; then
         ln -sfn "${1##*/}" "$public/.next" && mv -Tf "$public/.next" "$public/current" || return 1
       fi
