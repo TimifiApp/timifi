@@ -1,0 +1,31 @@
+{
+  "name": "timifi-api",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24.10.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env api.ts",
+    "worker": "node --env-file-if-exists=.env worker.ts",
+    "tools": "node --env-file-if-exists=.env manage.ts",
+    "test": "node --test test/*.test.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "ajv": "^8.17.1",
+    "fastify": "^5.6.0",
+    "pg": "^8.16.0",
+    "qrcode": "^1.5.4",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.10.0",
+    "@types/pg": "^8.15.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3"
+  }
+}
