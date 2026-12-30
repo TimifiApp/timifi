@@ -19,7 +19,7 @@ type State = {
 }
 const minute = 60000,
   day = 1440 * minute,
-  lease = 4 * minute
+  lease = 6 * minute
 export function watchMode(t: WatchTool) {
   if (t.mode === 'off' || t.noRepeat) return 'off'
   return t.readOnly && t.mode === 'auto' ? 'auto' : 'ask'
@@ -123,13 +123,18 @@ export async function personalHistory(ctx: Ctx, now = Date.now()) {
  ), watching AS (
     SELECT id,room,created FROM watches WHERE account=? AND generation=? AND status IN ('active','sent')
     ORDER BY CASE WHEN status='active' THEN 0 ELSE 1 END,seen,changed DESC LIMIT 40
+ ), marked AS (
+    SELECT (SELECT j.id FROM jobs j WHERE j.account=l.account AND j.generation=l.generation AND j.room=l.room ORDER BY created DESC,id DESC LIMIT 1) AS id
+    FROM personal_room_lists l WHERE l.account=? AND l.generation=? AND folder<>'main'
  ), pinned AS (
-    SELECT id FROM recent UNION SELECT id FROM watching
+    SELECT id FROM marked UNION SELECT id FROM recent UNION SELECT id FROM watching
     UNION SELECT (SELECT j.id FROM jobs j WHERE j.room=w.room AND j.account=? AND j.generation=? AND j.created<=w.created ORDER BY j.created DESC LIMIT 1) FROM watching w
  )
  SELECT * FROM jobs WHERE account=? AND generation=? AND
- (id IN (SELECT id FROM pinned) OR status IN ('running','writing','approved','queued') OR (status='review' AND until_at>?))
+ (id IN (SELECT id FROM pinned) OR unread=1 OR status IN ('running','writing','approved','queued') OR (status='review' AND until_at>?))
  ORDER BY created DESC,id DESC`,
+    ctx.name,
+    ctx.generation,
     ctx.name,
     ctx.generation,
     ctx.name,
@@ -236,7 +241,7 @@ export async function watchStep(
     else
       try {
         const { tool } = validate(await registry(ctx), body)
-        const signal = AbortSignal.timeout(180000)
+        const signal = AbortSignal.timeout(320000)
         const active = async () =>
           !!(await one(
             "SELECT 1 FROM watches WHERE id=? AND status='active' AND next_at=?",

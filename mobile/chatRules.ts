@@ -1,4 +1,18 @@
 export const fieldHeight = (height: number) => Math.min(154, Math.max(46, Math.ceil(height)))
+export function replyTime(at?: number, start?: number) {
+  if (!at || !Number.isFinite(at)) return ''
+  const date = new Date(at)
+  if (!Number.isFinite(date.getTime())) return ''
+  const two = (n: number) => String(n).padStart(2, '0')
+  const clock = two(date.getHours()) + ':' + two(date.getMinutes())
+  if (!start || start > at || !Number.isFinite(start)) return clock
+  const sec = Math.floor((at - start) / 1000)
+  if (sec < 1) return clock + ' · زیر ۱ ثانیه'
+  if (sec < 60) return clock + ' · ' + sec + ' ثانیه'
+  const minutes = Math.floor(sec / 60)
+  if (minutes >= 60) return clock + ' · ' + Math.floor(minutes / 60) + ' ساعت و ' + minutes % 60 + ' دقیقه'
+  return clock + ' · ' + minutes + ' دقیقه' + (sec % 60 ? ' و ' + sec % 60 + ' ثانیه' : '')
+}
 export function submitKey(
   event: { key: string; isComposing?: boolean; keyCode?: number; shiftKey?: boolean },
   enabled: boolean,

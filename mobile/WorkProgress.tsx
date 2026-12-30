@@ -80,7 +80,15 @@ export function WorkProgress({ job, live, stop }: { job: Job; live: boolean; sto
                 spinner
               ) : (
                 <Icon
-                  name={step.kind === 'browser' ? 'globe' : step.kind === 'watch' ? 'clock' : 'plug'}
+                  name={
+                    step.kind === 'search'
+                      ? 'search'
+                      : step.kind === 'browser'
+                        ? 'globe'
+                        : step.kind === 'watch'
+                          ? 'clock'
+                          : 'plug'
+                  }
                   color={dim}
                   size={16}
                 />

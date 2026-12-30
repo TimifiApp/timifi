@@ -1,3 +1,4 @@
+import { SeenReply } from './SeenReply'
 import { ConversationTitle } from './ConversationTitle'
 import { threadTitle } from './conversationIndex'
 import { WorkProgress } from './WorkProgress'
@@ -323,6 +324,12 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     if (next !== room) {
       if (text) drafts.current.set(room, text)
       else drafts.current.delete(room)
+      pendingTarget.current =
+        jobs.find(
+          (j) =>
+            j.room === next &&
+            (j.unreadAt || watches.some((w) => w.id === j.id && !w.active && !w.seen)),
+        )?.id || null
       setRoom(next)
       type(drafts.current.get(next) || '')
       void storage.del('.pending').catch(() => {})
@@ -406,6 +413,20 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     landscape = height < 470
   const items = history.filter((j) => j.room === room),
     front = !items.length && !busy
+  const [watchAck, changedWatch] = useState('')
+  const pendingTarget = useRef<string | null>(null)
+  const target = items.find((j) => j.id === pendingTarget.current)?.id || items.at(-1)?.id
+  function markRead(j: Job) {
+    if (j.output?.notification) {
+      report((list) => list.map((w) => (w.id === j.id ? { ...w, seen: true } : w)))
+      changedWatch(j.id)
+    } else {
+      const patch = (list: Job[]) =>
+        list.map((x) => (x.id === j.id && x.unreadAt === j.unreadAt ? { ...x, unreadAt: undefined } : x))
+      save(patch)
+      extend((old) => ({ ...old, list: patch(old.list) }))
+    }
+  }
   const otherReviews = reviews.filter((j) => j.id !== items.at(-1)?.id)
   const voice = dialog === 'voice'
   const overview = !!prefs && front && !voice && !kbd && !landscape
@@ -420,6 +441,14 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const apiCall = <T,>(path: string, body?: unknown) => api<T>(path, token, body)
   const update = (j: Job) =>
     save((old) => [...old.filter((x) => x.id !== j.id), j].sort((a, b) => a.created - b.created))
+  async function organize(id: string, folder: import('./net').Folder) {
+    const change = await apiCall<{ folder: import('./net').Folder }>('rooms/' + id + '/folder', {
+      folder,
+    })
+    const patch = (list: Job[]) => list.map((j) => (j.room === id ? { ...j, ...change } : j))
+    save(patch)
+    extend((prev) => ({ ...prev, list: patch(prev.list) }))
+  }
   async function renameRoom(title: string) {
     const change = await apiCall<{ roomTitle: string; titleManual: true }>('rooms/' + room + '/title', {
       title,
@@ -539,6 +568,11 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const bottom = () =>
     requestAnimationFrame(() => {
       const { height, y, view } = position.current
+      if (pendingTarget.current && target === pendingTarget.current) {
+        log.current?.scrollTo({ y: Math.max(0, y - 12), animated: false })
+        pendingTarget.current = null
+        return
+      }
       if (view > 0 && height > view - 14)
         log.current?.scrollTo({ y: Math.max(0, y - 10), animated: true })
       else log.current?.scrollToEnd({ animated: true })
@@ -795,6 +829,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const conversations = (side: boolean) => (
     <Conversations
       key={me.scope}
+      organize={personal ? organize : undefined}
       assistantName={assistantName}
       account={() => {
         Keyboard.dismiss()
@@ -872,7 +907,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   reload={refresh}
                   room={switchRoom}
                   changed={
-                    jobs.filter((j) => j.output?.tracking || j.output?.notification).at(-1)?.id || ''
+                    (jobs.filter((j) => j.output?.tracking || j.output?.notification).at(-1)?.id || '') +
+                    watchAck
                   }
                 />
               )}
@@ -1004,9 +1040,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                       )}
                       <Hero
                         paused={!!dialog || voice}
-                        size={
-                          ongoing.length ? (small ? 44 : wide ? 70 : 58) : wide ? 88 : small ? 58 : 74
-                        }
+                        size={ongoing.length ? (small ? 36 : 42) : small ? 40 : wide ? 52 : 46}
                       />
                     </View>
                     <T
@@ -1055,7 +1089,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   <View
                     key={j.id}
                     onLayout={(e) => {
-                      if (j.id === items.at(-1)?.id) {
+                      if (j.id === target || (!pendingTarget.current && j.id === items.at(-1)?.id)) {
                         const { height, y } = e.nativeEvent.layout
                         position.current = { ...position.current, height, y }
                         bottom()
@@ -1093,7 +1127,17 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                       </View>
                     )}
                     {(!reviewBlock(j) || !!j.progress?.length) && (
-                      <View style={{ gap: 8 }}>
+                      <SeenReply
+                        job={j}
+                        active={!!prefs && !dialog}
+                        watch={
+                          !!j.output?.notification &&
+                          watches.some((w) => w.id === j.id && !w.active && !w.seen)
+                        }
+                        token={token}
+                        log={log}
+                        seen={markRead}
+                      >
                         <WorkProgress
                           key={j.id + '-' + (live(j) ? 'live' : 'past')}
                           job={j}
@@ -1249,11 +1293,15 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                   }
                                 />
                               )}
-                              <Copy value={j.output.text} />
+                              <Copy
+                                value={j.output.text}
+                                completedAt={j.completedAt}
+                                created={j.output.notification ? undefined : j.created}
+                              />
                             </View>
                           </ReplyFrame>
                         )}
-                      </View>
+                      </SeenReply>
                     )}
                     <Cards
                       job={j}

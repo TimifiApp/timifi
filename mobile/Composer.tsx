@@ -149,17 +149,6 @@ export function Composer(props: InputProps & { dictate: () => void; attach?: Att
           focus={setFocus}
           limit={3500}
         />
-        {hasText && (
-          <Btn
-            round
-            label="ادامه با صدا"
-            icon="mic"
-            style={{ borderWidth: 0 }}
-            color={dim}
-            disabled={props.disabled || loading}
-            go={props.dictate}
-          />
-        )}
         <Btn
           round
           primary

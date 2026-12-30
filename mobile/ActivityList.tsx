@@ -63,7 +63,7 @@ export function ActivityList({
             borderRadius: 13,
           }}
         >
-          <Icon name={icons[a.kind]} size={19} color={tone} />
+          <Icon name={icons[a.kind]} size={16} color={tone} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <T bold numberOfLines={1} style={{ fontSize: 14, lineHeight: 23 }}>

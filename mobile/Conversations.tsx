@@ -15,9 +15,10 @@ import { Accent } from './identity'
 import { Btn, T, s, dim, ink, Icon, Hero } from './kit'
 import { activity, type WatchItem } from './activity'
 import { buckets, conversationIndex } from './conversationIndex'
-import { uuid, type Job } from './net'
+import { uuid, type Job, type Folder } from './net'
 
 type Props = {
+  organize?: (room: string, folder: Folder) => Promise<void>
   assistantName: string
   account: () => void
   docked: boolean
@@ -43,6 +44,7 @@ const date = (ts: number, today: boolean) =>
     today ? { hour: '2-digit', minute: '2-digit', hour12: false } : { day: 'numeric', month: 'short' },
   )
 export function Conversations({
+  organize,
   assistantName,
   account,
   docked,
@@ -57,6 +59,11 @@ export function Conversations({
   more,
 }: Props) {
   const accent = useContext(Accent)
+  const [archived, archive] = useState(false)
+  const [menu, select] = useState('')
+  const [over, hover] = useState('')
+  const [changing, change] = useState(false)
+  const [error, warn] = useState(false)
   const [query, search] = useState('')
   const [loading, wait] = useState(false)
   const [failed, fail] = useState(false)
@@ -67,21 +74,63 @@ export function Conversations({
     [jobs, reviews, watches],
   )
   useEffect(() => {
-    if (Platform.OS !== 'web' || docked) return
+    if (Platform.OS !== 'web' || (docked && !menu)) return
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
         ev.preventDefault()
-        close()
+        if (menu) select('')
+        else close()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [docked, close])
+  }, [docked, close, menu])
   const [searching, show] = useState(false)
   const [openOnly, filter] = useState(false)
-  const rows = openOnly && active.size ? list.filter((j) => active.has(j.room)) : list
+  const rows = list.filter((j) =>
+    openOnly && active.size ? active.has(j.room) : (j.folder === 'archive') === archived,
+  )
+  async function file(id: string, folder: Folder) {
+    if (!organize || changing) return
+    change(true)
+    warn(false)
+    try {
+      await organize(id, folder)
+      select('')
+    } catch {
+      warn(true)
+    } finally {
+      change(false)
+    }
+  }
+  function option(id: string, to: Folder, icon: string, label: string) {
+    return (
+      <Pressable
+        key={label}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        disabled={changing}
+        onPress={() => void file(id, to)}
+        style={(v) => [
+          s.row,
+          {
+            paddingHorizontal: 9,
+            borderRadius: 8,
+            minHeight: docked ? 32 : 39,
+            gap: 7,
+            backgroundColor:
+              v.pressed || (v as { hovered?: boolean }).hovered ? accent + '0B' : 'transparent',
+          },
+        ]}
+      >
+        <Icon name={icon} color={dim} size={15} />
+        <T style={{ fontSize: 13, color: ink }}>{label}</T>
+      </Pressable>
+    )
+  }
   function clear() {
     search('')
+    select('')
     show(false)
     Keyboard.dismiss()
   }
@@ -133,6 +182,17 @@ export function Conversations({
             {assistantName}
           </T>
         </Pressable>
+        {organize &&
+          control(
+            'archive',
+            archived ? 'خروج از آرشیو' : 'آرشیو گفتگوها',
+            () => {
+              clear()
+              filter(false)
+              archive(!archived)
+            },
+            archived,
+          )}
         {control('search', 'جست‌وجو', () => (searching ? clear() : show(true)), searching)}
         {control(docked ? 'panel' : 'close', docked ? 'جمع کردن گفتگوها' : 'بستن گفتگوها', close)}
       </View>
@@ -185,6 +245,7 @@ export function Conversations({
           onPress={() => {
             clear()
             filter(false)
+            archive(false)
             open(uuid())
           }}
           style={(v) => [
@@ -202,7 +263,23 @@ export function Conversations({
           <Icon name="edit" size={17} color={ink} />
           <T style={{ fontSize: docked ? 14 : 15 }}>گفتگوی تازه</T>
         </Pressable>
-        {!!active.size && (
+        {archived && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="بازگشت به گفتگوها"
+            onPress={() => {
+              select('')
+              archive(false)
+            }}
+            style={[s.row, { gap: 6, minHeight: 35, paddingHorizontal: 8 }]}
+          >
+            <Icon name="back" size={16} />
+            <T bold style={{ fontSize: 13, color: accent }}>
+              آرشیو
+            </T>
+          </Pressable>
+        )}
+        {!archived && !!active.size && (
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ selected: openOnly }}
@@ -244,10 +321,17 @@ export function Conversations({
       >
         {!rows.length && (
           <T style={{ padding: 22, fontSize: 13, color: dim, textAlign: 'center' }}>
-            {query ? 'گفتگویی پیدا نشد' : 'هنوز گفتگویی نداری'}
+            {query ? 'گفتگویی پیدا نشد' : archived ? 'آرشیو خالی است' : 'هنوز گفتگویی نداری'}
           </T>
         )}
         {rows.map((item, i) => {
+          const expanded = menu === item.room
+          const reveal =
+            expanded ||
+            !docked ||
+            Platform.OS !== 'web' ||
+            over === item.room ||
+            !window.matchMedia?.('(hover: hover) and (pointer: fine)').matches
           const selected = room === item.room,
             kind = active.get(item.room),
             note = kind ? status[kind] : undefined
@@ -255,63 +339,142 @@ export function Conversations({
             <View key={item.room}>
               {rows[i - 1]?.group !== item.group && (
                 <T style={{ fontSize: 12, color: dim, marginRight: 10, marginTop: 15, marginBottom: 4 }}>
-                  {buckets[item.group]}
+                  {item.folder === 'pinned' ? 'پین‌شده' : buckets[item.group]}
                 </T>
               )}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected, disabled }}
-                accessibilityLabel={'باز کردن گفتگو ' + item.title.slice(0, 80)}
-                disabled={disabled}
-                onPress={() => open(item.room)}
+              <View
                 {...(Platform.OS === 'web'
-                  ? {
-                      title:
-                        item.title +
-                        ' · ' +
-                        date(item.created, item.group === 0) +
-                        (note ? ' · ' + note[0] : ''),
-                    }
+                  ? { onPointerEnter: () => hover(item.room), onPointerLeave: () => hover('') }
                   : {})}
-                style={(v) => ({
-                  paddingHorizontal: 10,
-                  paddingVertical: docked ? 6 : 10,
-                  marginBottom: 1,
-                  borderRadius: 10,
-                  justifyContent: 'center',
-                  minHeight: docked ? 34 : 43,
-                  backgroundColor: selected
-                    ? accent + '12'
-                    : v.pressed || (v as { hovered?: boolean }).hovered
-                      ? '#EBEDF3'
-                      : 'transparent',
-                })}
+                style={[
+                  s.row,
+                  {
+                    gap: 0,
+                    backgroundColor: selected
+                      ? accent + '12'
+                      : over === item.room
+                        ? '#EBEDF3'
+                        : 'transparent',
+                    borderRadius: 10,
+                  },
+                ]}
               >
-                <View style={[s.row, { gap: 5 }]}>
-                  <T
-                    numberOfLines={1}
-                    style={{
-                      flex: 1,
-                      fontSize: docked ? 13.5 : 14.5,
-                      lineHeight: 22,
-                      color: selected ? accent : ink,
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected, disabled }}
+                  accessibilityLabel={'باز کردن گفتگو ' + item.title.slice(0, 80)}
+                  disabled={disabled}
+                  onPress={() => {
+                    select('')
+                    open(item.room)
+                  }}
+                  onLongPress={
+                    organize
+                      ? () => {
+                          warn(false)
+                          select(item.room)
+                        }
+                      : undefined
+                  }
+                  {...(Platform.OS === 'web'
+                    ? {
+                        title:
+                          item.title +
+                          ' · ' +
+                          date(item.created, item.group === 0) +
+                          (note ? ' · ' + note[0] : ''),
+                      }
+                    : {})}
+                  style={(v) => ({
+                    flex: 1,
+                    minWidth: 0,
+                    paddingRight: 10,
+                    paddingLeft: 2,
+                    paddingVertical: docked ? 6 : 10,
+                    marginBottom: 1,
+                    borderRadius: 10,
+                    justifyContent: 'center',
+                    minHeight: docked ? 34 : 43,
+                    opacity: v.pressed ? 0.65 : 1,
+                  })}
+                >
+                  <View style={[s.row, { gap: 5 }]}>
+                    <T
+                      numberOfLines={1}
+                      style={{
+                        flex: 1,
+                        fontSize: docked ? 13.5 : 14.5,
+                        lineHeight: 22,
+                        color: selected ? accent : ink,
+                      }}
+                    >
+                      {item.title}
+                    </T>
+                    {note && (
+                      <View
+                        accessibilityLabel={note[0]}
+                        style={{ height: 7, width: 7, borderRadius: 4, backgroundColor: note[1] }}
+                      />
+                    )}
+                  </View>
+                  {!!query && !!item.preview && (
+                    <T numberOfLines={1} style={{ fontSize: 12, lineHeight: 19, color: dim }}>
+                      {item.preview}
+                    </T>
+                  )}
+                </Pressable>
+                {organize && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={'گزینه‌های ' + item.title}
+                    accessibilityState={{ expanded }}
+                    disabled={changing}
+                    onFocus={() => hover(item.room)}
+                    onBlur={() => hover('')}
+                    onPress={() => {
+                      warn(false)
+                      select(expanded ? '' : item.room)
                     }}
+                    style={({ pressed }) => ({
+                      width: docked ? 28 : 38,
+                      height: docked ? 33 : 42,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      opacity: reveal || pressed ? 1 : 0,
+                    })}
                   >
-                    {item.title}
-                  </T>
-                  {note && (
-                    <View
-                      accessibilityLabel={note[0]}
-                      style={{ height: 7, width: 7, borderRadius: 4, backgroundColor: note[1] }}
-                    />
+                    <Icon name="more" size={16} color={expanded ? accent : dim} />
+                  </Pressable>
+                )}
+              </View>
+              {expanded && (
+                <View
+                  style={{
+                    marginHorizontal: 5,
+                    marginVertical: 3,
+                    padding: 4,
+                    gap: 1,
+                    backgroundColor: 'white',
+                    borderWidth: 1,
+                    borderColor: '#E7E9F1',
+                    borderRadius: 12,
+                  }}
+                >
+                  {item.folder !== 'archive' &&
+                    option(
+                      item.room,
+                      item.folder === 'pinned' ? 'main' : 'pinned',
+                      'pin',
+                      item.folder === 'pinned' ? 'برداشتن پین' : 'پین کردن',
+                    )}
+                  {item.folder === 'archive'
+                    ? option(item.room, 'main', 'undo', 'برگرداندن از آرشیو')
+                    : option(item.room, 'archive', 'archive', 'آرشیو کردن')}
+                  {error && (
+                    <T style={{ fontSize: 12, color: '#A9362F' }}>ذخیره نشد. دوباره امتحان کن.</T>
                   )}
                 </View>
-                {!!query && !!item.preview && (
-                  <T numberOfLines={1} style={{ fontSize: 12, lineHeight: 19, color: dim }}>
-                    {item.preview}
-                  </T>
-                )}
-              </Pressable>
+              )}
             </View>
           )
         })}

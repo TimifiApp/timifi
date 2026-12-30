@@ -48,6 +48,17 @@ export async function init() {
   ])
     await rows(sql)
   if (process.env.TIMIFI_ENV === 'personal') {
+    // Existing conversations are already seen. Only new completions enter the inbox.
+    if (postgres)
+      await rows('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS unread INTEGER NOT NULL DEFAULT 0')
+    else if (!(await rows('PRAGMA table_info(jobs)')).some((c) => c.name === 'unread'))
+      await rows('ALTER TABLE jobs ADD COLUMN unread INTEGER NOT NULL DEFAULT 0')
+    await rows(
+      'CREATE INDEX IF NOT EXISTS jobs_unread ON jobs(account,generation,changed) WHERE unread=1',
+    )
+    await rows(
+      'CREATE TABLE IF NOT EXISTS personal_room_lists(account TEXT NOT NULL,generation TEXT NOT NULL,room TEXT NOT NULL,folder TEXT NOT NULL,PRIMARY KEY(account,generation,room))',
+    )
     await rows(
       'CREATE TABLE IF NOT EXISTS personal_rooms(account TEXT NOT NULL,generation TEXT NOT NULL,room TEXT NOT NULL,title TEXT NOT NULL,manual INTEGER NOT NULL,turn_no BIGINT NOT NULL,PRIMARY KEY(account,generation,room))',
     )

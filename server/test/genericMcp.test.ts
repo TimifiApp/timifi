@@ -108,6 +108,7 @@ test('generic tool lifecycle', async (t) => {
       200,
     )
     return {
+      id,
       read: async () => (await http('jobs/' + id)).json(),
       approve: (version: number) => http('jobs/' + id + '/decision', { approve: true, version }),
       stop: () => http('jobs/' + id + '/stop-tools', {}),
@@ -226,6 +227,66 @@ test('generic tool lifecycle', async (t) => {
       const history = (await http('jobs')).json().filter((j: any) => j.room === chat)
       assert.equal(history.length, 10)
       assert.ok(history.every((j: any) => j.roomTitle === 'انتخاب من' && j.titleManual))
+    },
+  )
+  await t.test('results stay in the inbox across reads and room organization', async () => {
+    const chat = randomUUID()
+    const task = await enqueue(chat)
+    await step(
+      runner(
+        async () => decide('none'),
+        async () => {
+          throw Error('unexpected')
+        },
+      ),
+    )
+    const seen = 'jobs/' + task.id + '/seen'
+    const file = 'rooms/' + chat + '/folder'
+    const j = await task.read()
+    assert.ok(j.unreadAt)
+    assert.equal((await http(seen, { unreadAt: j.unreadAt - 1 })).statusCode, 409)
+    assert.equal((await http('rooms/' + randomUUID() + '/folder', { folder: 'pinned' })).statusCode, 404)
+    for (const folder of ['pinned', 'archive', 'main']) {
+      assert.equal((await http(file, { folder })).statusCode, 200)
+      const copy = (await http('jobs')).json().find((q: any) => q.id === task.id)
+      assert.equal(copy.unreadAt, j.unreadAt)
+      assert.equal(copy.folder, folder)
+    }
+    assert.equal((await http(seen, { unreadAt: j.unreadAt })).statusCode, 200)
+    assert.equal((await task.read()).unreadAt, undefined)
+  })
+  await t.test(
+    'independent public search, then a catalog tool, without forwarding private context',
+    async () => {
+      const job = await enqueue(randomUUID())
+      let i = 0
+      const execute = runner(
+        async (_ctx, h, p, _sig, _prefs, data) => {
+          i++
+          if (i === 1) {
+            assert.ok(data?.search)
+            return decide('search', '', { query: 'تاریخ برگزاری نمایشگاه کتاب' })
+          }
+          if (i === 2) {
+            assert.deepEqual(h, [])
+            assert.deepEqual(data, { publicLookup: true })
+            assert.equal(p, 'تاریخ برگزاری نمایشگاه کتاب')
+            return decide('none', '', {}, 'روز شنبه')
+          }
+          if (i === 3) {
+            assert.ok((data?.searchResults as any[]).length)
+            return decide('call', 's1.t1', { n: 123 })
+          }
+          assert.ok((data?.results as any[]).length)
+          return decide('none', '', {}, 'گزارش نهایی')
+        },
+        async () => ({ service: name, tool: toolName, result: 'باز است' }),
+      )
+      for (let j = 0; j < 4; j++) await step(execute)
+      const done = await job.read()
+      assert.equal(done.status, 'done')
+      assert.equal(done.progress[0].kind, 'search')
+      assert.equal(done.output.text, 'گزارش نهایی')
     },
   )
   await t.test('stop while a model is choosing prevents further calls', async () => {

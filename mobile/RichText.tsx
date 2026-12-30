@@ -6,7 +6,7 @@ import type { Token, Tokens } from 'marked'
 import { T, Icon, ink, dim, edge } from './kit'
 import { Accent } from './identity'
 import { fa } from './net'
-import { rtl, safeHref } from './chatRules'
+import { rtl, safeHref, replyTime } from './chatRules'
 import { lex, highlight, languageOf } from './markdown'
 
 const mono = Platform.select({
@@ -47,7 +47,9 @@ export function ReplyFrame({ children }: { children: React.ReactNode }) {
     </View>
   )
 }
-export function Copy({ value, code = false }: { value: string; code?: boolean }) {
+export function Copy({
+  value, code = false, completedAt, created,
+}: { value: string; code?: boolean; completedAt?: number; created?: number }) {
   const [state, set] = useState<'idle' | 'success' | 'error'>('idle')
   const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   React.useEffect(() => () => clearTimeout(timer.current), [])
@@ -64,10 +66,11 @@ export function Copy({ value, code = false }: { value: string; code?: boolean })
   const shown = useContext(ShowCopy)
   const [focus, highlight] = useState(false)
   const visible = shown || focus || state !== 'idle'
+  const timing = fa(replyTime(completedAt, created))
   const color = code ? '#E3E5F0' : dim
   const message =
     state === 'error' ? 'کپی نشد' : state === 'success' ? 'کپی شد' : code ? 'کپی کد' : 'کپی پاسخ'
-  return (
+  const button = (
     <Pressable
       accessibilityLabel={message}
       accessibilityRole="button"
@@ -99,6 +102,19 @@ export function Copy({ value, code = false }: { value: string; code?: boolean })
         </T>
       )}
     </Pressable>
+  )
+  if (!timing) return button
+  return (
+    <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 3 }}>
+      {button}
+      <View
+        testID="reply-time"
+        style={{ opacity: visible ? 1 : 0 }}
+        {...(web ? { title: new Date(completedAt!).toLocaleString('fa-IR') } : {})}
+      >
+        <T style={{ color: dim, fontSize: 11, lineHeight: 18 }}>{timing}</T>
+      </View>
+    </View>
   )
 }
 function Code({ code, tag, size }: { code: string; tag?: string; size: number }) {

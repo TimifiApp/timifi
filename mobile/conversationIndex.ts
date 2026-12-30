@@ -40,6 +40,7 @@ export function conversationIndex(jobs: Job[], query: string, now = Date.now()) 
     thread.sort((a, b) => a.created - b.created)
     const last = thread[thread.length - 1]
     const title = threadTitle(thread)
+    const folder = thread.filter((j) => j.folder).at(-1)?.folder ?? 'main'
     let preview = plain(last.output?.text || last.input)
     if (needle) {
       const hit = thread.find(
@@ -55,7 +56,16 @@ export function conversationIndex(jobs: Job[], query: string, now = Date.now()) 
     }
     const days = Math.round((midnight - new Date(last.created).setHours(0, 0, 0, 0)) / 86400000)
     const group = days <= 0 ? 0 : days === 1 ? 1 : days < 7 ? 2 : days < 30 ? 3 : 4
-    list.push({ room, group, title, preview: preview === title ? '' : preview, created: last.created })
+    list.push({
+      room,
+      folder,
+      group: folder === 'pinned' ? -1 : group,
+      title,
+      preview: preview === title ? '' : preview,
+      created: last.created,
+    })
   }
-  return list.sort((a, b) => b.created - a.created)
+  return list.sort(
+    (a, b) => Number(b.folder === 'pinned') - Number(a.folder === 'pinned') || b.created - a.created,
+  )
 }

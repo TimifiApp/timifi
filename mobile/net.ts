@@ -56,8 +56,16 @@ export type Turn =
   | { kind: 'order'; sku: number; customer: string; qty: number }
 export type Upload = { kind: 'image' | 'pdf' | 'text'; name: string; data: string; preview?: string }
 export type FileLabel = Omit<Upload, 'data'> & { size: number }
+export type Folder = 'main' | 'pinned' | 'archive'
 export type Job = {
-  progress?: { n: number; kind: 'tool' | 'browser' | 'watch'; label: string; result?: string }[]
+  unreadAt?: number
+  folder?: Folder
+  progress?: {
+    n: number
+    kind: 'tool' | 'browser' | 'watch' | 'search'
+    label: string
+    result?: string
+  }[]
   roomTitle?: string
   titleManual?: boolean
   browsing?: boolean
@@ -68,6 +76,7 @@ export type Job = {
   status: string
   input: string
   created: number
+  completedAt?: number
   until: number | null
   version: number
   output: {

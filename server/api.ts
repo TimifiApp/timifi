@@ -1,4 +1,4 @@
-import { withTitles, rename } from './rooms.ts'
+import { withTitles, rename, fileRoom } from './rooms.ts'
 import { previous } from './progress.ts'
 import Fastify, { type FastifyRequest } from 'fastify'
 import { devices, noteDevice } from './devices.ts'
@@ -36,7 +36,9 @@ export async function pairCode(name: string) {
 function decisionVersion(j: any) {
   if (j.status !== 'review' || !j.pending) return 1
   const key = JSON.parse(j.pending).key
-  return key?.startsWith('web.') || key === 'mcp.call' || key === 'mcp.watch' ? Number(j.until_at) : 1
+  return key?.startsWith('web.') || key === 'mcp.call' || key === 'mcp.watch' || key === 'mcp.search'
+    ? Number(j.until_at)
+    : 1
 }
 function runningTool(j: any, kind = 'web.resume') {
   return (
@@ -69,10 +71,17 @@ function publicJob(ctx: Ctx, j: any) {
     room: j.room,
     ...(progress?.length ? { progress } : {}),
     ...(j.roomTitle ? { roomTitle: j.roomTitle, titleManual: j.titleManual } : {}),
+    ...(j.folder ? { folder: j.folder } : {}),
+    ...(Number(j.unread) === 1 && ['done', 'failed'].includes(j.status)
+      ? { unreadAt: Number(j.changed) }
+      : {}),
     status: j.status,
     ...(runningTool(j) ? { browsing: true } : {}),
     ...(runningTool(j, 'mcp.resume') ? { usingTools: true } : {}),
     created: Number(j.created),
+    ...(['done', 'failed', 'expired', 'cancelled'].includes(j.status)
+      ? { completedAt: Number(j.changed) }
+      : {}),
     input: label(ctx, payload),
     ...(payload.files ? { files: payload.files } : {}),
     output,
@@ -104,7 +113,7 @@ export async function continueShared(
     return
   const pending = JSON.stringify({ key: 'web.resume', args: { trail: startReading(page) } })
   const j = await one(
-    "UPDATE jobs SET status='queued',pending=?,changed=?,until_at=NULL,output=? WHERE account=? AND generation=? AND room=? AND id=? AND status='done' AND output=? AND id=(SELECT id FROM jobs WHERE account=? AND generation=? AND room=? ORDER BY created DESC,id DESC LIMIT 1) RETURNING *",
+    "UPDATE jobs SET status='queued',unread=0,pending=?,changed=?,until_at=NULL,output=? WHERE account=? AND generation=? AND room=? AND id=? AND status='done' AND output=? AND id=(SELECT id FROM jobs WHERE account=? AND generation=? AND room=? ORDER BY created DESC,id DESC LIMIT 1) RETURNING *",
     pending,
     Date.now(),
     JSON.stringify({ progress: previous(last.output) }),
@@ -403,6 +412,28 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     if (!job || job.payload !== payload || job.room !== b.room)
       return r.code(409).send({ error: 'شناسه یا دسترسی تغییر کرده است.' })
     return singleJob(ctx, job)
+  })
+  app.post('/v1/jobs/:id/seen', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    const { unreadAt } = z.strictObject({ unreadAt: z.int().positive() }).parse(req.body)
+    const result = await one(
+      "UPDATE jobs SET unread=0 WHERE id=? AND account=? AND generation=? AND changed=? AND status IN ('done','failed') RETURNING id",
+      idOf(req.params),
+      ctx.name,
+      ctx.generation,
+      unreadAt,
+    )
+    if (!result) return r.code(409).send({ error: 'نتیجه تغییر کرده است.' })
+    return { seen: true }
+  })
+  app.post('/v1/rooms/:id/folder', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    const { folder } = z.strictObject({ folder: z.enum(['main', 'archive', 'pinned']) }).parse(req.body)
+    const result = await fileRoom(ctx, idOf(req.params), folder)
+    if (!result) return r.code(404).send({ error: 'گفتگو پیدا نشد.' })
+    return result
   })
   app.post('/v1/rooms/:id/title', async (req, r) => {
     const ctx = sessions.get(req)!

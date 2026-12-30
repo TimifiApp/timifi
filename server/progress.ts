@@ -1,5 +1,10 @@
 import { hasCredential } from './personalLinks.ts'
-export type Update = { n: number; kind: 'browser' | 'tool' | 'watch'; label: string; result?: string }
+export type Update = {
+  n: number
+  kind: 'browser' | 'tool' | 'watch' | 'search'
+  label: string
+  result?: string
+}
 export function publicLine(value: unknown, max = 135) {
   if (
     typeof value !== 'string' ||

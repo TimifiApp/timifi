@@ -8,10 +8,19 @@ import {
 } from './permissionRules.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { submitKey, fieldHeight, rtl, safeHref } from './chatRules.ts'
+import { submitKey, fieldHeight, rtl, safeHref, replyTime } from './chatRules.ts'
 import { lex, highlight, languageOf } from './markdown.ts'
 import { activity } from './activity.ts'
 import { conversationIndex } from './conversationIndex.ts'
+
+test('reply time uses the device clock and elapsed wall time, even across midnight', () => {
+  const at = new Date(2026, 2, 4, 0, 0, 9).getTime()
+  assert.equal(replyTime(), '')
+  assert.equal(replyTime(at), '00:00')
+  assert.equal(replyTime(at, at + 10), '00:00')
+  assert.equal(replyTime(at, at - 70000), '00:00 · 1 دقیقه و 10 ثانیه')
+  assert.equal(replyTime(at, at - 8000), '00:00 · 8 ثانیه')
+})
 
 test('history groups rooms and matches Persian spelling, numerals and earlier replies', () => {
   const now = new Date(2026, 7, 2, 12).getTime()
@@ -205,4 +214,13 @@ test('history searches generated titles and prioritizes a manual rename over a l
   assert.equal(conversationIndex(items, 'حساب')[0].title, 'حسابداری')
   assert.equal(conversationIndex(items, 'سوال دیگر')[0].title, 'حسابداری')
   assert.equal(conversationIndex(items.slice(1), 'بازده')[0].title, 'بازده ماهانه')
+})
+test('pin sorting and unread results survive until the actual answer is seen', () => {
+  const a = { room: 'a', input: 'پاسخ', status: 'done', created: 1, unreadAt: 4, folder: 'pinned' }
+  const b = { room: 'b', input: 'پرسش', status: 'done', created: 3, folder: 'archive' }
+  assert.equal(conversationIndex([a, b], '')[0].room, 'a')
+  assert.equal(conversationIndex([a, b], '')[1].folder, 'archive')
+  assert.equal(activity([a, b], [], [], '').at(0).kind, 'result')
+  assert.equal(activity([{ ...a, unreadAt: undefined }, b], [], [], '').length, 0)
+  assert.equal(activity([a, b], [], [], 'a').length, 0)
 })

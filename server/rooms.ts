@@ -13,10 +13,23 @@ export async function withTitles(ctx: Ctx, jobs: any[]) {
     ctx.generation,
     ...rooms,
   )
+  const flags = await rows(
+    'SELECT room,folder FROM personal_room_lists WHERE account=? AND generation=? AND room IN (' +
+      rooms.map(() => '?').join(',') +
+      ')',
+    ctx.name,
+    ctx.generation,
+    ...rooms,
+  )
+  const folders = new Map(flags.map((row) => [row.room, row.folder]))
   const index = new Map(titles.map((r) => [r.room, r]))
   return jobs.map((j) => {
     const t = index.get(j.room)
-    return t ? { ...j, roomTitle: t.title, titleManual: !!t.manual } : j
+    return {
+      ...j,
+      folder: folders.get(j.room) || 'main',
+      ...(t ? { roomTitle: t.title, titleManual: !!t.manual } : {}),
+    }
   })
 }
 
@@ -67,4 +80,13 @@ export async function titleRequest(ctx: Ctx, room: string, context: boolean) {
       )
     },
   }
+}
+export async function fileRoom(ctx: Ctx, room: string, folder: 'main' | 'pinned' | 'archive') {
+  return one(
+    'INSERT INTO personal_room_lists(account,generation,room,folder) SELECT account,generation,room,? FROM jobs WHERE account=? AND generation=? AND room=? LIMIT 1 ON CONFLICT(account,generation,room) DO UPDATE SET folder=excluded.folder RETURNING folder',
+    folder,
+    ctx.name,
+    ctx.generation,
+    room,
+  )
 }

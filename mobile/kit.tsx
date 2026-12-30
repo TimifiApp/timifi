@@ -20,6 +20,8 @@ export const green = primary,
   edge = personal ? '#E6E6EE' : '#e2ebe5',
   paper = personal ? '#FCFCFE' : '#fafbf8'
 const paths: Record<string, string> = {
+  archive: 'M3 4h18v4H3z M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4',
+  pin: 'M14 3l7 7-2 2-2-1-4 5 1 3-9-9 3 1 5-4-1-2z M9 15l-6 6',
   more: 'M5 12h.2M12 12h.2M19 12h.2M5 11.5v1m7-1v1m7-1v1',
   link: 'M13 6l2-2a5 5 0 0 1 7 7l-4 4a5.1 5.1 0 0 1-7 0M11 18l-2 2a5 5 0 0 1-7-7l4-4a5.1 5.1 0 0 1 7 0M9 15l6-6',
   erase: 'M9 5h12v14H9l-7-7zM12 9l6 6m0-6l-6 6',

@@ -95,6 +95,8 @@ for (const width of [390, 1240]) {
         version: 1,
         output: { text, blocks: [] },
       }))
+      jobs[0].status = 'running'
+      jobs[0].output = null
       const events = [],
         errors = []
       page.on('pageerror', (e) => errors.push(e.message.slice(0, 150)))
@@ -176,6 +178,19 @@ for (const width of [390, 1240]) {
           assert.equal(title, 'برنامهٔ تعطیلات')
           return r.fulfill({ json: { roomTitle: title, titleManual: true } })
         }
+        if (path.startsWith('v1/rooms/') && path.endsWith('/folder')) {
+          const job = jobs.find((j) => j.room === path.split('/')[2])
+          const { folder } = r.request().postDataJSON()
+          job.folder = folder
+          return r.fulfill({ json: { folder } })
+        }
+        if (path.startsWith('v1/jobs/') && path.endsWith('/seen')) {
+          const j = jobs.find((j) => j.id === path.split('/')[2])
+          assert.equal(r.request().postDataJSON().unreadAt, j.unreadAt)
+          delete j.unreadAt
+          events.push('seen')
+          return r.fulfill({ json: { seen: true } })
+        }
         if (path === 'v1/preferences') {
           const p = r.request().postDataJSON()
           assert.equal(p.revision, me.preferences.revision)
@@ -188,7 +203,8 @@ for (const width of [390, 1240]) {
             room,
             id,
             input: input.text,
-            created: Date.now(),
+            created: now - 12000,
+            completedAt: now,
             status: 'done',
             version: 1,
             output: {
@@ -284,6 +300,13 @@ for (const width of [390, 1240]) {
         }
         if (path.startsWith('v1/jobs/')) {
           const job = jobs[0]
+          if (job.id === 'sample-0' && job.status === 'running') {
+            Object.assign(job, {
+              status: 'done',
+              output: { text: 'روز اول را از باغ ارم شروع کنیم.', blocks: [] },
+              unreadAt: Date.now(),
+            })
+          }
           if (path === 'v1/jobs/' + job.id + '/decision') {
             assert.deepEqual(r.request().postDataJSON(), { approve: true, version: job.version })
             events.push('decision')
@@ -379,6 +402,14 @@ for (const width of [390, 1240]) {
         const pin = page.getByLabel('کد ورود', { exact: true })
         await pin.fill('12345678')
         await pin.press('Enter')
+        const composer = page.getByLabel('متن پیام', { exact: true })
+        const microphone = page.getByRole('button', { name: /پیام صوتی|ادامه با صدا/ })
+        await microphone.waitFor()
+        await composer.fill('س')
+        await page.getByRole('button', { name: 'ارسال', exact: true }).waitFor()
+        assert.equal(await microphone.count(), 0)
+        await composer.fill('')
+        await microphone.waitFor()
         await page.getByRole('button', { name: 'تنظیمات', exact: true }).click()
         if (width < 850) await page.getByRole('button', { name: 'دستیار من', exact: true }).click()
         for (const bot of ['مدار', 'درخشش', 'پیکسل', 'اکو', 'نوا', 'خلبان', 'تیمو']) {
@@ -439,10 +470,42 @@ for (const width of [390, 1240]) {
         await shot('sites')
         await page.getByLabel('بستن تنظیمات', { exact: true }).click()
         await page.getByLabel('متن پیام', { exact: true }).waitFor()
+        const ready = page.getByRole('button', { name: /شیراز، نتیجهٔ جدید/ })
+        await ready.waitFor()
+        assert.ok(!events.includes('seen'))
+        await shot('inbox')
+        await ready.click()
+        await page.getByText('روز اول را از باغ ارم شروع کنیم.').last().waitFor()
+        await page.waitForTimeout(1250)
+        assert.ok(events.includes('seen'))
+        await page.getByRole('button', { name: 'گفتگوی تازه', exact: true }).click()
+        await ready.waitFor({ state: 'hidden' })
         await shot('chat')
         const history = () => page.getByRole('button', { name: 'گفتگوهای اخیر', exact: true })
         if (width < 980) await history().click()
         await page.getByRole('button', { name: 'گفتگوی تازه', exact: true }).last().waitFor()
+        const option = (label) => page.getByRole('button', { name: label, exact: true }).last()
+        const row = option('باز کردن گفتگو ایده برای نام برند')
+        const menu = option('گزینه‌های ایده برای نام برند')
+        if (width >= 980) await row.hover()
+        await menu.click()
+        await shot('options')
+        await option('پین کردن').click()
+        await page.getByText('پین‌شده', { exact: true }).waitFor()
+        await shot('pins')
+        if (width >= 980) await row.hover()
+        await menu.click()
+        await option('آرشیو کردن').click()
+        await row.waitFor({ state: 'hidden' })
+        await option('آرشیو گفتگوها').click()
+        await row.waitFor()
+        await shot('archived')
+        if (width >= 980) await row.hover()
+        await menu.click()
+        await option('برگرداندن از آرشیو').click()
+        await row.waitFor({ state: 'hidden' })
+        await option('بازگشت به گفتگوها').click()
+        await row.waitFor()
         await shot('history')
         await page.getByRole('button', { name: 'جست‌وجو', exact: true }).click()
         const search = page.getByLabel('جست‌وجوی گفتگوها')
@@ -538,7 +601,6 @@ for (const width of [390, 1240]) {
         await page.getByText('example.org', { exact: true }).waitFor()
         assert.ok(events.includes('text') && events.includes('share'))
         await page.getByText('نوا', { exact: true }).first().waitFor()
-        const composer = page.locator('textarea').last()
         await composer.fill('آزمون جدول')
         await composer.press('Enter')
         await page.getByText('پیگیری در پس‌زمینه', { exact: true }).last().waitFor()
@@ -598,19 +660,28 @@ for (const width of [390, 1240]) {
         await alert.waitFor()
         const copy = page.getByTestId('reply-frame').last().getByRole('button', { name: 'کپی پاسخ' })
         const opacity = () => copy.evaluate((el) => getComputedStyle(el).opacity)
+        const stamp = page.getByTestId('reply-frame').last().getByTestId('reply-time')
+        assert.match(await stamp.innerText(), /۱۲ ثانیه/)
+        const timeOpacity = () => stamp.evaluate((el) => getComputedStyle(el).opacity)
         if (width >= 980) {
           await page.mouse.move(4, 4)
           assert.equal(await opacity(), '0')
+          assert.equal(await timeOpacity(), '0')
           await copy.focus()
           await page.waitForFunction(() => getComputedStyle(document.activeElement).opacity === '1')
           await composer.focus()
           await alert.hover()
           await page.waitForTimeout(80)
           assert.equal(await opacity(), '1')
+          assert.equal(await timeOpacity(), '1')
+          await shot('reply-time')
           await page.mouse.move(4, 4)
           await page.waitForTimeout(80)
           assert.equal(await opacity(), '0')
-        } else assert.equal(await opacity(), '1')
+        } else {
+          assert.equal(await opacity(), '1')
+          assert.equal(await timeOpacity(), '1')
+        }
         await shot('error')
         await composer.fill('آزمون اجازه')
         await composer.press('Enter')

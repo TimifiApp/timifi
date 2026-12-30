@@ -77,7 +77,6 @@ export function WatchCenter({
     lock(true)
     try {
       await callback.current.reload()
-      if (!item.active && !item.seen) await api('watches', token, { id: item.id, action: 'seen' })
       callback.current.room(item.room)
       await update()
     } catch {

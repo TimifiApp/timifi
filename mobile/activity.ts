@@ -40,6 +40,16 @@ export function activity(jobs: Job[], reviews: Job[], watches: WatchItem[], curr
       count: 1,
     })
   }
+  for (const j of jobs) {
+    if (!j.unreadAt || j.output?.notification || !['done', 'failed'].includes(j.status)) continue
+    entries.push({
+      room: j.room,
+      kind: 'result',
+      title: titles.get(j.room) || j.input,
+      changed: j.unreadAt,
+      count: 1,
+    })
+  }
   for (const w of watches) {
     if (!w.active && w.seen) continue
     const source = jobs

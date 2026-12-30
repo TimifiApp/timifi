@@ -299,6 +299,45 @@ test('personal browser access, step-scoped decision and agent isolation', async 
   })
 
   await t.test(
+    'an empty dynamic page is re-read with the same grant, without replaying navigation',
+    async () => {
+      const ops: string[] = []
+      const res = await browserAnswer(
+        ctx,
+        room,
+        'وضعیت نمایشگاه را بررسی کن',
+        output('read', {}),
+        signal,
+        async (_ctx, _h, _p, _s, _v, d) => {
+          assert.equal((d!.browser as any).page.text, 'اطلاعات آماده شد')
+          assert.deepEqual(d!.servers, [{ ref: 's1' }])
+          assert.ok(d!.search)
+          return { ...output('s1.t1', {}), action: 'call' }
+        },
+        defaults,
+        async (_ctx, data) => {
+          ops.push(String(data.op))
+          if (ops.length > 1) {
+            assert.equal(data.id, id)
+            assert.equal(data.grant, ref)
+          }
+          return { ...page, grant: ref, controls: [], text: ops.length === 1 ? '' : 'اطلاعات آماده شد' }
+        },
+        [],
+        undefined,
+        {
+          catalog: { servers: [{ ref: 's1' }], search: { action: 'search' } },
+          switchTo: (choice) => {
+            assert.equal(choice.action, 'call')
+            return { text: '', blocks: [], pending: { key: 'mcp.resume', args: {} } }
+          },
+        },
+      )
+      assert.ok('pending' in res && res.pending?.key === 'mcp.resume')
+      assert.deepEqual(ops, ['read', 'read'])
+    },
+  )
+  await t.test(
     'a repeated screen with rotating refs and time tries another route, then stops',
     async () => {
       let clicks = 0

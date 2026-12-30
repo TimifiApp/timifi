@@ -10,11 +10,14 @@ import { cleanFiles, loadParts } from './attachments.ts'
 const message = (text: string) => JSON.stringify({ text, blocks: [] })
 export async function step(execute: typeof run = run) {
   const now = Date.now()
+  const personal = process.env.TIMIFI_ENV === 'personal'
   // A possibly executed write must never be replayed after a worker crash.
   await rows(
-    "UPDATE jobs SET status='failed',output=?,pending=NULL WHERE status IN ('writing','running') AND changed<?",
+    "UPDATE jobs SET status='failed',output=?,pending=NULL" +
+      (personal ? ',unread=1' : '') +
+      " WHERE status IN ('writing','running') AND changed<?",
     message('نتیجه نامشخص است. پیش از تلاش دوباره، سوابق را بررسی کن.'),
-    now - (process.env.TIMIFI_ENV === 'personal' ? 210000 : 100000),
+    now - (process.env.TIMIFI_ENV === 'personal' ? 355000 : 100000),
   )
   await rows(
     "UPDATE jobs SET status='expired',output=?,pending=NULL WHERE status IN ('review','approved') AND until_at<?",
@@ -48,7 +51,7 @@ export async function step(execute: typeof run = run) {
     if (writing && continuation(saved?.key)) throw Error('DENIED')
     // This deadline protects one provider call and the tool calls in its slice,
     // not the lifetime of the user's task.
-    const signal = AbortSignal.timeout(resuming ? 195000 : isPersonal(ctx) ? 165000 : 45000)
+    const signal = AbortSignal.timeout(isPersonal(ctx) ? (resuming ? 340000 : 320000) : 45000)
     const check = async () => {
       const live = await one(
         'SELECT 1 FROM jobs WHERE id=? AND status=? AND changed=?',
@@ -89,7 +92,9 @@ export async function step(execute: typeof run = run) {
       return true
     }
     await rows(
-      'UPDATE jobs SET status=?,changed=?,output=?,pending=?,until_at=? WHERE id=? AND status=?',
+      'UPDATE jobs SET status=?,changed=?,output=?,pending=?,until_at=?' +
+        (personal && !pending ? ',unread=1' : '') +
+        ' WHERE id=? AND status=?',
       pending ? 'review' : 'done',
       at,
       JSON.stringify({ ...output, ...progress.snapshot() }),
@@ -104,7 +109,7 @@ export async function step(execute: typeof run = run) {
     console.warn(
       'Job',
       job.id,
-      /^(DENIED|TOOL_ERROR|INVALID_TOOL|MISSING_KEY|MODEL_\d+|OUTPUT|CODEX_(LOGIN|TIMEOUT|FAILED|LIMIT))$/.test(
+      /^(DENIED|TOOL_ERROR|INVALID_TOOL|MISSING_KEY|MODEL_\d+|OUTPUT|CODEX_(LOGIN|TIMEOUT|FAILED|LIMIT|BUSY|CONNECTION|SEARCH))$/.test(
         reason,
       )
         ? reason
@@ -112,6 +117,9 @@ export async function step(execute: typeof run = run) {
     )
     const hints: Record<string, string> = {
       ATTACHMENT_EXPIRED: 'فایل دیگر در دسترس نیست. دوباره آن را بفرست.',
+      CODEX_BUSY: 'مدل هنوز مشغول درخواست قبلی است. چند لحظهٔ دیگر دوباره تلاش کن.',
+      CODEX_CONNECTION: 'ارتباط با سرویس مدل برقرار نشد. دوباره تلاش کن.',
+      CODEX_SEARCH: 'جست‌وجوی وب پاسخی برنگرداند.',
       CODEX_LOGIN: 'اتصال به حساب ChatGPT برقرار نیست. ورود سرور را بررسی کن.',
       CODEX_TIMEOUT: 'پاسخ بیش از حد طول کشید. کمی بعد دوباره امتحان کن.',
       CODEX_LIMIT: 'به محدودیت استفاده رسیدی. بعداً دوباره امتحان کن.',
@@ -125,7 +133,9 @@ export async function step(execute: typeof run = run) {
           ? 'رسید قطعی دریافت نشد. پیش از اقدام دوباره سوابق را بررسی کن.'
           : 'سرویس در دسترس نیست. اتصال و تنظیمات سرور را بررسی کن.'
     await rows(
-      "UPDATE jobs SET status='failed',changed=?,output=?,pending=NULL WHERE id=? AND status=?",
+      "UPDATE jobs SET status='failed',changed=?,output=?,pending=NULL" +
+        (personal ? ',unread=1' : '') +
+        ' WHERE id=? AND status=?',
       Date.now(),
       JSON.stringify({ text: hint, blocks: [], ...progress.snapshot() }),
       job.id,

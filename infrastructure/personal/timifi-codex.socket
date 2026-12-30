@@ -6,7 +6,8 @@ SocketUser=timifi_personal
 SocketGroup=timifi_personal
 SocketMode=0600
 Accept=yes
-MaxConnections=1
+# Admission slots only. The bridge serializes model access across processes.
+MaxConnections=8
 RemoveOnStop=yes
 [Install]
 WantedBy=sockets.target

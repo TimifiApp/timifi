@@ -52,7 +52,7 @@ function review(
     blocks: [
       {
         type: 'mcpReview',
-        scoped: ['mcp.call', 'mcp.watch'].includes(pending.key),
+        scoped: ['mcp.call', 'mcp.watch', 'mcp.search'].includes(pending.key),
         title,
         service,
         url,
@@ -138,7 +138,19 @@ function form(prompt: string, raw: string, link?: Registry['links'][number]): Pa
     typeof data.name === 'string' && prompt.includes(data.name) ? data.name.slice(0, 55) : undefined
   return { page: link ? 'edit' : 'new', id: link?.id, name: name || link?.name, url: url || link?.url }
 }
-type Trace = { revision: number; seen: string[]; receipts: Receipt[]; detail?: unknown }
+type ModelDecision = Awaited<ReturnType<typeof personalChat>>
+type Trace = {
+  revision: number
+  seen: string[]
+  receipts: Receipt[]
+  detail?: unknown
+  searches?: { query: string; result: string }[]
+  lookup?: { query: string; label?: string }
+  fromPage?: boolean
+  choice?: ModelDecision
+  pageTrail?: Record<string, unknown>
+  pageNote?: string
+}
 const watchInput = z.strictObject({
   args: z.record(z.string(), z.unknown()),
   goal: z.string().trim().min(1).max(600),
@@ -209,7 +221,8 @@ export async function runPersonal(
     }))
     .filter((h) => !hasCredential(h.user) && !hasCredential(h.assistant))
   const saved =
-    confirmed?.key === 'mcp.resume' || confirmed?.key === 'mcp.call'
+    confirmed &&
+    ['mcp.resume', 'mcp.call', 'mcp.search', 'web.resume', 'web.open', 'web.act'].includes(confirmed.key)
       ? (confirmed.args.trace as Trace | undefined)
       : undefined
   if (saved && saved.revision !== state.revision) {
@@ -301,20 +314,75 @@ export async function runPersonal(
       throw e
     }
   }
+  const canSearch = ctx.name === 'owner' && !ctx.member
+  const catalogNow = () => ({
+    servers,
+    priorReceipts: prior.map(({ service, tool, evidence, taskRefs }) => ({
+      service,
+      tool,
+      evidence: evidence ?? taskRefs,
+    })),
+    activeWatches,
+    watch: tools.size
+      ? {
+          action: 'watch',
+          target: 'tool ref with watchMode ask or auto',
+          argumentsJson:
+            '{"args":{...exact tool input...},"goal":"what to report for this user request"}',
+          intervalMinutes: 1,
+          expiresHours: 24,
+        }
+      : undefined,
+
+    search: canSearch
+      ? {
+          action: 'search',
+          description:
+            'Live public web research with sources. Only public terms, no account or private data.',
+          argumentsJson: '{"query":"public question"}',
+        }
+      : undefined,
+    searchResults: trace.searches,
+    pageNote: trace.pageNote,
+    results: receipts,
+    detail: trace.detail,
+  })
+  async function inBrowser(step: Side | ModelDecision) {
+    const decision = 'key' in step ? { key: step.key, args: { ...step.args } } : step
+    if ('key' in decision) delete decision.args.trace
+    const result = await browserAnswer(
+      ctx,
+      room,
+      prompt,
+      decision,
+      signal,
+      services.model,
+      before.values,
+      browser,
+      recentRequests,
+      slice,
+      {
+        catalog: catalogNow(),
+        switchTo: (choice, trail) => {
+          trace.fromPage = true
+          trace.pageTrail = trail
+          trace.pageNote = publicLine(choice.finding) || trail.note
+          trace.choice = choice
+          return checkpoint(trace)
+        },
+      },
+    )
+    if ('pending' in result && result.pending?.key.startsWith('web.')) {
+      // Never forward private trace data to the browser process.
+      return { ...result, pending: { ...result.pending, args: { ...result.pending.args, trace } } }
+    }
+    return result
+  }
+
+  if (confirmed?.key === 'mcp.search' && (!saved?.lookup || !canSearch)) throw Error('DENIED')
   if (confirmed) {
     if (enabled(ctx) && ['web.act', 'web.open', 'web.resume'].includes(confirmed.key))
-      return browserAnswer(
-        ctx,
-        room,
-        prompt,
-        confirmed,
-        signal,
-        services.model,
-        before.values,
-        browser,
-        recentRequests,
-        slice,
-      )
+      return inBrowser(confirmed)
     if (confirmed.key === 'mcp.watch') {
       const { id, name, revision, values, goal } = confirmed.args
       if (typeof id !== 'string' || typeof name !== 'string' || revision !== state.revision)
@@ -389,65 +457,77 @@ export async function runPersonal(
       const error = await safeCall(request as Call, tool?.mode === 'ask', progress)
       if (error) return error
       if (slice) return checkpoint(trace)
-    } else if (confirmed.key !== 'mcp.resume' || !saved) throw Error('DENIED')
+    } else if (!['mcp.resume', 'mcp.search'].includes(confirmed.key) || !saved) throw Error('DENIED')
   }
   const start = Date.now()
-  const web =
-    enabled(ctx) && !trace.seen.length && !receipts.length
-      ? await browser(ctx, { op: 'status', room }).catch(() => ({ state: 'offline' }))
-      : undefined
+  const web = enabled(ctx)
+    ? await browser(ctx, { op: 'status', room }).catch(() => ({ state: 'offline' }))
+    : undefined
   let retried = false
   for (;;) {
     signal.throwIfAborted()
-    const first = !trace.seen.length && !receipts.length
+    if (trace.lookup) {
+      if (!canSearch) throw Error('DENIED')
+      const { query, label } = trace.lookup
+      delete trace.lookup
+      await slice?.check()
+      await activity?.start('search', label, 'جست‌وجو در وب')
+      let result: string
+      try {
+        // The search-only process receives no conversation, private tools, browser or attachments.
+        const report = await services.model(ctx, [], query, signal, undefined, { publicLookup: true })
+        if (report.action !== 'none' || !report.text || hasCredential(report.text))
+          throw Error('CODEX_SEARCH')
+        result = report.text.slice(0, 9000)
+        await activity?.end('نتیجهٔ جست‌وجو دریافت شد.')
+      } catch (err) {
+        signal.throwIfAborted()
+        if (err instanceof Error && err.message === 'CANCELLED') throw err
+        result = 'Search unavailable. No verified evidence returned.'
+        await activity?.end('جست‌وجو نتیجهٔ قابل استناد نداد.')
+      }
+      trace.searches = [...(trace.searches || []), { query, result }].slice(-4)
+      if (slice) return checkpoint(trace)
+    }
+    const first = !trace.fromPage && !trace.seen.length && !receipts.length
     const last = receipts.at(-1)
     const askModel = (final = false) =>
       services.model(ctx, history, prompt, signal, before.values, {
-        servers,
-        priorReceipts: prior.map(({ service, tool, evidence, taskRefs }) => ({
-          service,
-          tool,
-          evidence: evidence ?? taskRefs,
-        })),
-        activeWatches,
-        watch: tools.size
-          ? {
-              action: 'watch',
-              target: 'tool ref with watchMode ask or auto',
-              argumentsJson:
-                '{"args":{...exact tool input...},"goal":"what to report for this user request"}',
-              intervalMinutes: 1,
-              expiresHours: 24,
-            }
-          : undefined,
-        browser: web && first ? browserEntry(web, prompt) : undefined,
+        ...catalogNow(),
+        browser: web ? browserEntry(web, prompt) : undefined,
         titleRequest: first ? topic?.request : undefined,
         canCall: !final,
-        detail: trace.detail,
-        results: receipts,
         final,
       })
     let reply: Awaited<ReturnType<typeof personalChat>>
     try {
-      reply = await askModel().catch((e) => {
-        if (
-          retried ||
-          signal.aborted ||
-          Date.now() - start > 45000 ||
-          !(e instanceof Error) ||
-          e.message !== 'CODEX_FAILED'
-        )
-          throw e
-        retried = true
-        return askModel()
-      })
+      const routed = trace.choice
+      delete trace.choice
+      reply =
+        routed ??
+        (await askModel().catch((e) => {
+          if (
+            retried ||
+            signal.aborted ||
+            Date.now() - start > 45000 ||
+            !(e instanceof Error) ||
+            e.message !== 'CODEX_FAILED'
+          )
+            throw e
+          retried = true
+          return askModel()
+        }))
     } catch (e) {
       if (receipts.length) return finish()
       throw e
     }
     signal.throwIfAborted()
     if (first) await acceptTitle(reply.roomTitle)
-    if (!first) await activity?.finding('tool', reply.finding)
+    if (!first)
+      await activity?.finding(
+        activity.snapshot().progress?.at(-1)?.kind === 'search' ? 'search' : 'tool',
+        reply.finding,
+      )
     if (web && first) {
       const handoff = siteHandoff(prompt, reply, web)
       if (handoff) return handoff
@@ -457,19 +537,38 @@ export async function runPersonal(
       if (!first) return { text: reply.text, blocks: [] }
       return { blocks: [], ...(await applySuggestion(ctx.name, before, reply)) }
     }
-    if (enabled(ctx) && first && reply.action === 'browser')
-      return browserAnswer(
-        ctx,
-        room,
-        prompt,
-        reply,
-        signal,
-        services.model,
-        before.values,
-        browser,
-        recentRequests,
-        slice,
-      )
+    if (enabled(ctx) && reply.action === 'browser') {
+      if (reply.target === 'read' && trace.pageTrail)
+        return inBrowser({ key: 'web.resume', args: { trail: trace.pageTrail } })
+      return inBrowser(reply)
+    }
+    if (reply.action === 'search' && canSearch) {
+      let query = ''
+      try {
+        query = publicLine(args(reply.argumentsJson).query, 240)
+      } catch {}
+      if (!query) return { text: 'برای جست‌وجو یک عبارت عمومی بدون اطلاعات خصوصی لازم است.', blocks: [] }
+      const key = fingerprint(['search', query])
+      if (seen.has(key)) {
+        const answer = await askModel(true)
+        return {
+          text: answer.action === 'none' ? answer.text : 'جست‌وجوی تکراری نتیجهٔ تازه‌ای نداشت.',
+          blocks: [],
+        }
+      }
+      record(key)
+      trace.lookup = { query, label: publicLine(reply.progress, 100) }
+      if (last || trace.fromPage)
+        return review(
+          'جست‌وجوی عمومی',
+          'وب',
+          '',
+          { 'عبارت جست‌وجو': query },
+          { key: 'mcp.search', args: { trace } },
+        )
+      if (slice) return checkpoint(trace)
+      continue
+    }
     const link = links.get(reply.target)
     const entry = tools.get(reply.target)
     if (reply.action === 'describe' && entry) {
@@ -510,7 +609,10 @@ export async function runPersonal(
       record(key)
       // Output data is never permission for another service or a new write.
       const reviewRequired =
-        tool.mode === 'ask' || (last && (!tool.readOnly || last.service !== link.name))
+        tool.mode === 'ask' ||
+        trace.fromPage ||
+        (!!trace.searches?.length && !tool.readOnly) ||
+        (last && (!tool.readOnly || last.service !== link.name))
       if (reviewRequired)
         return review(tool.name, link.name, link.url, values, {
           key: 'mcp.call',
@@ -528,7 +630,8 @@ export async function runPersonal(
         const plan = planWatch(state, link.id, tool.name, values, goal)
         await slice?.check()
         // A watch proposed after seeing external results requires scoped consent.
-        if (watchMode(tool) === 'auto' && !last) return await schedule(plan, reply.progress)
+        if (watchMode(tool) === 'auto' && !last && !trace.fromPage && !trace.searches?.length)
+          return await schedule(plan, reply.progress)
         const request = review(
           'پیگیری در پس‌زمینه',
           link.name,

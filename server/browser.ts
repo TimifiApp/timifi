@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { request } from 'node:http'
 import { z } from 'zod'
 import { hash } from './db.ts'
@@ -251,6 +252,7 @@ const progress = z.object({
   path: z.array(z.string().max(82)).max(8),
   note: z.string().max(1600),
   retry: z.boolean(),
+  waited: z.string().optional(),
   afterApproval: z.boolean(),
 })
 type Progress = z.infer<typeof progress>
@@ -299,6 +301,13 @@ export async function browserAnswer(
   call = browser,
   recentRequests: string[] = [],
   slice?: BrowserSlice,
+  sources?: {
+    catalog: Record<string, unknown>
+    switchTo: (
+      choice: Result,
+      trail: Progress,
+    ) => { text: string; blocks: never[]; pending: Side; browserOpen?: false }
+  },
 ) {
   signal.throwIfAborted()
   let page: Page
@@ -389,6 +398,27 @@ export async function browserAnswer(
     signal.throwIfAborted()
     if (page.manual) return handoff()
     if (!sameGrant(page)) return changed()
+    // A public page may still be hydrating. Read the same granted tab, never
+    // reload it or replay a click while waiting for visible content.
+    const waitForChange = async () => {
+      const before = signature(page)
+      for (const ms of [400, 850, 1500, 2000]) {
+        await delay(ms, undefined, { signal })
+        await slice?.check()
+        page = await call(ctx, { op: 'read', room, id: trail.id, grant: trail.grant })
+        if (page.manual || !sameGrant(page) || signature(page) !== before) break
+      }
+    }
+    if (!page.text?.trim() && !page.controls.length && trail.waited !== signature(page)) {
+      trail.waited = signature(page)
+      try {
+        await waitForChange()
+      } catch (e) {
+        return show(explanation(e))
+      }
+      if (page.manual) return handoff()
+      if (!sameGrant(page)) return changed()
+    }
     const view = signature(page)
     // Live quotes and counters can refresh between clicks. A static section or
     // a confirmed action must not be repeated merely because a number changed.
@@ -411,7 +441,14 @@ export async function browserAnswer(
     const { grant, route, ...visible } = page
     const out = await model(ctx, [], prompt, signal, preferences, {
       browser: {
-        tools: final ? {} : pageTools(controls),
+        tools: {
+          ...(final ? {} : pageTools(controls)),
+          ...(!final && trail.waited !== view
+            ? {
+                wait: '{} Wait for dynamic content and read this same page again without navigating or repeating the previous action.',
+              }
+            : {}),
+        },
         page: {
           ...visible,
           controls: controls.map(({ destination, ...entry }) => ({
@@ -432,12 +469,32 @@ export async function browserAnswer(
       },
       servers: [],
       results: [],
-      canCall: false,
-      final,
+      canCall: !!sources,
+      ...sources?.catalog,
+      final: final && !sources,
     })
     signal.throwIfAborted()
     await activity?.finding('browser', out.finding)
     if (out.action === 'none') return show(out.text)
+    if (!final && out.action === 'browser' && out.target === 'wait' && trail.waited !== view) {
+      trail.waited = view
+      await activity?.start('browser', out.progress, 'انتظار برای بارگذاری محتوای صفحه')
+      try {
+        await waitForChange()
+      } catch (e) {
+        await activity?.end('خواندن مجدد صفحه ممکن نشد.')
+        return show(explanation(e))
+      }
+      if (page.manual) return handoff()
+      if (!sameGrant(page)) return changed()
+      await activity?.end(
+        signature(page) === view ? 'محتوای صفحه تغییری نکرد.' : 'محتوای تازه دریافت شد.',
+      )
+      if (slice) return resume(trail)
+      continue
+    }
+    if (sources && ['call', 'describe', 'watch', 'search'].includes(out.action))
+      return sources.switchTo(out, trail)
     if (final) return show('صفحه بعد از این انتخاب تغییر نکرد و مسیر تازه‌ای برای ادامه پیدا نشد.')
     if (out.action !== 'browser' || !['browse', 'click', 'fill'].includes(out.target))
       return waitForPage(
