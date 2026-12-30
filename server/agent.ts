@@ -3,8 +3,7 @@ import { offlineSpeech } from './localSpeech.ts'
 import { type Ctx, auth, type Model } from './config.ts'
 import { catalog, type Catalog } from './mcp.ts'
 import { rows } from './db.ts'
-import { isPersonal, personalChat } from './personal.ts'
-import { settingsFor, applySuggestion } from './preferences.ts'
+import { runPersonal } from './personalAgent.ts'
 const digits = z.string().regex(/^[1-9]\d{0,7}$/)
 export const input = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('text'), text: z.string().trim().min(1).max(3500) }),
@@ -233,25 +232,6 @@ async function chat(
   signal: AbortSignal,
 ): Promise<Reply> {
   const model = ctx.chat!
-  if (model.baseUrl === 'local:codex') {
-    if (!isPersonal(ctx)) throw Error('DENIED')
-    const before = await settingsFor(ctx.name)
-    const past = !before.values.context
-      ? []
-      : await rows(
-          "SELECT payload,output FROM jobs WHERE account=? AND generation=? AND room=? AND status='done' ORDER BY created DESC LIMIT 6",
-          ctx.name,
-          ctx.generation,
-          room,
-        )
-    const history = past.reverse().map((h) => ({
-      user: label(ctx, JSON.parse(h.payload)).slice(0, 1500),
-      assistant: String(JSON.parse(h.output).text).slice(0, 2000),
-    }))
-    const result = await personalChat(ctx, history, prompt, signal, before.values)
-    signal.throwIfAborted()
-    return { blocks: [], ...(await applySuggestion(ctx.name, before, result)) }
-  }
   const defs = [...tools.entries].map(([name, e]) => ({
     type: 'function',
     function: {
@@ -348,7 +328,11 @@ export async function run(
   i: Input,
   confirmed: Side | null,
   signal: AbortSignal,
-) {
+): Promise<Reply> {
+  if (ctx.chat?.baseUrl === 'local:codex') {
+    if (i.kind !== 'text') throw Error('DENIED')
+    return runPersonal(ctx, room, i.text, confirmed, signal)
+  }
   const tools = await catalog(ctx)
   try {
     signal.throwIfAborted()

@@ -5,13 +5,14 @@ import { Sheet, T, s, Icon, dim, edge } from './kit'
 import type { Options } from './net'
 const labels = { iris: 'بنفش', blue: 'آبی', jade: 'یشمی', rose: 'صورتی', graphite: 'ذغالی' }
 type Props = {
+  mcp: () => void
   values: Options
   close: () => void
   save: (patch: Partial<Options>) => void
   saving: boolean
   error: string
 }
-export function Settings({ values, close, save, saving, error }: Props) {
+export function Settings({ values, close, save, saving, error, mcp }: Props) {
   const color = useContext(Accent)
   function group<K extends 'language' | 'replyStyle' | 'tone' | 'fontSize'>(
     key: K,
@@ -77,6 +78,21 @@ export function Settings({ values, close, save, saving, error }: Props) {
   return (
     <Sheet title="تنظیمات شخصی" close={close}>
       <View style={{ gap: 16 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="اتصال‌های MCP"
+          onPress={mcp}
+          style={({ pressed }) => [
+            s.row,
+            { backgroundColor: color + '0D', padding: 14, borderRadius: 16, opacity: pressed ? 0.6 : 1 },
+          ]}
+        >
+          <Icon name="plug" />
+          <T bold style={{ flex: 1, color }}>
+            اتصال‌های MCP
+          </T>
+          <Icon name="next" size={18} />
+        </Pressable>
         <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
           <T bold style={{ fontSize: 14 }}>
             رنگ دستیار

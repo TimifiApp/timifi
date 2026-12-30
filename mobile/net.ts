@@ -14,6 +14,28 @@ export type Options = {
   context: boolean
 }
 export type Preferences = { revision: number; values: Options }
+export type McpPage = {
+  page: 'list' | 'detail' | 'edit' | 'new'
+  id?: string
+  name?: string
+  url?: string
+}
+export type McpTool = {
+  name: string
+  description: string
+  readOnly: boolean
+  mode: 'ask' | 'auto' | 'off'
+}
+export type McpLink = {
+  id: string
+  name: string
+  url: string
+  auth: 'none' | 'bearer' | 'apiKey'
+  enabled: boolean
+  checked: number
+  tools: McpTool[]
+}
+export type McpRegistry = { revision: number; links: McpLink[] }
 export type User = {
   preferences?: Preferences
   store: string
@@ -39,6 +61,7 @@ export type Job = {
     text: string
     blocks: any[]
     openSettings?: boolean
+    mcpOpen?: McpPage
     settingsChange?: { revision: number; undo: Partial<Options> }
   } | null
 }
@@ -85,7 +108,7 @@ export async function api<T>(
   if (signal?.aborted) throw Error('لغو شد.')
   const cancel = () => control.abort()
   signal?.addEventListener('abort', cancel)
-  const timer = setTimeout(() => control.abort(), mime ? 48000 : 12500)
+  const timer = setTimeout(() => control.abort(), mime ? 48000 : path === 'mcp' ? 25000 : 12500)
   try {
     const res = await fetch(url + '/v1/' + path, {
       method: body === undefined ? 'GET' : 'POST',

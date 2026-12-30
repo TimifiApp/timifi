@@ -1,0 +1,325 @@
+import type { Ctx } from './config.ts'
+import { rows } from './db.ts'
+import { isPersonal, personalChat } from './personal.ts'
+import { settingsFor, applySuggestion } from './preferences.ts'
+import {
+  registry,
+  invoke,
+  editLink,
+  problem,
+  hasCredential,
+  type Call,
+  type Registry,
+} from './personalLinks.ts'
+import { endpoint } from './mcpNetwork.ts'
+
+type Side = { key: string; args: Record<string, unknown> }
+type Page = { page: 'list' | 'new' | 'edit' | 'detail'; id?: string; name?: string; url?: string }
+type Receipt = { service: string; tool: string; result: string }
+type ToolEntry = { link: Registry['links'][number]; tool: Registry['links'][number]['tools'][number] }
+const words = {
+  disable: 'غیرفعال کردن',
+  enable: 'فعال کردن',
+  remove: 'حذف',
+  refresh: 'به‌روزرسانی ابزارهای',
+}
+const modes = {
+  off: 'خاموش کردن ابزار',
+  ask: 'تأیید قبل از هر اجرا',
+  auto: 'اعتماد به ابزار و اجرای خودکار بدون تأیید',
+}
+function panel(text: string, mcpOpen: Page = { page: 'list' }) {
+  return { text, blocks: [], mcpOpen }
+}
+function review(title: string, service: string, url: string, params: unknown, pending: Side) {
+  return {
+    text: 'قبل از اجرا این درخواست رو بررسی کن.',
+    blocks: [{ type: 'mcpReview', title, service, url, params }],
+    pending,
+  }
+}
+function catalog(state: Registry) {
+  const links = new Map<string, Registry['links'][number]>()
+  const tools = new Map<string, ToolEntry>()
+  let budget = 22500
+  const servers = state.links.map((link, i) => {
+    const ref = 's' + (i + 1)
+    links.set(ref, link)
+    const list = !link.enabled
+      ? []
+      : link.tools.flatMap((tool, j) => {
+          if (tool.mode === 'off') return []
+          const id = ref + '.t' + (j + 1)
+          tools.set(id, { link, tool })
+          const cost = JSON.stringify(tool.input).length + tool.description.length
+          const full = cost <= budget
+          if (full) budget -= cost
+          return [
+            {
+              ref: id,
+              name: tool.name,
+              mode: tool.mode,
+              readOnly: tool.readOnly,
+              description: tool.description.slice(0, full ? 480 : 90),
+              input: full ? tool.input : undefined,
+            },
+          ]
+        })
+    return {
+      ref,
+      name: link.name,
+      host: new URL(link.url).host,
+      enabled: link.enabled,
+      toolCount: link.tools.length,
+      tools: list,
+    }
+  })
+  return { links, tools, servers }
+}
+function args(value: string) {
+  try {
+    const result = JSON.parse(value || '{}')
+    if (
+      result &&
+      typeof result === 'object' &&
+      !Array.isArray(result) &&
+      !hasCredential(value) &&
+      !/[\u202A-\u202E\u2066-\u2069]/.test(JSON.stringify(result))
+    )
+      return result as Record<string, unknown>
+  } catch {}
+  throw Error('MCP_ARGS')
+}
+function form(prompt: string, raw: string, link?: Registry['links'][number]): Page {
+  const data = args(raw)
+  let url: string | undefined
+  const literal = prompt.match(/https:\/\/[^\s"'<>\x60،؟]+/i)?.[0]?.replace(/[.)\]]+$/, '')
+  if (literal) {
+    try {
+      url = endpoint(literal).href
+    } catch {}
+  }
+  // Never prefill a model-suggested URL that did not occur in the user's message.
+  const name =
+    typeof data.name === 'string' && prompt.includes(data.name) ? data.name.slice(0, 55) : undefined
+  return { page: link ? 'edit' : 'new', id: link?.id, name: name || link?.name, url: url || link?.url }
+}
+function summary(receipts: Receipt[], text?: string) {
+  return {
+    text: text || 'اجرا انجام شد، ولی خلاصه‌سازی در دسترس نیست. نتیجه را قبل از تکرار بررسی کن.',
+    blocks: receipts.map((r) => ({
+      type: 'mcpReceipt',
+      service: r.service,
+      tool: r.tool,
+      result: text ? undefined : r.result,
+    })),
+  }
+}
+type Services = { model: typeof personalChat; call: typeof invoke; edit: typeof editLink }
+export async function runPersonal(
+  ctx: Ctx,
+  room: string,
+  prompt: string,
+  confirmed: Side | null,
+  signal: AbortSignal,
+  services: Services = { model: personalChat, call: invoke, edit: editLink },
+) {
+  if (!isPersonal(ctx)) throw Error('DENIED')
+  signal.throwIfAborted()
+  const before = await settingsFor(ctx.name)
+  const state = await registry(ctx)
+  const { links, tools, servers } = catalog(state)
+  const past = !before.values.context
+    ? []
+    : await rows(
+        "SELECT payload,output FROM jobs WHERE account=? AND generation=? AND room=? AND status='done' ORDER BY created DESC LIMIT 6",
+        ctx.name,
+        ctx.generation,
+        room,
+      )
+  const history = past
+    .reverse()
+    .map((h) => ({
+      user: String(JSON.parse(h.payload).text || '').slice(0, 1500),
+      assistant: String(JSON.parse(h.output).text).slice(0, 2000),
+    }))
+    .filter((h) => !hasCredential(h.user) && !hasCredential(h.assistant))
+  const receipts: Receipt[] = []
+  const seen = new Set<string>()
+  let detail: unknown
+  const safeCall = async (request: Call, approved: boolean) => {
+    try {
+      receipts.push(await services.call(ctx, request, approved, signal))
+    } catch (e) {
+      const unknown = e instanceof Error && e.message === 'MCP_CONNECTION' && approved
+      return panel(
+        unknown ? 'نتیجهٔ اجرا نامشخص است. قبل از تکرار، سرویس مقصد را بررسی کن.' : problem(e),
+        { page: 'detail', id: request.id },
+      )
+    }
+  }
+  if (confirmed) {
+    if (confirmed.key === 'mcp.add') {
+      const { revision, name, url } = confirmed.args
+      if (typeof name !== 'string' || typeof url !== 'string' || revision !== state.revision)
+        return panel(problem(Error('MCP_CONFLICT')))
+      try {
+        const data = await services.edit(ctx, { revision, name, url, auth: 'none', action: 'save' })
+        const latest = data.links.at(-1)!
+        return panel(
+          'اتصال «' + latest.name + '» ثبت شد. ' + latest.tools.length + ' ابزار شناسایی شد.',
+          { page: 'detail', id: latest.id },
+        )
+      } catch (e) {
+        return panel(problem(e), { page: 'new', name, url })
+      }
+    }
+    if (confirmed.key === 'mcp.mode') {
+      const { id, revision, mode, tool } = confirmed.args
+      if (typeof id !== 'string' || revision !== state.revision)
+        return panel(problem(Error('MCP_CONFLICT')))
+      try {
+        await services.edit(ctx, { action: 'mode', id, revision, mode, tool })
+        return panel('مجوز ابزار تغییر کرد.', { page: 'detail', id })
+      } catch (e) {
+        return panel(problem(e))
+      }
+    }
+    if (confirmed.key === 'mcp.manage') {
+      const { action, id, revision } = confirmed.args
+      if (typeof action !== 'string' || !Object.hasOwn(words, action)) throw Error('DENIED')
+      const target = state.links.find((l) => l.id === id)
+      if (!target || revision !== state.revision) return panel(problem(Error('MCP_CONFLICT')))
+      try {
+        await services.edit(ctx, { action, id, revision })
+        return panel(
+          words[action as keyof typeof words] + ' «' + target.name + '» انجام شد.',
+          action === 'remove' ? { page: 'list' } : { page: 'detail', id: target.id },
+        )
+      } catch (e) {
+        return panel(problem(e))
+      }
+    }
+    if (confirmed.key !== 'mcp.call') throw Error('DENIED')
+    const error = await safeCall(confirmed.args as Call, true)
+    if (error) return error
+  }
+  const start = Date.now()
+  let retried = false
+  for (let step = 0; step < 5; step++) {
+    signal.throwIfAborted()
+    const final = !!confirmed || receipts.length >= 3 || step === 4
+    // Retry only model inference. Never replay a tool or an approved change.
+    const askModel = () =>
+      services.model(ctx, history, prompt, signal, before.values, {
+        servers: final ? [] : servers,
+        detail,
+        results: receipts,
+        final,
+      })
+    let reply
+    try {
+      reply = await askModel().catch((e) => {
+        if (
+          retried ||
+          signal.aborted ||
+          Date.now() - start > 45000 ||
+          !(e instanceof Error) ||
+          e.message !== 'CODEX_FAILED'
+        )
+          throw e
+        retried = true
+        return askModel()
+      })
+    } catch (e) {
+      if (receipts.length) return summary(receipts)
+      throw e
+    }
+    signal.throwIfAborted()
+    if (final || reply.action === 'none') {
+      if (receipts.length) return summary(receipts, reply.action === 'none' ? reply.text : undefined)
+      if (final) return panel('برای ادامه، ابزار یا درخواستت رو دقیق‌تر مشخص کن.')
+      if (step > 0) return { text: reply.text, blocks: [] }
+      return { blocks: [], ...(await applySuggestion(ctx.name, before, reply)) }
+    }
+    const link = links.get(reply.target)
+    const entry = tools.get(reply.target)
+    if (reply.action === 'describe' && entry) {
+      detail = { target: reply.target, input: entry.tool.input, description: entry.tool.description }
+      continue
+    }
+    if (reply.action === 'call' && entry) {
+      let values
+      try {
+        values = args(reply.argumentsJson)
+      } catch (e) {
+        return panel(problem(e))
+      }
+      const { link, tool } = entry
+      const request: Call = {
+        id: link.id,
+        revision: state.revision,
+        tool: tool.name,
+        digest: tool.digest,
+        args: values,
+      }
+      if (receipts.length && (tool.mode !== 'auto' || receipts[0].service !== link.name))
+        return summary(receipts)
+      if (tool.mode === 'ask')
+        return review(tool.name, link.name, link.url, values, { key: 'mcp.call', args: request })
+      const key = reply.target + JSON.stringify(values)
+      if (seen.has(key)) return summary(receipts)
+      seen.add(key)
+      const error = await safeCall(request, false)
+      if (error) return error
+      continue
+    }
+    // Remote data cannot request administrative or preference changes.
+    if (receipts.length) return summary(receipts)
+    if (step > 0) return panel('ابزار موردنظر رو از اتصال‌ها انتخاب کن.')
+    if (reply.action === 'add' || (reply.action === 'edit' && link)) {
+      try {
+        const draft = form(prompt, reply.argumentsJson, reply.action === 'edit' ? link : undefined)
+        if (reply.action === 'add' && draft.url && args(reply.argumentsJson).public === true) {
+          const name = draft.name || new URL(draft.url).hostname
+          return review('افزودن اتصال بدون کلید', name, draft.url, null, {
+            key: 'mcp.add',
+            args: { name, url: draft.url, revision: state.revision },
+          })
+        }
+        return panel('مشخصات اتصال رو بررسی کن. اگر کلید لازم داره، فقط در فرم واردش کن.', draft)
+      } catch {
+        return panel('مشخصات رو در فرم اتصال وارد کن.', { page: 'new' })
+      }
+    }
+    if (reply.action === 'manage')
+      return panel(reply.text, link ? { page: 'detail', id: link.id } : { page: 'list' })
+    if (entry && (reply.action === 'off' || reply.action === 'ask' || reply.action === 'auto')) {
+      if (reply.action === 'auto' && !entry.tool.readOnly)
+        return panel(problem(Error('MCP_MODE')), { page: 'detail', id: entry.link.id })
+      return review(
+        modes[reply.action],
+        entry.link.name,
+        entry.link.url,
+        { tool: entry.tool.name },
+        {
+          key: 'mcp.mode',
+          args: {
+            id: entry.link.id,
+            tool: entry.tool.name,
+            mode: reply.action,
+            revision: state.revision,
+          },
+        },
+      )
+    }
+    if (link && Object.hasOwn(words, reply.action)) {
+      return review(words[reply.action as keyof typeof words] + ' اتصال', link.name, link.url, null, {
+        key: 'mcp.manage',
+        args: { action: reply.action, id: link.id, revision: state.revision },
+      })
+    }
+    return panel('این اتصال یا ابزار رو پیدا نکردم. فهرست اتصال‌ها رو بررسی کن.')
+  }
+  return panel('درخواستت رو کوتاه‌تر کن.')
+}

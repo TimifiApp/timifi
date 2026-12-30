@@ -7,6 +7,7 @@ import { input, label, transcribe } from './agent.ts'
 import { admin } from './admin.ts'
 import { warmSpeech, shutdownSpeech } from './localSpeech.ts'
 import { isPersonal } from './personal.ts'
+import { editLink, registry, visible, problem, hasCredential } from './personalLinks.ts'
 import { settingsFor, update, change } from './preferences.ts'
 async function meFor(ctx: Ctx) {
   return isPersonal(ctx) ? { ...ctx.me, preferences: await settingsFor(ctx.name) } : ctx.me
@@ -133,6 +134,24 @@ export function api() {
     if (!saved) return r.code(409).send({ error: 'تنظیمات تغییر کرده. دوباره انتخاب کن.' })
     return saved
   })
+  app.get('/v1/mcp', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    return visible(await registry(ctx))
+  })
+  app.post('/v1/mcp', { bodyLimit: 12000 }, async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    try {
+      return await editLink(ctx, req.body)
+    } catch (e) {
+      if (e instanceof z.ZodError)
+        return r.code(400).send({ error: 'نام، آدرس یا کلید اتصال معتبر نیست.' })
+      return r
+        .code(e instanceof Error && e.message === 'MCP_CONFLICT' ? 409 : 422)
+        .send({ error: problem(e) })
+    }
+  })
   app.post('/v1/transcribe', { bodyLimit: 8000000 }, async (req, r) => {
     const ctx = sessions.get(req)!
     if (!ctx.speech) return r.code(403).send({ error: 'گفتار برای این حساب فعال نیست.' })
@@ -153,6 +172,8 @@ export function api() {
     const ctx = sessions.get(req)!,
       b = turn.parse(req.body),
       i = b.input
+    if (isPersonal(ctx) && i.kind === 'text' && hasCredential(i.text))
+      return r.code(400).send({ error: 'کلید را در پیام ننویس. از تنظیمات، اتصال‌های MCP را باز کن.' })
     if (
       (i.kind === 'shortcut' && !ctx.shortcuts.some((x) => x.id === i.key)) ||
       (i.kind === 'order' && !ctx.caps.includes('order'))

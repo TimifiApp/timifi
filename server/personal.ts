@@ -21,22 +21,42 @@ const reply = z.union([
     text: z.string().trim().min(1).max(12000),
     changes: z.unknown().default(null),
     openSettings: z.boolean().default(false),
+    action: z
+      .enum([
+        'none',
+        'manage',
+        'add',
+        'edit',
+        'disable',
+        'enable',
+        'remove',
+        'refresh',
+        'describe',
+        'call',
+        'off',
+        'ask',
+        'auto',
+      ])
+      .default('none'),
+    target: z.string().max(180).default(''),
+    argumentsJson: z.string().max(6000).default('{}'),
   }),
   z.object({ error: z.enum(['LOGIN', 'TIMEOUT', 'FAILED', 'LIMIT']) }),
 ])
-type Result = { text: string; changes: unknown; openSettings: boolean }
+export type Result = Exclude<z.output<typeof reply>, { error: string }>
 export function personalChat(
   ctx: Ctx,
   history: Pair[],
   prompt: string,
   signal: AbortSignal,
   preferences = defaults,
+  mcp: Record<string, unknown> = {},
 ) {
   if (!isPersonal(ctx)) throw Error('DENIED')
   signal.throwIfAborted()
   const data =
-    JSON.stringify({ history: preferences.context ? history : [], prompt, preferences }) + '\n'
-  if (Buffer.byteLength(data) > 98304) throw Error('CODEX_LIMIT')
+    JSON.stringify({ history: preferences.context ? history : [], prompt, preferences, mcp }) + '\n'
+  if (Buffer.byteLength(data) > 384000) throw Error('CODEX_LIMIT')
   return new Promise<Result>((resolve, reject) => {
     let body = ''
     const socket = createConnection({ path: '/run/timifi-codex.sock' })

@@ -4,7 +4,8 @@ import { Composer } from './Composer'
 import { rtl } from './chatRules'
 import { languageOf } from './markdown'
 import { Settings } from './Settings'
-import type { Options, Preferences } from './net'
+import { Connections } from './Connections'
+import type { Options, Preferences, McpPage } from './net'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
@@ -45,7 +46,7 @@ const palette: Record<string, string> = {
   bag: '#b27621',
 }
 type Account = { token: string; user: User }
-type Dialog = 'voice' | 'history' | 'account' | 'settings' | ''
+type Dialog = 'voice' | 'history' | 'account' | 'settings' | 'mcp' | ''
 const errorText = (e: unknown) =>
   e instanceof NetworkError ? e.message : 'ارتباط با برنامه برقرار نشد. دوباره امتحان کن.'
 export default function App() {
@@ -177,6 +178,14 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     [busy, working] = useState(false),
     [kbd, key] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [mcp, setMcp] = useState<McpPage>({ page: 'list' })
+  const [fromSettings, setFromSettings] = useState(false)
+  function connections(page: McpPage = { page: 'list' }) {
+    setFromSettings(dialog === 'settings')
+    Keyboard.dismiss()
+    setMcp(page)
+    show('mcp')
+  }
   const [settingsError, setSettingsError] = useState('')
   const prefs = me.preferences
   const options = prefs?.values
@@ -372,6 +381,19 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   }
   async function send(input: Turn) {
     if (lock.current || disabled) return
+    if (
+      me.preferences &&
+      input.kind === 'text' &&
+      /\bBearer\s+(?!token\b)[!-~]{5,}|(?:authorization|x-api-key|access[_-]?token|api[_-]?key|client[_-]?secret|password|token)["']?\s*[:=]\s*["']?[!-~]{5,}|(?:sk-|nsin_|ghp_|github_pat_)[\w-]{12,}|https:\/\/[^\s/]+@|https:\/\/\S+\?[^\s#]*(?:token|auth|key|secret)=/i.test(
+        input.text,
+      )
+    ) {
+      type('')
+      drafts.current.delete(room)
+      fail('پیام فرستاده نشد. کلید رو فقط در فرم اتصال وارد کن.')
+      connections({ page: 'new' })
+      return
+    }
     lock.current = true
     working(true)
     fail('')
@@ -700,6 +722,20 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                         <RichText body={j.output.text} size={size} />
                         <View style={[s.row, { flexWrap: 'wrap', gap: 5 }]}>
                           <Copy value={j.output.text} />
+                          {prefs && j.output.mcpOpen && (
+                            <Btn
+                              icon="plug"
+                              label={
+                                j.output.mcpOpen.page === 'new'
+                                  ? 'افزودن اتصال'
+                                  : j.output.mcpOpen.page === 'edit'
+                                    ? 'ویرایش اتصال'
+                                    : 'اتصال‌های MCP'
+                              }
+                              go={() => connections(j.output?.mcpOpen)}
+                              style={{ minHeight: 40, backgroundColor: green + '0D', borderWidth: 0 }}
+                            />
+                          )}
                           {prefs && j.output.openSettings && (
                             <Btn
                               icon="settings"
@@ -762,6 +798,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       </SafeAreaView>
       {dialog === 'settings' && prefs && (
         <Settings
+          mcp={() => connections()}
           values={prefs.values}
           close={dismiss}
           save={apply}
@@ -769,11 +806,20 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
           error={settingsError}
         />
       )}
+      {dialog === 'mcp' && prefs && (
+        <Connections
+          token={token}
+          initial={mcp}
+          close={dismiss}
+          logout={logout}
+          back={fromSettings ? openSettings : undefined}
+        />
+      )}
       {dialog === 'account' && (
         <Sheet title={customer?.name || me.store} close={dismiss}>
           <T>{me.assistant}</T>
           {prefs && <Btn label="تنظیمات شخصی" icon="settings" go={openSettings} />}
-          {prefs && <T style={s.sub}>اتصال به سرویس‌های خارجی (MCP) در این نسخه فعال نیست.</T>}
+          {prefs && <Btn label="اتصال‌های MCP" icon="plug" go={() => connections()} />}
           <T style={s.sub}>
             {me.chat ? 'گفتگو فعال است' : 'فعلاً میان‌برها فعال‌اند'} ·{' '}
             {me.voice ? 'گفتار فعال است' : 'گفتار غیرفعال است'}
