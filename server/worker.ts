@@ -3,6 +3,7 @@ import { init, one, rows } from './db.ts'
 import { context } from './config.ts'
 import { run } from './agent.ts'
 import { isPersonal } from './personal.ts'
+import { runWatches } from './watches.ts'
 
 const message = (text: string) => JSON.stringify({ text, blocks: [] })
 export async function step() {
@@ -54,7 +55,9 @@ export async function step() {
     console.warn(
       'Job',
       job.id,
-      /^(DENIED|TOOL_ERROR|INVALID_TOOL|MISSING_KEY|MODEL_\d+|OUTPUT|CODEX_(LOGIN|TIMEOUT|FAILED|LIMIT))$/.test(reason)
+      /^(DENIED|TOOL_ERROR|INVALID_TOOL|MISSING_KEY|MODEL_\d+|OUTPUT|CODEX_(LOGIN|TIMEOUT|FAILED|LIMIT))$/.test(
+        reason,
+      )
         ? reason
         : 'provider or connection error',
     )
@@ -64,8 +67,9 @@ export async function step() {
       CODEX_LIMIT: 'به محدودیت استفاده رسیدی. بعداً دوباره امتحان کن.',
       CODEX_FAILED: 'از Codex پاسخی نرسید. اتصال حساب را بررسی کن.',
     }
-    const hint = Object.hasOwn(hints, reason) ? hints[reason] :
-      reason === 'DENIED'
+    const hint = Object.hasOwn(hints, reason)
+      ? hints[reason]
+      : reason === 'DENIED'
         ? 'دسترسی یا ابزار تغییر کرده است. درخواست را دوباره بررسی کن.'
         : writing
           ? 'رسید قطعی دریافت نشد. پیش از اقدام دوباره سوابق را بررسی کن.'
@@ -82,6 +86,7 @@ export async function step() {
 }
 if (import.meta.main) {
   await init()
+  if (process.env.TIMIFI_ENV === 'personal') runWatches()
   console.log('Worker ready')
   for (;;) {
     try {

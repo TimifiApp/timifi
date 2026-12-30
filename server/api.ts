@@ -8,6 +8,8 @@ import { admin } from './admin.ts'
 import { warmSpeech, shutdownSpeech } from './localSpeech.ts'
 import { isPersonal } from './personal.ts'
 import { personalLogin } from './login.ts'
+import { listWatches, editWatch, personalHistory } from './watches.ts'
+import { pushPublicKey, setPush } from './push.ts'
 import { editLink, registry, visible, problem, hasCredential } from './personalLinks.ts'
 import { settingsFor, update, change } from './preferences.ts'
 async function meFor(ctx: Ctx) {
@@ -131,10 +133,39 @@ export function api() {
     return issue(context(row.account))
   })
   app.post('/v1/logout', async (req) => {
+    if (isPersonal(sessions.get(req)!))
+      await setPush(sessions.get(req)!, hash(req.headers.authorization!.slice(7)), { sub: null })
     await rows('DELETE FROM sessions WHERE digest=?', hash(req.headers.authorization!.slice(7)))
     return { ok: true }
   })
   app.addHook('onClose', async () => shutdownSpeech())
+  app.get('/v1/watches', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    return {
+      items: await listWatches(ctx),
+      key: pushPublicKey(),
+      subscribed: !!(await one(
+        'SELECT id FROM push_devices WHERE session=?',
+        hash(req.headers.authorization!.slice(7)),
+      )),
+    }
+  })
+  app.post('/v1/watches', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    const { id, action } = z
+      .strictObject({ id: z.uuid(), action: z.enum(['cancel', 'seen']) })
+      .parse(req.body)
+    await editWatch(ctx, id, action)
+    return { ok: true }
+  })
+  app.post('/v1/push', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    await setPush(ctx, hash(req.headers.authorization!.slice(7)), req.body)
+    return { ok: true }
+  })
   app.get('/v1/me', (req) => {
     const ctx = sessions.get(req)!
     if (ctx.speech?.baseUrl === 'local:nava') warmSpeech()
@@ -222,6 +253,7 @@ export function api() {
   })
   app.get('/v1/jobs', async (req) => {
     const ctx = sessions.get(req)!
+    if (isPersonal(ctx)) return (await personalHistory(ctx)).map((j) => publicJob(ctx, j))
     return (
       await rows(
         'SELECT * FROM jobs WHERE account=? AND generation=? ORDER BY created DESC LIMIT 80',

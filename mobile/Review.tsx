@@ -85,7 +85,7 @@ export function Review({ job, disabled, decide, context }: Props) {
       >
         <Icon name="clock" size={19} color={expired ? dim : amber} />
         <T bold style={{ flex: 1, color: expired ? dim : amber, fontSize: 14 }}>
-          {expired ? 'مهلت تأیید تمام شد' : 'منتظر تأیید تو'}
+          {expired ? 'مهلت تأیید تمام شد' : block.watch ? 'اجازهٔ پیگیری' : 'منتظر تأیید تو'}
         </T>
         {!expired && (
           <T style={{ color: amber, fontSize: 14, fontVariant: ['tabular-nums'] }}>مهلت {clock}</T>
@@ -165,7 +165,7 @@ export function Review({ job, disabled, decide, context }: Props) {
                   return (
                     <View key={k} style={{ gap: 4 }}>
                       <T selectable style={[s.sub, ltr]}>
-                        {k}
+                        {block.watch && k === 'tools' ? 'ابزارهای بررسی' : k}
                       </T>
                       <T selectable style={[{ color: ink, lineHeight: 23 }, !/[آ-ی]/.test(text) && ltr]}>
                         {text}
@@ -188,14 +188,16 @@ export function Review({ job, disabled, decide, context }: Props) {
         <T style={ui.hint}>
           {expired
             ? 'برای ادامه، درخواست را دوباره بفرست.'
-            : call
-              ? 'با تأیید، فقط همین درخواست اجرا می‌شود. دفعهٔ بعد دوباره می‌پرسیم.'
-              : 'این تغییر روی دستگاه‌های متصل به حسابت اعمال می‌شود.'}
+            : block.watch
+              ? 'هر دقیقه تا ۲۴ ساعت، حتی با بسته بودن برنامه. نتیجه در همین گفتگو می‌آید. پیگیری از بخش زنگ قابل توقف است.'
+              : call
+                ? 'با تأیید، فقط همین درخواست اجرا می‌شود. دفعهٔ بعد دوباره می‌پرسیم.'
+                : 'این تغییر روی دستگاه‌های متصل به حسابت اعمال می‌شود.'}
         </T>
         {!expired && (
           <View style={[s.row, { flexWrap: 'wrap' }]}>
             <Btn
-              label={call ? 'تأیید همین اجرا' : 'تأیید تغییر'}
+              label={block.watch ? 'شروع پیگیری' : call ? 'تأیید همین اجرا' : 'تأیید تغییر'}
               icon="check"
               primary
               style={{ flexGrow: 1, minHeight: 48 }}

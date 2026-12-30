@@ -60,6 +60,16 @@ export async function init() {
     await rows(
       'CREATE TABLE IF NOT EXISTS personal_keys (id TEXT PRIMARY KEY, account TEXT NOT NULL, public_key TEXT NOT NULL, counter BIGINT NOT NULL, created BIGINT NOT NULL)',
     )
+    await rows(
+      'CREATE TABLE IF NOT EXISTS watches (id TEXT PRIMARY KEY,account TEXT NOT NULL,generation TEXT NOT NULL,room TEXT NOT NULL,fingerprint TEXT NOT NULL,service TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,created BIGINT NOT NULL,until_at BIGINT NOT NULL,next_at BIGINT NOT NULL,changed BIGINT NOT NULL,status TEXT NOT NULL,seen INTEGER NOT NULL DEFAULT 0)',
+    )
+    await rows(
+      "CREATE UNIQUE INDEX IF NOT EXISTS watch_once ON watches(account,generation,room,fingerprint) WHERE status='active'",
+    )
+    await rows('CREATE INDEX IF NOT EXISTS watch_due ON watches(status,next_at)')
+    await rows(
+      'CREATE TABLE IF NOT EXISTS push_devices (id TEXT PRIMARY KEY,account TEXT NOT NULL,generation TEXT NOT NULL,session TEXT NOT NULL,subscription TEXT NOT NULL)',
+    )
   }
 }
 export async function closeDb() {

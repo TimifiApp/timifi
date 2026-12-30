@@ -60,6 +60,8 @@ export type Job = {
   output: {
     text: string
     blocks: any[]
+    tracking?: boolean
+    notification?: boolean
     openSettings?: boolean
     mcpOpen?: McpPage
     settingsChange?: { revision: number; undo: Partial<Options> }

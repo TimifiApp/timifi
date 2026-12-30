@@ -14,6 +14,7 @@ import {
   type Registry,
 } from './personalLinks.ts'
 import { endpoint } from './mcpNetwork.ts'
+import { listWatches, planWatch, startWatch, taskRefs } from './watches.ts'
 
 type Side = { key: string; args: Record<string, unknown> }
 type Page = { page: 'list' | 'new' | 'edit' | 'detail'; id?: string; name?: string; url?: string }
@@ -80,6 +81,7 @@ function catalog(state: Registry) {
       host: new URL(link.url).host,
       enabled: link.enabled,
       toolCount: link.tools.length,
+      activeToolCount: list.length,
       tools: list,
     }
   })
@@ -127,6 +129,7 @@ function summary(receipts: Receipt[], text?: string) {
       type: 'mcpReceipt',
       service: r.service,
       tool: r.tool,
+      taskRefs: r.tool.startsWith('griffin_') ? taskRefs(r.result) : undefined,
       result: text ? undefined : r.result,
     })),
   }
@@ -153,6 +156,16 @@ export async function runPersonal(
         ctx.generation,
         room,
       )
+  const activeWatches = (await listWatches(ctx))
+    .filter((w) => w.room === room && w.active)
+    .map((w) => ({
+      service: w.service,
+      title: before.values.context ? w.title : undefined,
+      until: new Date(w.until).toISOString(),
+    }))
+  const prior = past
+    .flatMap((h) => (JSON.parse(h.output).blocks || []).filter((b: any) => b.type === 'mcpReceipt'))
+    .slice(0, 6)
   const history = past
     .reverse()
     .map((h) => ({
@@ -174,7 +187,34 @@ export async function runPersonal(
       )
     }
   }
+  const schedule = async (id: string, name: string, values: Record<string, unknown>) => {
+    const plan = planWatch(state, id, name, values)
+    const source =
+      plan.call.tool === 'griffin_wait' &&
+      plan.call.args.taskId &&
+      [...past]
+        .reverse()
+        .find((h) =>
+          JSON.parse(h.output).blocks?.some(
+            (b: any) =>
+              b.type === 'mcpReceipt' &&
+              b.service === state.links.find((l) => l.id === id)?.name &&
+              b.taskRefs?.includes(plan.call.args.taskId),
+          ),
+        )
+    return await startWatch(ctx, room, (source && JSON.parse(source.payload).text) || prompt, plan)
+  }
   if (confirmed) {
+    if (confirmed.key === 'mcp.watch') {
+      const { id, name, revision, values } = confirmed.args
+      if (typeof id !== 'string' || typeof name !== 'string' || revision !== state.revision)
+        return panel(problem(Error('MCP_CONFLICT')))
+      try {
+        return await schedule(id, name, values as Record<string, unknown>)
+      } catch (e) {
+        return panel(problem(e))
+      }
+    }
     if (confirmed.key === 'mcp.add') {
       const { revision, name, url } = confirmed.args
       if (typeof name !== 'string' || typeof url !== 'string' || revision !== state.revision)
@@ -242,12 +282,22 @@ export async function runPersonal(
     // Retry only model inference. Never replay a tool or an approved change.
     const askModel = () =>
       services.model(ctx, history, prompt, signal, before.values, {
-        servers: final ? [] : servers,
+        // Summarising a receipt forbids additional calls, not knowledge of connected services.
+        servers: final
+          ? servers.map(({ tools, ...server }) => ({
+              ...server,
+              tools: tools.map(({ ref, name, mode, readOnly }) => ({ ref, name, mode, readOnly })),
+            }))
+          : servers,
+        priorReceipts: prior.map(({ service, tool, taskRefs }) => ({ service, tool, taskRefs })),
+        activeWatches,
+        canCall: !final,
         detail,
         results: receipts,
         final,
       })
-    let reply
+    let reply: Awaited<ReturnType<typeof personalChat>>
+    let offerOnly = false
     try {
       reply = await askModel().catch((e) => {
         if (
@@ -266,6 +316,28 @@ export async function runPersonal(
       throw e
     }
     signal.throwIfAborted()
+    if (
+      !final &&
+      step === 0 &&
+      reply.action === 'none' &&
+      activeWatches.length === 0 &&
+      !/(نکن|نمی.?خوام|متوقف|لغو|توقف|cancel|stop)/i.test(prompt) &&
+      /(خبرم|پیگیری کن|اطلاع.*بده|notify me|keep checking)/i.test(prompt) &&
+      /(آماده|تمام|نتیجه|انجام|وقتی|پیگیری|done|finish)/i.test(prompt)
+    ) {
+      // A missed intent can only offer a review for a known service. Never start it implicitly.
+      const last = prior[0]
+      const entry = [...tools.entries()].find(
+        ([, v]) =>
+          v.link.name === last?.service &&
+          last?.tool.startsWith('griffin_') &&
+          v.tool.name === 'griffin_tasks',
+      )
+      if (entry) {
+        offerOnly = true
+        reply = { ...reply, action: 'watch', target: entry[0], argumentsJson: '{}' }
+      }
+    }
     if (final || reply.action === 'none') {
       if (receipts.length) return summary(receipts, reply.action === 'none' ? reply.text : undefined)
       if (final) return panel('برای ادامه، ابزار یا درخواستت رو دقیق‌تر مشخص کن.')
@@ -320,6 +392,60 @@ export async function runPersonal(
         return panel('مشخصات اتصال رو بررسی کن. اگر کلید لازم داره، فقط در فرم واردش کن.', draft)
       } catch {
         return panel('مشخصات رو در فرم اتصال وارد کن.', { page: 'new' })
+      }
+    }
+    if (reply.action === 'watch') {
+      if (!entry) return panel('کدام کار را پیگیری کنم؟ نام سرویس و کار را بگو.')
+      const { link, tool } = entry
+      let name = tool.name
+      let values: Record<string, unknown>
+      try {
+        values = args(reply.argumentsJson)
+        const last = prior.find((p) => p.service === link.name && p.tool.startsWith('griffin_'))
+        if (name === 'griffin_wait' && !values.taskId && last) {
+          name = 'griffin_tasks'
+          values = {}
+        }
+        if (name === 'griffin_tasks' && last?.taskRefs?.length > 1 && !values.contextId) {
+          return {
+            text:
+              'چند کار در گریفین پیدا شد. شناسهٔ کدام کار را پیگیری کنم؟\n\n' +
+              last.taskRefs.map((id: string) => '• ' + id).join('\n'),
+            blocks: [],
+          }
+        }
+        if (name === 'griffin_tasks' && last?.taskRefs?.length === 1 && !values.contextId) {
+          name = 'griffin_wait'
+          values = { taskId: last.taskRefs[0] }
+        }
+        if (
+          name === 'griffin_wait' &&
+          (!values.taskId ||
+            (!prompt.includes(String(values.taskId)) &&
+              !prior.some((p) => p.service === link.name && p.taskRefs?.includes(values.taskId))))
+        )
+          return panel('شناسهٔ دقیق این کار را در گفتگو ندارم. ابتدا فهرست کارهای گریفین را بگیر.')
+        const plan = planWatch(state, link.id, name, values)
+        const calls = plan.list ? [plan.list, plan.call] : [plan.call]
+        if (
+          !offerOnly &&
+          calls.every((c) => link.tools.some((t) => t.name === c.tool && t.mode === 'auto'))
+        )
+          return await schedule(link.id, name, values)
+        const title = plan.list ? 'پیگیری تنها کار فهرست گریفین' : 'پیگیری در پس‌زمینه'
+        const request = review(
+          title,
+          link.name,
+          link.url,
+          { tools: calls.map((c) => c.tool), ...values },
+          { key: 'mcp.watch', args: { id: link.id, name, revision: state.revision, values } },
+        )
+        return { ...request, blocks: request.blocks.map((b) => ({ ...b, watch: true })) }
+      } catch {
+        return panel('برای پیگیری به ابزار خواندن وضعیت نیاز دارم. وضعیت اتصال را بررسی کن.', {
+          page: 'detail',
+          id: link.id,
+        })
       }
     }
     if (reply.action === 'manage')

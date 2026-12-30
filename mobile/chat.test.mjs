@@ -10,6 +10,40 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { submitKey, fieldHeight, rtl, safeHref } from './chatRules.ts'
 import { lex, highlight, languageOf } from './markdown.ts'
+import { activity } from './activity.ts'
+
+test('home prioritizes approvals, new results and running tasks with one row per other room', () => {
+  const job = (room, status, created = 1) => ({ room, status, created, input: 'موضوع ' + room })
+  const watch = (room, active, seen = false) => ({
+    room,
+    active,
+    seen,
+    title: room,
+    created: 2,
+    changed: 3,
+  })
+  const jobs = [
+    job('now', 'running'),
+    job('review', 'review'),
+    job('busy', 'queued'),
+    job('done', 'done'),
+    job('expired', 'review'),
+  ]
+  const watches = [
+    watch('tracking', true),
+    watch('ready', false),
+    watch('seen', false, true),
+    watch('review', true),
+  ]
+  const result = activity(jobs, [jobs[1]], watches, 'now')
+  assert.deepEqual(
+    result.map((x) => x.kind),
+    ['review', 'result', 'live', 'watch'],
+  )
+  assert.equal(result[0].count, 2)
+  assert.equal(result[1].room, 'ready')
+  assert.deepEqual(activity([jobs[3], jobs[4]], [], [watches[2]], 'new'), [])
+})
 
 test('Enter submits without interfering with multiline editing or IMEs', () => {
   const e = { key: 'Enter' }

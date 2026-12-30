@@ -4,6 +4,9 @@ import { Composer } from './Composer'
 import { rtl } from './chatRules'
 import { languageOf } from './markdown'
 import { Settings } from './Settings'
+import { WatchCenter } from './WatchCenter'
+import { activity, type WatchItem } from './activity'
+import { ActivityList } from './ActivityList'
 import { canUseKey, signInKey, type LoginResult } from './loginKey'
 import { useOutstanding, PendingButton } from './Review'
 import { reviewBlock } from './permissionRules'
@@ -48,7 +51,7 @@ const palette: Record<string, string> = {
   bag: '#b27621',
 }
 type Account = { token: string; user: User }
-type Dialog = 'voice' | 'history' | 'account' | 'settings' | 'mcp' | 'pending' | ''
+type Dialog = 'voice' | 'history' | 'account' | 'settings' | 'mcp' | 'pending' | 'watches' | ''
 const errorText = (e: unknown) =>
   e instanceof NetworkError ? e.message : 'ارتباط با برنامه برقرار نشد. دوباره امتحان کن.'
 export default function App() {
@@ -103,6 +106,22 @@ export default function App() {
   }
   useEffect(() => {
     void enter(true)
+    if (
+      personal &&
+      Platform.OS === 'web' &&
+      location.pathname.startsWith('/personal/') &&
+      !document.querySelector('link[rel="manifest"]')
+    ) {
+      for (const [rel, file] of [
+        ['manifest', 'timifi.webmanifest'],
+        ['apple-touch-icon', 'timifi.png'],
+      ]) {
+        const link = document.createElement('link')
+        link.rel = rel
+        link.href = '/personal/' + file
+        document.head.appendChild(link)
+      }
+    }
   }, [])
   if (!loaded && !fontError) return null
   return (
@@ -301,6 +320,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   }
   const inSettings = !!prefs && ['settings', 'mcp', 'account', 'pending'].includes(dialog)
   const reviews = useOutstanding(jobs)
+  const [watches, report] = useState<WatchItem[]>([])
+  const viewWatch = useRef<((item: WatchItem) => Promise<void>) | null>(null)
+  const unread = watches.filter((w) => !w.active && !w.seen).length
   useEffect(() => {
     if (!inSettings) return
     void refresh()
@@ -320,6 +342,16 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     landscape = height < 470
   const items = jobs.filter((j) => j.room === room),
     front = !items.length && !busy
+  const voice = dialog === 'voice'
+  const overview = !!prefs && front && !voice && !kbd && !landscape
+  const ongoing = overview ? activity(jobs, reviews, watches, room) : []
+  useEffect(() => {
+    if (!front || !prefs) return
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active' && !lock.current) void refresh()
+    }, 30000)
+    return () => clearInterval(timer)
+  }, [front, !!prefs])
   const apiCall = <T,>(path: string, body?: unknown) => api<T>(path, token, body)
   const update = (j: Job) =>
     save((old) => [...old.filter((x) => x.id !== j.id), j].sort((a, b) => a.created - b.created))
@@ -339,6 +371,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       if (!active.current || lock.current) return
       if (info.scope !== scope.current) {
         scope.current = info.scope
+        report([])
         drafts.current.clear()
         setRoom(uuid())
         type('')
@@ -438,7 +471,6 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   useEffect(() => {
     if (items.length) bottom()
   }, [room, items.length, items.at(-1)?.status, kbd])
-  const voice = dialog === 'voice'
   const disabled = busy || items.some(live)
   function dictate() {
     if (disabled) return
@@ -616,7 +648,11 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             style={[
               s.row,
               styles.head,
-              { paddingHorizontal: wide ? 38 : 14, paddingVertical: small ? 8 : 13 },
+              {
+                paddingHorizontal: wide ? 38 : width < 365 ? 7 : 14,
+                paddingVertical: small ? 8 : 13,
+                gap: width < 420 ? 4 : 9,
+              },
             ]}
           >
             <Pressable
@@ -642,6 +678,25 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               </View>
             </Pressable>
             {prefs && (
+              <WatchCenter
+                key={me.scope}
+                token={token}
+                open={dialog === 'watches'}
+                disabled={busy || voice}
+                report={report}
+                viewRef={viewWatch}
+                toggle={(v) => {
+                  Keyboard.dismiss()
+                  show(v ? 'watches' : '')
+                }}
+                reload={refresh}
+                room={switchRoom}
+                changed={
+                  jobs.filter((j) => j.output?.tracking || j.output?.notification).at(-1)?.id || ''
+                }
+              />
+            )}
+            {prefs && (
               <Btn
                 round
                 label="تنظیمات"
@@ -666,7 +721,28 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               go={() => switchRoom(uuid())}
             />
           </View>
-          {prefs && !voice && reviews.length > 0 && (
+          {prefs && !overview && !voice && unread > 0 && (
+            <View
+              style={{
+                alignSelf: 'center',
+                width: '100%',
+                maxWidth: 780,
+                paddingHorizontal: 14,
+                paddingBottom: 7,
+              }}
+            >
+              <Btn
+                icon="bell"
+                label={fa(unread) + ' نتیجهٔ جدید · مشاهدهٔ پیگیری‌ها'}
+                style={{ backgroundColor: green + '10', borderWidth: 0 }}
+                go={() => {
+                  Keyboard.dismiss()
+                  show('watches')
+                }}
+              />
+            </View>
+          )}
+          {prefs && !overview && !voice && reviews.length > 0 && (
             <View
               style={{
                 alignSelf: 'center',
@@ -738,7 +814,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                         />
                       </>
                     )}
-                    <Hero size={wide ? 88 : small ? 58 : 74} />
+                    <Hero
+                      size={ongoing.length ? (small ? 44 : wide ? 70 : 58) : wide ? 88 : small ? 58 : 74}
+                    />
                   </View>
                   <T
                     bold
@@ -749,6 +827,16 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   >
                     {voice ? voiceTitle : 'چطور کمکت کنم؟'}
                   </T>
+                  {!!ongoing.length && (
+                    <ActivityList
+                      items={ongoing}
+                      compact={small || height < 740}
+                      open={(item) => {
+                        if (item.watch && viewWatch.current) void viewWatch.current(item.watch)
+                        else switchRoom(item.room)
+                      }}
+                    />
+                  )}
                 </>
               )}
             </View>
@@ -779,25 +867,34 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   }}
                   style={{ gap: 12 }}
                 >
-                  <View style={[styles.bubble, { backgroundColor: green + '12' }]}>
-                    {/^(?:\x60{3}|~~~)/m.test(j.input) || languageOf(j.input) === 'json' ? (
-                      <RichText body={j.input} size={size} />
-                    ) : (
-                      <T
-                        style={{
-                          color: ink,
-                          fontSize: size,
-                          lineHeight: Math.round(size * 1.82),
-                          textAlign: rtl(j.input) ? 'right' : 'left',
-                          writingDirection: rtl(j.input) ? 'rtl' : 'ltr',
-                          direction: rtl(j.input) ? 'rtl' : 'ltr',
-                        }}
-                        selectable
-                      >
+                  {j.output?.notification ? (
+                    <View style={[s.row, { paddingVertical: 10 }]}>
+                      <Icon name="bell" color={green} size={19} />
+                      <T bold style={{ flex: 1, color: green }}>
                         {j.input}
                       </T>
-                    )}
-                  </View>
+                    </View>
+                  ) : (
+                    <View style={[styles.bubble, { backgroundColor: green + '12' }]}>
+                      {/^(?:\x60{3}|~~~)/m.test(j.input) || languageOf(j.input) === 'json' ? (
+                        <RichText body={j.input} size={size} />
+                      ) : (
+                        <T
+                          style={{
+                            color: ink,
+                            fontSize: size,
+                            lineHeight: Math.round(size * 1.82),
+                            textAlign: rtl(j.input) ? 'right' : 'left',
+                            writingDirection: rtl(j.input) ? 'rtl' : 'ltr',
+                            direction: rtl(j.input) ? 'rtl' : 'ltr',
+                          }}
+                          selectable
+                        >
+                          {j.input}
+                        </T>
+                      )}
+                    </View>
+                  )}
                   <View style={{ gap: 8 }}>
                     <View style={s.row}>
                       <Hero size={23} />
@@ -818,6 +915,29 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                         <RichText body={j.output.text} size={size} />
                         <View style={[s.row, { flexWrap: 'wrap', gap: 5 }]}>
                           <Copy value={j.output.text} />
+                          {prefs && j.output.tracking && (
+                            <Btn label="پیگیری‌ها و اعلان‌ها" icon="bell" go={() => show('watches')} />
+                          )}
+                          {prefs &&
+                            j.id === items.at(-1)?.id &&
+                            !j.output.tracking &&
+                            j.output.blocks?.some(
+                              (b) =>
+                                b.type === 'mcpReceipt' &&
+                                ['griffin_tasks', 'griffin_send', 'griffin_wait'].includes(b.tool),
+                            ) && (
+                              <Btn
+                                label="پیگیری در پس‌زمینه"
+                                icon="clock"
+                                disabled={disabled || voice}
+                                go={() =>
+                                  send({
+                                    kind: 'text',
+                                    text: 'همین کار در گریفین رو در پس‌زمینه پیگیری کن و وقتی نتیجه آماده شد خبرم کن.',
+                                  })
+                                }
+                              />
+                            )}
                           {prefs && j.output.mcpOpen && (
                             <Btn
                               icon="plug"
