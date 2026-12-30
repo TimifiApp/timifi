@@ -12,7 +12,7 @@ export function WorkProgress({ job, live, stop }: { job: Job; live: boolean; sto
   if (!last && !live) return null
   const count = last?.n || 0
   const visible = open ? steps : live ? steps.slice(-2) : []
-  const canStop = live && (job.browsing || job.usingTools)
+  const canStop = live && (job.browsing || job.usingTools || job.answering)
   const active = live && last && !last.result
   const pending =
     job.status === 'sending'
@@ -37,7 +37,9 @@ export function WorkProgress({ job, live, stop }: { job: Job; live: boolean; sto
   const cancel = canStop && (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={job.usingTools ? 'توقف بررسی ابزارها' : 'توقف بررسی سایت'}
+      accessibilityLabel={
+        job.browsing ? 'توقف بررسی سایت' : job.usingTools ? 'توقف بررسی ابزارها' : 'توقف پاسخ'
+      }
       hitSlop={7}
       onPress={stop}
       style={({ pressed }) => ({

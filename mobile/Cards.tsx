@@ -1,15 +1,15 @@
 import { DataTable } from './DataTable'
 import { Review } from './Review'
 import { reviewBlock } from './permissionRules'
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Pressable, View, TextInput, ScrollView } from 'react-native'
-import { T, Btn, Icon, Sheet, green, dim, s } from './kit'
-import { digits, fa, type Turn, type Job } from './net'
+import { T, Btn, Icon, Notice, Sheet, edge, green, dim, s } from './kit'
+import { digits, fa, serverNow, type Turn, type Job } from './net'
 type Item = { name: string; sku: number; available: number; grams: number }
 type Props = {
   job: Job
   disabled: boolean
-  send: (i: Turn) => void
+  send: (i: Turn) => Promise<boolean>
   decide: (j: Job, yes: boolean) => void
 }
 function Inventory({
@@ -31,10 +31,34 @@ function Inventory({
   const list = items.filter((i) => normalize(i.name + i.sku).includes(normalize(q)))
   return (
     <View>
-      <View style={[s.row, s.field, { paddingVertical: 0 }]}>
-        <Icon name="find" color={dim} size={18} />
+      <View
+        style={[
+          s.row,
+          {
+            borderWidth: 1,
+            borderColor: edge,
+            borderRadius: 12,
+            paddingHorizontal: 11,
+            marginBottom: 3,
+          },
+        ]}
+      >
+        <Icon name="find" color={dim} size={16} />
         <TextInput
-          style={[s.field, { borderWidth: 0, flex: 1, paddingHorizontal: 0 }]}
+          style={[
+            s.field,
+            {
+              borderWidth: 0,
+              flex: 1,
+              minWidth: 0,
+              minHeight: 40,
+              paddingHorizontal: 0,
+              paddingVertical: 6,
+              fontSize: 14,
+              writingDirection: 'rtl',
+              backgroundColor: 'transparent',
+            },
+          ]}
           value={q}
           onChangeText={query}
           placeholderTextColor={dim}
@@ -57,16 +81,17 @@ function Inventory({
           style={({ pressed }) => [s.row, s.sep, { opacity: pressed ? 0.6 : 1 }]}
         >
           <View style={{ flex: 1 }}>
-            <T bold>
+            <T bold style={{ fontSize: 14 }}>
               {i.name} · {fa(i.sku)}
             </T>
             <T style={s.sub}>
-              ۱۸ عیار · {fa(i.grams.toFixed(3))} گرم · {fa(i.available)} عدد
+              ۱۸ عیار · {fa(i.grams.toFixed(3))} گرم ·{' '}
+              {i.available > 0 ? fa(i.available) + ' عدد' : 'ناموجود'}
             </T>
           </View>
           {canOrder && i.available > 0 && (
-            <View style={{ backgroundColor: '#edf5f1', borderRadius: 14, padding: 12 }}>
-              <Icon name="cart" size={20} />
+            <View style={{ backgroundColor: '#edf5f1', borderRadius: 11, padding: 8 }}>
+              <Icon name="cart" size={17} />
             </View>
           )}
         </Pressable>
@@ -92,7 +117,9 @@ function Inventory({
           <View style={s.row}>
             <T style={{ flex: 1 }}>تعداد</T>
             <Btn round icon="minus" label="کم کردن" disabled={qty <= 1} go={() => count(qty - 1)} />
-            <T bold>{fa(qty)}</T>
+            <T bold style={{ minWidth: 24, textAlign: 'center' }}>
+              {fa(qty)}
+            </T>
             <Btn
               round
               icon="plus"
@@ -104,11 +131,12 @@ function Inventory({
           <Btn
             label="پیش‌نمایش سفارش"
             primary
+            style={{ alignSelf: 'flex-end' }}
             icon="back"
             disabled={disabled || !/^[1-9]\d{0,7}$/.test(customer)}
             go={() => {
               select(null)
-              send({ kind: 'order', sku: item.sku, customer, qty })
+              void send({ kind: 'order', sku: item.sku, customer, qty })
             }}
           />
         </Sheet>
@@ -125,12 +153,12 @@ function Chart({ points, unit }: { points: { label: string; value: number }[]; u
   const [w, width] = useState(300)
   const barWidth = Math.max(37, Math.floor(w / points.length))
   return (
-    <View style={{ gap: 14 }} onLayout={(e) => width(e.nativeEvent.layout.width)}>
+    <View style={{ gap: 8 }} onLayout={(e) => width(e.nativeEvent.layout.width)}>
       {asGrid ? (
         <Grid headers={['عنوان', unit]} rows={points.map((x) => [x.label, String(x.value)])} />
       ) : (
         <ScrollView horizontal contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
-          <View style={[s.row, { gap: 0, alignItems: 'flex-end', height: 178 }]}>
+          <View style={[s.row, { gap: 0, alignItems: 'flex-end', height: 150 }]}>
             {points.map((x, k) => (
               <View
                 key={k}
@@ -142,8 +170,8 @@ function Chart({ points, unit }: { points: { label: string; value: number }[]; u
                 </T>
                 <View
                   style={{
-                    width: Math.min(38, barWidth * 0.69),
-                    height: Math.max(2, (111 * x.value) / max),
+                    width: Math.min(26, barWidth * 0.55),
+                    height: Math.max(2, (96 * x.value) / max),
                     borderRadius: 6,
                     backgroundColor: x.value === max ? '#c59247' : '#358671',
                   }}
@@ -159,6 +187,7 @@ function Chart({ points, unit }: { points: { label: string; value: number }[]; u
       <Btn
         label={asGrid ? 'نمودار' : 'نمایش جدول'}
         icon={asGrid ? 'sales' : 'report'}
+        style={{ alignSelf: 'center', minHeight: 36, borderWidth: 0, backgroundColor: 'transparent' }}
         go={() => toggle(!asGrid)}
       />
     </View>
@@ -169,7 +198,7 @@ function Form({ fields, send, disabled }: { fields: Field[]; send: Props['send']
   const [values, fill] = useState<string[]>(fields.map(() => '')),
     [sent, mark] = useState(false)
   const set = (index: number, value: string) => fill((a) => a.map((v, i) => (i === index ? value : v)))
-  if (sent) return <T style={s.sub}>اطلاعات فرستاده شد.</T>
+  if (sent) return <Notice tone="ok" text="اطلاعات فرستاده شد." />
   return (
     <View style={{ gap: 12 }}>
       {fields.map((f, i) => (
@@ -185,7 +214,7 @@ function Form({ fields, send, disabled }: { fields: Field[]; send: Props['send']
             <TextInput
               style={s.field}
               maxLength={280}
-              value={values[i]}
+              value={f.kind === 'number' ? fa(values[i]) : values[i]}
               keyboardType={f.kind === 'number' ? 'decimal-pad' : 'default'}
               accessibilityLabel={f.label}
               onChangeText={(v) =>
@@ -207,6 +236,7 @@ function Form({ fields, send, disabled }: { fields: Field[]; send: Props['send']
         primary
         label="ارسال پاسخ"
         icon="send"
+        style={{ alignSelf: 'flex-end' }}
         disabled={
           disabled ||
           values.some(
@@ -215,10 +245,31 @@ function Form({ fields, send, disabled }: { fields: Field[]; send: Props['send']
         }
         go={() => {
           mark(true)
-          send({ kind: 'text', text: fields.map((f, i) => f.label + ' · ' + values[i]).join('\n') })
+          void send({
+            kind: 'text',
+            text: fields.map((f, i) => f.label + ' · ' + values[i]).join('\n'),
+          }).then((ok) => {
+            if (!ok) mark(false)
+          })
         }}
       />
     </View>
+  )
+}
+function Deadline({ until }: { until: number }) {
+  const [now, tick] = useState(serverNow)
+  const left = Math.max(0, Math.ceil((until - now) / 1000))
+  useEffect(() => {
+    if (!left) return
+    const timer = setInterval(() => tick(serverNow()), 1000)
+    return () => clearInterval(timer)
+  }, [!!left])
+  return (
+    <T style={[s.sub, { fontSize: 12 }]}>
+      {left
+        ? 'مهلت تأیید ' + fa(Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'))
+        : 'مهلت تأیید تمام شد. درخواست را دوباره بفرست.'}
+    </T>
   )
 }
 export function Cards({ job, disabled, send, decide }: Props) {
@@ -267,13 +318,14 @@ export function Cards({ job, disabled, send, decide }: Props) {
                   key={j}
                   style={{
                     backgroundColor: j ? '#fbf5e9' : '#eaf4ef',
-                    borderRadius: 17,
-                    padding: 12,
+                    borderRadius: 13,
+                    paddingHorizontal: 11,
+                    paddingVertical: 8,
                     flex: 1,
                   }}
                 >
                   <T style={{ fontSize: 12, color: dim }}>{k}</T>
-                  <T bold style={{ fontSize: 17, color: j ? '#935a1c' : green }}>
+                  <T bold style={{ fontSize: 15, color: j ? '#935a1c' : green }}>
                     {fa(v)}
                   </T>
                 </View>
@@ -285,14 +337,22 @@ export function Cards({ job, disabled, send, decide }: Props) {
             <View key={i}>
               {b.title && (
                 <View style={s.row}>
-                  {b.type === 'receipt' && <Icon name="check" />}
-                  <T bold style={{ flex: 1, fontSize: 17 }}>
+                  {b.type === 'receipt' && <Icon name="check" size={17} color={green} />}
+                  <T bold style={{ flex: 1, fontSize: 15 }}>
                     {b.title}
                   </T>
                 </View>
               )}
               {b.rows.map(([k, v]: string[], j: number) => (
-                <View key={j} style={[s.row, s.sep]}>
+                <View
+                  key={j}
+                  style={[
+                    s.row,
+                    s.sep,
+                    { paddingVertical: 7 },
+                    j === b.rows.length - 1 && { borderBottomWidth: 0 },
+                  ]}
+                >
                   <T style={[s.sub, { maxWidth: '45%' }]}>{k}</T>
                   <T bold selectable style={{ flex: 1, textAlign: 'left', fontSize: 14 }}>
                     {fa(v)}
@@ -300,16 +360,16 @@ export function Cards({ job, disabled, send, decide }: Props) {
                 </View>
               ))}
               {b.type === 'confirmation' && job.status === 'review' && (
-                <View style={[s.row, { marginTop: 14 }]}>
+                <View style={[s.row, { marginTop: 8, flexWrap: 'wrap' }]}>
                   <Btn
                     primary
-                    style={{ flex: 1 }}
                     disabled={disabled}
                     label="تأیید و اجرا"
                     icon="check"
                     go={() => decide(job, true)}
                   />
                   <Btn label="لغو" go={() => decide(job, false)} disabled={disabled} />
+                  {!!job.until && <Deadline until={job.until} />}
                 </View>
               )}
             </View>
