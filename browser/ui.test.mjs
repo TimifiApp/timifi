@@ -171,6 +171,11 @@ for (const width of [390, 1240]) {
             },
           })
         }
+        if (path.startsWith('v1/rooms/') && path.endsWith('/title')) {
+          const { title } = r.request().postDataJSON()
+          assert.equal(title, 'برنامهٔ تعطیلات')
+          return r.fulfill({ json: { roomTitle: title, titleManual: true } })
+        }
         if (path === 'v1/preferences') {
           const p = r.request().postDataJSON()
           assert.equal(p.revision, me.preferences.revision)
@@ -193,6 +198,65 @@ for (const width of [390, 1240]) {
               browserTarget: 'https://my.example.org/',
               blocks: [],
             },
+          }
+          if (input.text === 'آزمون جدول') {
+            job.roomTitle = 'مقایسهٔ بازده صندوق‌ها'
+            job.progress = [
+              {
+                kind: 'browser',
+                n: 1,
+                label: 'جدول بازده رو بررسی می‌کنم.',
+                result: 'سه ردیف پیدا شد.',
+              },
+            ]
+            job.output = {
+              text: [
+                '| صندوق | نوع | ارزش فعلی (ریال) | بازده یک‌ماهه صندوق |',
+                '|---|---|---|---|',
+                '| عیار | طلا | ۷۷۴٬۰۳۸٬۹۳۳ | ۳٫۷۲٪ افت |',
+                '| همسنگ | سهامی شاخصی | ۳۰۱٬۰۸۴٬۹۹۵ | ۳۲٫۱۷٪ رشد |',
+                '| توان | اهرمی | ۲۹۵٬۰۸۹٬۶۷۹ | ۳۳٫۸۸٪ رشد |',
+              ].join('\n'),
+              watchable: true,
+              blocks: [
+                {
+                  type: 'table',
+                  headers: ['عنوان', 'تعداد'],
+                  rows: [
+                    ['کارگاه سفال', '۴'],
+                    ['کارگاه رنگ', '۱'],
+                  ],
+                },
+              ],
+            }
+          }
+          if (input.text === 'جدول عریض') {
+            const columns = Array.from({ length: 13 }, (_, i) => 'Column ' + i)
+            job.output = {
+              text: [columns, columns.map(() => '---'), columns.map((_, i) => String(i))]
+                .map((r) => '|' + r.join('|') + '|')
+                .join('\n'),
+              blocks: [],
+            }
+          }
+          if (input.text === 'آزمون ابزار') {
+            job.until = job.version = Date.now() + 300000
+            job.status = 'review'
+            job.output = {
+              text: 'بررسی',
+              blocks: [
+                {
+                  type: 'mcpReview',
+                  scoped: true,
+                  watch: true,
+                  unverified: true,
+                  service: 'تقویم',
+                  url: 'https://example.org',
+                  title: 'پیگیری در پس‌زمینه',
+                  params: { ابزار: 'observe', ورودی: { room: 'A' } },
+                },
+              ],
+            }
           }
           if (input.text === 'آزمون اجازه') {
             job.until = job.version = Date.now() + 300000
@@ -219,15 +283,28 @@ for (const width of [390, 1240]) {
           if (path === 'v1/jobs/' + job.id + '/decision') {
             assert.deepEqual(r.request().postDataJSON(), { approve: true, version: job.version })
             events.push('decision')
+            if (job.input === 'آزمون ابزار') {
+              job.roomTitle = 'ظرفیت نمایشگاه‌ها'
+              job.progress = [
+                {
+                  kind: 'tool',
+                  n: 1,
+                  label: 'فهرست نمایشگاه‌ها رو می‌گیرم.',
+                  result: 'سه نمایشگاه برای این هفته پیدا شد.',
+                },
+                { kind: 'browser', n: 2, label: 'ظرفیت سالن‌ها رو بررسی می‌کنم.' },
+              ]
+            }
             Object.assign(job, {
               status: 'queued',
               version: 1,
               until: null,
               output: null,
-              browsing: true,
+              browsing: job.input !== 'آزمون ابزار',
+              usingTools: job.input === 'آزمون ابزار',
             })
           }
-          if (path === 'v1/jobs/' + job.id + '/stop-browser') {
+          if (path === 'v1/jobs/' + job.id + (job.usingTools ? '/stop-tools' : '/stop-browser')) {
             events.push('stop')
             Object.assign(job, {
               status: 'cancelled',
@@ -252,7 +329,16 @@ for (const width of [390, 1240]) {
                   preferences: { ...me.preferences, revision: 0 },
                 },
               },
-              'v1/me': me,
+              'v1/me':
+                r.request().headers().authorization === 'Bearer member'
+                  ? {
+                      ...me,
+                      member: true,
+                      chat: false,
+                      scope: 'new',
+                      preferences: { ...me.preferences, revision: 0 },
+                    }
+                  : me,
               'v1/jobs': jobs,
               'v1/usage': usage,
               'v1/sessions': {
@@ -363,6 +449,13 @@ for (const width of [390, 1240]) {
           .getByRole('button', { name: 'باز کردن گفتگو برنامه‌ریزی سفر به شیراز', exact: true })
           .click()
         await page.getByText('روز اول را از باغ ارم شروع کنیم.').last().waitFor()
+        const editTitle = page.getByRole('button', { name: 'ویرایش عنوان گفتگو' })
+        await editTitle.click()
+        const inputTitle = page.getByLabel('عنوان جدید گفتگو', { exact: true })
+        await inputTitle.fill('برنامهٔ تعطیلات')
+        await shot('rename')
+        await inputTitle.press('Enter')
+        await editTitle.getByText('برنامهٔ تعطیلات', { exact: true }).waitFor()
         if (width >= 980) {
           await page.getByRole('button', { name: 'پاک کردن جست‌وجو' }).click()
           await shot('thread')
@@ -442,6 +535,59 @@ for (const width of [390, 1240]) {
         assert.ok(events.includes('text') && events.includes('share'))
         await page.getByText('نوا', { exact: true }).first().waitFor()
         const composer = page.locator('textarea').last()
+        await composer.fill('آزمون جدول')
+        await composer.press('Enter')
+        await page.getByText('پیگیری در پس‌زمینه', { exact: true }).last().waitFor()
+        for (const id of ['message-table', 'card-table']) {
+          const frame = page.getByTestId(id)
+          await frame.waitFor()
+          const sizes = await frame.evaluate((node) => ({
+            width: node.clientWidth,
+            scroll: node.scrollWidth,
+            rows: [...node.querySelectorAll('[data-testid="table-row"]')].map((row) => ({
+              width: row.getBoundingClientRect().width,
+              cells: [...row.children].map((el) => el.getBoundingClientRect().width),
+            })),
+          }))
+          assert.ok(sizes.width > 200 && sizes.width <= width)
+          assert.ok(sizes.rows.length >= 3)
+          for (const row of sizes.rows) {
+            assert.ok(Math.abs(row.width - sizes.scroll) < 2, JSON.stringify(sizes))
+            assert.ok(
+              Math.abs(row.cells.reduce((n, c) => n + c, 0) - row.width) < 2,
+              JSON.stringify(sizes),
+            )
+            assert.deepEqual(row.cells, sizes.rows[0].cells)
+          }
+          assert.equal(sizes.width, sizes.scroll, JSON.stringify(sizes))
+        }
+        const firstName = page.getByTestId('message-table').getByText('همسنگ', { exact: true })
+        assert.ok(
+          await firstName.evaluate((el) => {
+            const range = document.createRange()
+            range.selectNodeContents(el)
+            return (
+              range.getBoundingClientRect().height < parseFloat(getComputedStyle(el).lineHeight) * 1.5
+            )
+          }),
+        )
+        await editTitle.getByText('مقایسهٔ بازده صندوق‌ها', { exact: true }).waitFor()
+        assert.equal(await page.getByText('سه ردیف پیدا شد.').count(), 0)
+        await page.getByRole('button', { name: 'نمایش مراحل کار' }).click()
+        await page.getByText('سه ردیف پیدا شد.').waitFor()
+        await page.getByRole('button', { name: 'بستن مراحل کار' }).click()
+        await shot('tables')
+        await composer.fill('جدول عریض')
+        await composer.press('Enter')
+        await page.getByText('Column 12', { exact: true }).waitFor()
+        assert.ok(
+          await page
+            .getByTestId('message-table')
+            .last()
+            .evaluate(
+              (e) => e.scrollWidth > e.clientWidth && document.documentElement.scrollWidth <= innerWidth,
+            ),
+        )
         await composer.fill('آزمون اجازه')
         await composer.press('Enter')
         const proceed = page.getByRole('button', { name: 'تأیید و ادامه', exact: true })
@@ -459,6 +605,17 @@ for (const width of [390, 1240]) {
           events.filter((x) => x === 'decision' || x === 'stop'),
           ['decision', 'stop'],
         )
+        await composer.fill('آزمون ابزار')
+        await composer.press('Enter')
+        await page.getByText(/سرویس فقط‌خواندنی بودن ابزار/).waitFor()
+        await page.getByRole('button', { name: 'شروع پیگیری', exact: true }).last().click()
+        await page.getByText('سه نمایشگاه برای این هفته پیدا شد.').waitFor()
+        await page.getByText('ظرفیت سالن‌ها رو بررسی می‌کنم.').waitFor()
+        await shot('progress')
+        await page.getByRole('button', { name: 'توقف بررسی ابزارها', exact: true }).click()
+        await page
+          .getByRole('button', { name: 'توقف بررسی ابزارها', exact: true })
+          .waitFor({ state: 'hidden' })
         await composer.fill('my.example.org رو باز کن تا لاگین کنم')
         await composer.press('Enter')
         await choose('باز کردن my.example.org')

@@ -478,7 +478,12 @@ test('personal browser access, step-scoped decision and agent isolation', async 
             assert.ok(!('grant' in b.page))
             return index === 11
               ? { ...output('', {}), action: 'none', text: 'پاسخ نهایی' }
-              : { ...output('browse', { ref }), text: 'note ' + (index + 1) }
+              : {
+                  ...output('browse', { ref }),
+                  progress: 'بررسی صفحهٔ بعد',
+                  finding: 'صفحهٔ ' + index + ' در دسترس است.',
+                  text: 'note ' + (index + 1),
+                }
           },
           defaults,
           navigate,
@@ -503,7 +508,11 @@ test('personal browser access, step-scoped decision and agent isolation', async 
       }
       assert.equal(writes, 1)
       assert.equal(index, 11)
-      assert.equal((await request.read()).output.text, 'پاسخ نهایی')
+      const complete = await request.read()
+      assert.equal(complete.output.text, 'پاسخ نهایی')
+      assert.equal(complete.progress.length, 12)
+      assert.equal(complete.progress[1].label, 'بررسی صفحهٔ بعد')
+      assert.equal(complete.progress[1].result, 'صفحهٔ 1 در دسترس است.')
       assert.equal((await request.read()).status, 'done')
     },
   )

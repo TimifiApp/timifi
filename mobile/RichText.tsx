@@ -1,3 +1,4 @@
+import { DataTable } from './DataTable'
 import React, { useContext, useMemo, useState } from 'react'
 import { View, Text, ScrollView, Pressable, Platform, Linking, type TextStyle } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
@@ -257,45 +258,13 @@ function Blocks({ tokens, size, depth = 0 }: { tokens: Token[]; size: number; de
             const right = persian(t.raw)
             const table = [t.header, ...t.rows] as Tokens.TableCell[][]
             return (
-              <ScrollView
+              <DataTable
                 key={i}
-                horizontal
-                nestedScrollEnabled
-                style={{
-                  flexGrow: 0,
-                  borderWidth: 1,
-                  borderColor: edge,
-                  borderRadius: 12,
-                  direction: right ? 'rtl' : 'ltr',
-                }}
-              >
-                <View style={{ direction: 'ltr', flexGrow: 1 }}>
-                  {table.map((row, y) => (
-                    <View
-                      key={y}
-                      style={{
-                        flexDirection: right ? 'row-reverse' : 'row',
-                        backgroundColor: y === 0 ? accent + '0F' : y % 2 ? 'white' : '#F8F8FC',
-                      }}
-                    >
-                      {row.map((c, x) => (
-                        <T
-                          key={x}
-                          selectable
-                          bold={y === 0}
-                          style={[
-                            base,
-                            align(right),
-                            { width: 146, flexGrow: 1, padding: 10, fontSize: size - 1 },
-                          ]}
-                        >
-                          {inlines(c.tokens, accent)}
-                        </T>
-                      ))}
-                    </View>
-                  ))}
-                </View>
-              </ScrollView>
+                rows={table.map((row) => row.map((c) => inlines(c.tokens, accent)))}
+                labels={table.map((row) => row.map((c) => c.text))}
+                rtl={right}
+                size={size - 1}
+              />
             )
           }
           default: {

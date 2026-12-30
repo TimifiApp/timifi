@@ -254,7 +254,10 @@ const progress = z.object({
   afterApproval: z.boolean(),
 })
 type Progress = z.infer<typeof progress>
-export type BrowserSlice = { check: () => Promise<void> }
+export type BrowserSlice = {
+  check: () => Promise<void>
+  progress?: ReturnType<typeof import('./progress.ts').activityLog>
+}
 function resume(trail: Progress): { text: string; blocks: never[]; pending: Side; browserOpen?: false } {
   return { text: '', blocks: [], pending: { key: 'web.resume', args: { trail } } }
 }
@@ -299,6 +302,30 @@ export async function browserAnswer(
 ) {
   signal.throwIfAborted()
   let page: Page
+  const activity = slice?.progress
+  const read = async (arg: Parameters<typeof call>[1], label?: string) => {
+    await activity?.start(
+      'browser',
+      label,
+      arg.op === 'visit'
+        ? 'باز کردن سایت'
+        : arg.op === 'read'
+          ? 'بررسی صفحه'
+          : 'بررسی مرحلهٔ بعد در سایت',
+    )
+    try {
+      const next = await call(ctx, arg)
+      await activity?.end(next.manual ? 'صفحه به بررسی شما نیاز دارد.' : 'اطلاعات صفحه دریافت شد.')
+      return next
+    } catch (e) {
+      await activity?.end(
+        e instanceof Error && e.message === 'stale'
+          ? 'صفحه تغییر کرد، دوباره بررسی می‌کنم.'
+          : 'نتیجهٔ این مرحله تأیید نشد.',
+      )
+      throw e
+    }
+  }
   const acting = 'key' in step && step.key === 'web.act'
   const resuming = 'key' in step && step.key === 'web.resume'
   let saved: Progress | undefined
@@ -309,7 +336,7 @@ export async function browserAnswer(
       if (resuming || trail) saved = progress.parse(trail)
       if (resuming && saved) {
         page = await call(ctx, { op: 'read', room, id: saved.id, grant: saved.grant })
-      } else page = await call(ctx, { ...args, room, op: acting ? 'execute' : 'visit' })
+      } else page = await read({ ...args, room, op: acting ? 'execute' : 'visit' })
     } else if (step.target === 'open') {
       const input = z.strictObject({ url }).parse(JSON.parse(step.argumentsJson))
       const sites = requestedSites(prompt)
@@ -328,8 +355,8 @@ export async function browserAnswer(
       const requested = sites.includes(u.href)
       if (!requested || /ورود|لاگین|نکن|نرو|نمی[‌ ]?خوا|sign.?in|log.?in|do not|don't/i.test(prompt))
         return proposal(u.origin, 'باز کردن سایت و خواندن متن صفحه', { url: u.href }, true)
-      page = await call(ctx, { op: 'visit', room, url: u.href })
-    } else if (step.target === 'read') page = await call(ctx, { room, op: 'read' })
+      page = await read({ op: 'visit', room, url: u.href }, step.progress)
+    } else if (step.target === 'read') page = await read({ room, op: 'read' }, step.progress)
     else
       return (wantsResume(step) ? waitForPage : show)(
         'مرورگر را باز کن. بعد از ورود به سایت، «ادامه در چت» را بزن. رمز و کد ورود را در چت نفرست.',
@@ -409,6 +436,7 @@ export async function browserAnswer(
       final,
     })
     signal.throwIfAborted()
+    await activity?.finding('browser', out.finding)
     if (out.action === 'none') return show(out.text)
     if (final) return show('صفحه بعد از این انتخاب تغییر نکرد و مسیر تازه‌ای برای ادامه پیدا نشد.')
     if (out.action !== 'browser' || !['browse', 'click', 'fill'].includes(out.target))
@@ -454,7 +482,7 @@ export async function browserAnswer(
       await slice?.check()
       signal.throwIfAborted()
       try {
-        page = await call(ctx, { op: 'browse', room, id: page.id, ref: item.ref })
+        page = await read({ op: 'browse', room, id: page.id, ref: item.ref }, out.progress)
       } catch (e) {
         // A stale ref is rejected before dispatch. Never replay an ambiguous click.
         if (e instanceof Error && e.message === 'stale') {

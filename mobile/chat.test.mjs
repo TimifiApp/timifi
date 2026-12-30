@@ -197,3 +197,12 @@ test('settings navigation switches with usable width and height', () => {
   assert.equal(settingsLayout(960, 430).desktop, false)
   assert.equal(settingsLayout(1200, 800).desktop, true)
 })
+test('history searches generated titles and prioritizes a manual rename over a late reply', () => {
+  const items = [
+    { room: 'a', created: 1, input: 'یک سوال', roomTitle: 'حسابداری', titleManual: true },
+    { room: 'a', created: 2, input: 'یک سوال دیگر', roomTitle: 'بازده ماهانه' },
+  ]
+  assert.equal(conversationIndex(items, 'حساب')[0].title, 'حسابداری')
+  assert.equal(conversationIndex(items, 'سوال دیگر')[0].title, 'حسابداری')
+  assert.equal(conversationIndex(items.slice(1), 'بازده')[0].title, 'بازده ماهانه')
+})

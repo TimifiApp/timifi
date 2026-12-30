@@ -57,7 +57,11 @@ export type Turn =
 export type Upload = { kind: 'image' | 'pdf' | 'text'; name: string; data: string; preview?: string }
 export type FileLabel = Omit<Upload, 'data'> & { size: number }
 export type Job = {
+  progress?: { n: number; kind: 'tool' | 'browser' | 'watch'; label: string; result?: string }[]
+  roomTitle?: string
+  titleManual?: boolean
   browsing?: boolean
+  usingTools?: boolean
   files?: FileLabel[]
   id: string
   room: string
@@ -70,6 +74,7 @@ export type Job = {
     text: string
     blocks: any[]
     tracking?: boolean
+    watchable?: boolean
     notification?: boolean
     openSettings?: boolean
     browserOpen?: boolean

@@ -67,6 +67,7 @@ const paths: Record<string, string> = {
   undo: 'M9 5l-6 6 6 6M4 11h10a7 7 0 0 1 7 7',
   gem: 'M7 4h10l5 6-10 11L2 10z M2 10h20 M7 4l2 6 3 11 3-11 2-6 M9 10l3-6 3 6',
   history: 'M3 11a9 9 0 1 1 2.2 7M3 5v6h6 M12 7v5l3 2',
+  pencil: 'M15.6 4.2l4.2 4.2M4 15.8 16.6 3.2a2.97 2.97 0 0 1 4.2 4.2L8.2 20 3 21Z',
   edit: 'M20 13.5v4A3.5 3.5 0 0 1 16.5 21h-10A3.5 3.5 0 0 1 3 17.5v-10A3.5 3.5 0 0 1 6.5 4H11m4.5 1.5 3 3M9 15l.7-3.7 8.4-8.4a2.12 2.12 0 0 1 3 3l-8.4 8.4z',
   stock: 'M3 7l9-5 9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5v4',
   bag: 'M5 8h14l2 12H3L5 8zM8 10V7a4 4 0 0 1 8 0v3M12 12v5M9.5 14.5h5',
@@ -177,6 +178,7 @@ export function Btn({
   )
 }
 export function Sheet({
+  centered,
   title,
   close,
   children,
@@ -184,16 +186,28 @@ export function Sheet({
   title: string
   close: () => void
   children: React.ReactNode
+  centered?: boolean
 }) {
   const insets = useSafeAreaInsets()
   return (
     <Modal transparent animationType="fade" onRequestClose={close}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1, backgroundColor: '#102f2a56', justifyContent: 'flex-end', direction: 'ltr' }}
+        style={{
+          flex: 1,
+          backgroundColor: centered ? '#15163746' : '#102f2a56',
+          justifyContent: centered ? 'center' : 'flex-end',
+          direction: 'ltr',
+        }}
       >
         <Pressable accessibilityLabel="بستن" style={StyleSheet.absoluteFill} onPress={close} />
-        <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 18) }]}>
+        <View
+          style={[
+            s.sheet,
+            centered && { borderRadius: 22, maxWidth: 460 },
+            { paddingBottom: Math.max(insets.bottom, 18) },
+          ]}
+        >
           <View style={[s.row, { justifyContent: 'space-between', marginBottom: 12 }]}>
             <T bold style={{ fontSize: 19 }}>
               {title}

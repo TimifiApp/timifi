@@ -1,3 +1,6 @@
+import { answer, table, chart, facts, type Side, type Reply } from './presentation.ts'
+import { sample, isSample, sampleReview } from './demoShop.ts'
+import { fingerprint } from './toolData.ts'
 import { z } from 'zod'
 import { offlineSpeech } from './localSpeech.ts'
 import { type Ctx, auth, type Model } from './config.ts'
@@ -16,112 +19,12 @@ export const input = z.discriminatedUnion('kind', [
   }),
 ])
 export type Input = z.infer<typeof input>
-type Side = { key: string; args: Record<string, unknown> }
-type Reply = { text: string; blocks: any[]; pending?: Side }
-function answer(text: string, ...blocks: any[]): Reply {
-  return { text, blocks }
-}
 export const label = (ctx: Ctx, i: Input) =>
   i.kind === 'text'
     ? i.text
     : i.kind === 'order'
       ? 'سفارش کد ' + i.sku
       : ctx.shortcuts.find((s) => s.id === i.key)?.title || 'درخواست'
-function flat(x: any) {
-  return typeof x === 'object' ? JSON.stringify(x) : String(x)
-}
-function facts(data: Record<string, unknown>) {
-  return Object.entries(data).map(([k, v]) => [k, flat(v)])
-}
-function dataRows(data: any): Record<string, unknown>[] {
-  const a = Array.isArray(data) ? data : (data?.rows ?? data?.items ?? data?.data)
-  return Array.isArray(a)
-    ? a.filter((x) => x && typeof x === 'object' && !Array.isArray(x)).slice(0, 60)
-    : []
-}
-function table(data: any) {
-  const list = dataRows(data)
-  if (!list.length)
-    return {
-      type: 'summary',
-      rows: facts(data)
-        .slice(0, 16)
-        .map(([k, v]) => [k, v.slice(0, 600)]),
-    }
-  const headers = Object.keys(list[0]).slice(0, 9)
-  return {
-    type: 'table',
-    headers,
-    rows: list.map((x) => headers.map((h) => flat(x[h] ?? '').slice(0, 200))),
-  }
-}
-function chart(data: any, x: string, y: string) {
-  const points = dataRows(data)
-  if (
-    !points.length ||
-    points.length > 18 ||
-    !points.every(
-      (row) =>
-        typeof row[y] === 'number' &&
-        Number.isFinite(row[y]) &&
-        Number(row[y]) >= 0 &&
-        ['string', 'number'].includes(typeof row[x]),
-    )
-  )
-    return table(data)
-  return {
-    type: 'chart',
-    unit: y,
-    points: points.map((row) => ({ label: String(row[x]).slice(0, 36), value: row[y] })),
-  }
-}
-function isSample(ctx: Ctx) {
-  return (
-    ctx.account.shop === 'timifi' &&
-    ctx.allowed.includes('sample') &&
-    ctx.config.servers.sample.url === (process.env.SAMPLE_URL || 'http://127.0.0.1:4392/mcp')
-  )
-}
-async function sample(ctx: Ctx, tools: Catalog, i: Input) {
-  async function invoke(name: string) {
-    const key = tools.find('sample', name)
-    if (!key) throw Error('DENIED')
-    return tools.call(key, {})
-  }
-  if (i.kind === 'order') {
-    const key = tools.find('sample', 'order')
-    if (!key) throw Error('DENIED')
-    return proposal(ctx, tools, key, { sku: i.sku, customer: i.customer, qty: i.qty })
-  }
-  if (i.kind !== 'shortcut') throw Error('INVALID')
-  const name = ctx.shortcuts.find((s) => s.id === i.key)?.sample
-  if (name === 'stock' || name === 'order') {
-    const data = await invoke('inventory')
-    return answer(name === 'order' ? 'انتخاب کالا' : 'موجودی ۱۸ عیار', {
-      type: 'list',
-      items: data.rows,
-      canOrder: !!tools.find('sample', 'order'),
-    })
-  }
-  if (name === 'sales') {
-    const data = await invoke('sales')
-    const total = data.rows.reduce((s: number, r: any) => s + r.گرم, 0)
-    const peak = data.rows.reduce((a: any, b: any) => (a.گرم > b.گرم ? a : b))
-    return answer(
-      'فروش روزانه',
-      {
-        type: 'metric',
-        rows: [
-          ['وزن کل فروش', +total.toFixed(3) + ' گرم'],
-          ['بیشترین فروش · ' + peak.روز, peak.گرم + ' گرم'],
-        ],
-      },
-      chart(data, 'روز', 'گرم'),
-    )
-  }
-  if (name === 'clients') return answer('خرید ۹۰ روز اخیر و روزهای غیبت', table(await invoke('clients')))
-  throw Error('DENIED')
-}
 async function proposal(
   ctx: Ctx,
   tools: Catalog,
@@ -130,20 +33,9 @@ async function proposal(
 ): Promise<Reply> {
   const e = tools.check(key, args)
   if (e.policy.mode !== 'confirm') throw Error('DENIED')
-  let rows = facts(args)
-  if (e.link === 'sample' && e.t.name === 'order' && isSample(ctx)) {
-    const inv = tools.find('sample', 'inventory')
-    if (!inv) throw Error('DENIED')
-    const item = (await tools.call(inv, {})).rows.find((r: any) => r.sku === args.sku)
-    if (!item || item.available < Number(args.qty))
-      return answer('موجودی کافی نیست. دوباره موجودی را بررسی کن.')
-    rows = [
-      ['کالا', item.name + ' · ' + item.sku],
-      ['کد مشتری', String(args.customer)],
-      ['تعداد', String(args.qty)],
-      ['وزن کل', +(item.grams * Number(args.qty)).toFixed(3) + ' گرم'],
-    ]
-  }
+  const preview = isSample(ctx) ? await sampleReview(ctx, tools, key, args) : undefined
+  if (preview && !Array.isArray(preview)) return preview
+  const rows = preview ?? facts(args)
   return {
     text: 'بررسی نهایی',
     blocks: [
@@ -283,7 +175,8 @@ async function chat(
   messages.push({ role: 'user', content: prompt })
   const seen = new Set<string>(),
     sources = new Map<number, any>()
-  for (let step = 0; step < 8; step++) {
+  for (;;) {
+    signal.throwIfAborted()
     const r = await fetch(model.baseUrl.replace(/\/$/, '') + '/chat/completions', {
       method: 'POST',
       redirect: 'error',
@@ -297,16 +190,16 @@ async function chat(
     const calls = msg.tool_calls || []
     if (!calls.length) return answer(z.string().min(1).max(12000).parse(msg.content))
     messages.push({ role: 'assistant', content: msg.content ?? null, tool_calls: calls })
-    if (calls.length > 8) throw Error('LIMIT')
+    if (!Array.isArray(calls)) throw Error('MODEL')
     for (const c of calls) {
       signal.throwIfAborted()
-      const key = c.function.name,
-        unique = key + c.function.arguments
-      if (seen.has(unique)) return answer('درخواست تکراری بود. جزئیات بیشتری بده.')
-      seen.add(unique)
+      const key = c.function.name
       let result: unknown
       try {
         const args = JSON.parse(c.function.arguments)
+        const unique = fingerprint([key, args])
+        if (seen.has(unique)) return answer('این ابزار با همین ورودی بررسی شد و نتیجهٔ تازه‌ای نداشت.')
+        seen.add(unique)
         if (key === 'display_results') return render(args, sources)
         if (key === 'ask_fields') return collect(args)
         const entry = tools.check(key, args)
@@ -320,7 +213,6 @@ async function chat(
       messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(result) })
     }
   }
-  return answer('به سقف مراحل رسیدم. درخواست را کوتاه‌تر کن.')
 }
 export async function run(
   ctx: Ctx,
@@ -349,7 +241,7 @@ export async function run(
     const shortcut = i.kind === 'shortcut' ? ctx.shortcuts.find((x) => x.id === i.key) : undefined
     if (i.kind === 'shortcut' && !shortcut) throw Error('DENIED')
     if (isSample(ctx) && (i.kind === 'order' || (!ctx.chat && shortcut?.sample)))
-      return await sample(ctx, tools, i)
+      return await sample(ctx, tools, i, proposal)
     if (!ctx.chat) return answer('مدل گفتگو هنوز فعال نشده. از میان‌برها استفاده کن.')
     return await chat(ctx, tools, room, shortcut?.prompt || label(ctx, i), signal)
   } finally {

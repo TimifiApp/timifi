@@ -239,6 +239,7 @@ export async function editLink(ctx: Ctx, raw: unknown, session = runSession) {
 }
 
 export type Call = {
+  recurring?: boolean
   revision: number
   id: string
   tool: string
@@ -265,7 +266,12 @@ export async function invoke(
       url: link.url,
       auth: link.auth,
       secret: open(ctx.name, link),
-      invoke: { name: tool.name, digest: tool.digest, args: call.args },
+      invoke: {
+        name: tool.name,
+        digest: tool.digest,
+        args: call.args,
+        ...(call.recurring ? { recurring: true } : {}),
+      },
     },
     signal,
   )

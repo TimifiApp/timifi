@@ -10,7 +10,8 @@ type Info = { key: string | null; items: Item[]; subscribed: boolean }
 const web = Platform.OS === 'web'
 const supports = () =>
   web && typeof Notification !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window
-const welcome = 'در گفتگو بگو «وقتی کارم در گریفین آماده شد خبرم کن». پیگیری روی سرور انجام می‌شود.'
+const welcome =
+  'در چت بگو چه چیزی رو پیگیری کنم و چه زمانی خبرت کنم. بررسی حتی با بسته بودن برنامه ادامه داره.'
 const clock = (v: number) =>
   new Date(v).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })
 type Props = {

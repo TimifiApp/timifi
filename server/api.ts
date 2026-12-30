@@ -1,3 +1,5 @@
+import { withTitles, rename } from './rooms.ts'
+import { previous } from './progress.ts'
 import Fastify, { type FastifyRequest } from 'fastify'
 import { devices, noteDevice } from './devices.ts'
 import { usageFor } from './usage.ts'
@@ -32,22 +34,22 @@ export async function pairCode(name: string) {
   return { pin, expires }
 }
 function decisionVersion(j: any) {
-  return j.status === 'review' && j.pending && JSON.parse(j.pending).key?.startsWith('web.')
-    ? Number(j.until_at)
-    : 1
+  if (j.status !== 'review' || !j.pending) return 1
+  const key = JSON.parse(j.pending).key
+  return key?.startsWith('web.') || key === 'mcp.call' || key === 'mcp.watch' ? Number(j.until_at) : 1
 }
-function browsing(j: any) {
+function runningTool(j: any, kind = 'web.resume') {
   return (
-    (j.status === 'running' || j.status === 'queued') &&
-    j.pending &&
-    JSON.parse(j.pending).key === 'web.resume'
+    (j.status === 'running' || j.status === 'queued') && j.pending && JSON.parse(j.pending).key === kind
   )
 }
 function publicJob(ctx: Ctx, j: any) {
   const payload = JSON.parse(j.payload)
-  const output = ['running', 'writing', 'approved', 'queued'].includes(j.status)
-    ? null
-    : JSON.parse(j.output || 'null')
+  const stored = JSON.parse(j.output || 'null')
+  const progress = stored?.progress
+  if (stored) delete stored.progress
+  const output = ['running', 'writing', 'approved', 'queued'].includes(j.status) ? null : stored
+  for (const b of output?.blocks ?? []) if (b.type === 'mcpReceipt') delete b.evidence
   // Upgrade old browser buttons at read time without changing the stored conversation.
   if (
     enabled(ctx) &&
@@ -62,8 +64,11 @@ function publicJob(ctx: Ctx, j: any) {
   return {
     id: j.id,
     room: j.room,
+    ...(progress?.length ? { progress } : {}),
+    ...(j.roomTitle ? { roomTitle: j.roomTitle, titleManual: j.titleManual } : {}),
     status: j.status,
-    ...(browsing(j) ? { browsing: true } : {}),
+    ...(runningTool(j) ? { browsing: true } : {}),
+    ...(runningTool(j, 'mcp.resume') ? { usingTools: true } : {}),
     created: Number(j.created),
     input: label(ctx, payload),
     ...(payload.files ? { files: payload.files } : {}),
@@ -96,9 +101,10 @@ export async function continueShared(
     return
   const pending = JSON.stringify({ key: 'web.resume', args: { trail: startReading(page) } })
   const j = await one(
-    "UPDATE jobs SET status='queued',pending=?,changed=?,until_at=NULL,output=NULL WHERE account=? AND generation=? AND room=? AND id=? AND status='done' AND output=? AND id=(SELECT id FROM jobs WHERE account=? AND generation=? AND room=? ORDER BY created DESC,id DESC LIMIT 1) RETURNING *",
+    "UPDATE jobs SET status='queued',pending=?,changed=?,until_at=NULL,output=? WHERE account=? AND generation=? AND room=? AND id=? AND status='done' AND output=? AND id=(SELECT id FROM jobs WHERE account=? AND generation=? AND room=? ORDER BY created DESC,id DESC LIMIT 1) RETURNING *",
     pending,
     Date.now(),
+    JSON.stringify({ progress: previous(last.output) }),
     ctx.name,
     ctx.generation,
     room,
@@ -395,6 +401,23 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       return r.code(409).send({ error: 'شناسه یا دسترسی تغییر کرده است.' })
     return publicJob(ctx, job)
   })
+  app.post('/v1/rooms/:id/title', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    const { title } = z
+      .strictObject({
+        title: z
+          .string()
+          .trim()
+          .min(1)
+          .max(72)
+          .regex(/^[^\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+$/),
+      })
+      .parse(req.body)
+    const item = await rename(ctx, idOf(req.params), title)
+    if (!item) return r.code(404).send({ error: 'گفتگو پیدا نشد.' })
+    return { roomTitle: item.title, titleManual: true }
+  })
   app.get('/v1/jobs', async (req) => {
     const ctx = sessions.get(req)!
     if (isPersonal(ctx) && 'before' in (req.query as object)) {
@@ -409,9 +432,10 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
         before,
         cursor,
       )
-      return older.map((j) => publicJob(ctx, j))
+      return (await withTitles(ctx, older)).map((j) => publicJob(ctx, j))
     }
-    if (isPersonal(ctx)) return (await personalHistory(ctx)).map((j) => publicJob(ctx, j))
+    if (isPersonal(ctx))
+      return (await withTitles(ctx, await personalHistory(ctx))).map((j) => publicJob(ctx, j))
     return (
       await rows(
         'SELECT * FROM jobs WHERE account=? AND generation=? ORDER BY created DESC LIMIT 80',
@@ -429,30 +453,39 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       idOf(req.params),
     )
     if (!j) return r.code(404).send({ error: 'درخواست پیدا نشد یا دسترسی تغییر کرده است.' })
-    return publicJob(ctx, j)
+    return publicJob(ctx, isPersonal(ctx) ? (await withTitles(ctx, [j]))[0] : j)
   })
-  app.post('/v1/jobs/:id/stop-browser', async (req, r) => {
-    const ctx = sessions.get(req)!,
-      id = idOf(req.params)
-    if (!isPersonal(ctx)) return r.code(403).send()
-    const prior = await one(
-      'SELECT status,pending FROM jobs WHERE account=? AND generation=? AND id=?',
-      ctx.name,
-      ctx.generation,
-      id,
-    )
-    if (!prior || !browsing(prior)) return r.code(409).send({ error: 'بررسی در حال اجرا نیست.' })
-    const job = await one(
-      "UPDATE jobs SET status='cancelled',changed=?,output=?,pending=NULL,until_at=NULL WHERE id=? AND account=? AND generation=? AND status IN ('queued','running') AND pending IS NOT NULL RETURNING *",
-      Date.now(),
-      JSON.stringify({ text: 'بررسی مرورگر متوقف شد.', blocks: [] }),
-      id,
-      ctx.name,
-      ctx.generation,
-    )
-    if (!job) return r.code(409).send({ error: 'وضعیت بررسی تغییر کرد.' })
-    return publicJob(ctx, job)
-  })
+  for (const web of [true, false])
+    app.post('/v1/jobs/:id/' + (web ? 'stop-browser' : 'stop-tools'), async (req, r) => {
+      const ctx = sessions.get(req)!,
+        id = idOf(req.params)
+      if (!isPersonal(ctx)) return r.code(403).send()
+      const prior = await one(
+        'SELECT status,pending,output FROM jobs WHERE account=? AND generation=? AND id=?',
+        ctx.name,
+        ctx.generation,
+        id,
+      )
+      if (!prior || !runningTool(prior, web ? 'web.resume' : 'mcp.resume'))
+        return r.code(409).send({ error: 'بررسی در حال اجرا نیست.' })
+      const job = await one(
+        "UPDATE jobs SET status='cancelled',changed=?,output=?,pending=NULL,until_at=NULL WHERE id=? AND account=? AND generation=? AND status IN ('queued','running') AND pending=? RETURNING *",
+        Date.now(),
+        JSON.stringify({
+          progress: previous(prior.output),
+          text: web
+            ? 'بررسی مرورگر متوقف شد.'
+            : 'ادامهٔ بررسی ابزارها متوقف شد. کارهای انجام‌شده لغو نمی‌شوند.',
+          blocks: [],
+        }),
+        id,
+        ctx.name,
+        ctx.generation,
+        prior.pending,
+      )
+      if (!job) return r.code(409).send({ error: 'وضعیت بررسی تغییر کرد.' })
+      return publicJob(ctx, job)
+    })
   app.post('/v1/jobs/:id/decision', async (req, r) => {
     const ctx = sessions.get(req)!,
       id = idOf(req.params)
@@ -462,7 +495,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       .parse(req.body)
     const now = Date.now()
     const prior = await one(
-      "SELECT status,pending,until_at FROM jobs WHERE id=? AND status='review' AND account=? AND generation=?",
+      "SELECT status,pending,until_at,output FROM jobs WHERE id=? AND status='review' AND account=? AND generation=?",
       id,
       ctx.name,
       ctx.generation,
@@ -473,7 +506,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       "UPDATE jobs SET status=?,changed=?,output=?,pending=CASE WHEN ?=1 THEN pending ELSE NULL END WHERE id=? AND status='review' AND until_at>? AND until_at=? AND account=? AND generation=? RETURNING *",
       approve ? 'approved' : 'cancelled',
       now,
-      JSON.stringify({ text: 'لغو شد.', blocks: [] }),
+      JSON.stringify({ text: 'لغو شد.', blocks: [], progress: previous(prior.output) }),
       approve ? 1 : 0,
       id,
       now,

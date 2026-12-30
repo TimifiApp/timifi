@@ -11,6 +11,7 @@ export type RemoteTool = {
   name: string
   description: string
   readOnly: boolean
+  noRepeat?: boolean
   digest: string
   input: Tool['inputSchema']
 }
@@ -18,7 +19,7 @@ export type Operation = {
   url: string
   auth: Access
   secret: string
-  invoke?: { name: string; digest: string; args: Record<string, unknown> }
+  invoke?: { recurring?: boolean; name: string; digest: string; args: Record<string, unknown> }
 }
 export type SessionResult = { tools: RemoteTool[]; result?: string }
 const fail = (name: string): never => {
@@ -39,6 +40,7 @@ const check = (raw: Tool) => {
     description: (raw.description || raw.title || '').slice(0, 850),
     input: schema,
     digest,
+    noRepeat: meta?.destructiveHint === true || meta?.readOnlyHint === false,
     readOnly: meta?.readOnlyHint === true && meta.destructiveHint !== true,
   }
 }
@@ -92,6 +94,7 @@ export async function exchange(op: Operation, fetcher: typeof fetch): Promise<Se
     if (!call) return { tools }
     const tool = tools.find((t) => t.name === call.name)
     if (!tool || tool.digest !== call.digest) throw Error('MCP_CHANGED')
+    if (call.recurring && tool.noRepeat) throw Error('MCP_OFF')
     const ajv = new Ajv({ strict: false, addUsedSchema: false, logger: false, ownProperties: true })
     const validate = ajv.compile(tool.input)
     if ('$async' in validate || !validate(call.args)) throw Error('MCP_ARGS')
@@ -127,7 +130,7 @@ if (!isMainThread && parentPort && workerData?.type === 'personal-mcp') {
     const e = err as { message?: string; code?: number }
     const reason = [401, 403].includes(e.code || 0)
       ? 'MCP_AUTH'
-      : /^MCP_(LIMIT|ADDRESS|REDIRECT|EXECUTION|ARGS|CHANGED|SCHEMA)$/.test(e.message || '')
+      : /^MCP_(LIMIT|ADDRESS|REDIRECT|EXECUTION|ARGS|CHANGED|SCHEMA|OFF)$/.test(e.message || '')
         ? e.message
         : 'MCP_CONNECTION'
     parentPort.postMessage({ reason })

@@ -1,0 +1,342 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { randomUUID } from 'node:crypto'
+import type { Result, personalChat } from '../personal.ts'
+import type { invoke } from '../personalLinks.ts'
+import type { run } from '../agent.ts'
+process.env.TIMIFI_DATA = mkdtempSync(join(tmpdir(), 'timifi-generic-'))
+process.env.TIMIFI_ENV = 'personal'
+for (const k of ['TIMIFI_DB', 'TIMIFI_CONFIG', 'NODE_ENV', 'DATABASE_URL', 'TIMIFI_BROWSER'])
+  delete process.env[k]
+const { init, one, closeDb } = await import('../db.ts')
+const { save, context } = await import('../config.ts')
+const { editLink, registry } = await import('../personalLinks.ts')
+const { listWatches, editWatch, watchStep, planWatch, startWatch } = await import('../watches.ts')
+const { runPersonal } = await import('../personalAgent.ts')
+const { api, pairCode } = await import('../api.ts')
+const { step } = await import('../worker.ts')
+const decide = (action: Result['action'], target = '', params: object = {}, text = 'ok'): Result => ({
+  action,
+  target,
+  argumentsJson: JSON.stringify(params),
+  text,
+  changes: null,
+  openSettings: false,
+})
+test('generic tool lifecycle', async (t) => {
+  await init()
+  save(
+    JSON.parse(
+      readFileSync(
+        new URL('../../infrastructure/personal/settings.personal.json', import.meta.url),
+        'utf8',
+      ),
+    ),
+  )
+  const ctx = context('owner'),
+    app = api(),
+    room = randomUUID(),
+    signal = new AbortController().signal
+  t.after(async () => {
+    await app.close()
+    await closeDb()
+  })
+  const name = 'الف',
+    toolName = 'observe_' + randomUUID().slice(0, 8)
+  const tools = [toolName, 'lookup', 'annotate', 'unknown'].map((name, i) => ({
+    name,
+    description: name,
+    readOnly: i < 2,
+    noRepeat: i === 2,
+    digest: randomUUID(),
+    input: { type: 'object' as const },
+  }))
+  const saved = await editLink(
+    ctx,
+    { action: 'save', name, revision: 0, auth: 'none', url: 'https://schedule.example.org/mcp' },
+    async () => ({ tools }),
+  )
+  const id = saved.links[0].id
+  await editLink(ctx, {
+    action: 'bulk',
+    scope: 'all',
+    tools: [toolName, 'unknown'],
+    revision: 1,
+    id,
+    mode: 'auto',
+  })
+  const token = (
+    await app.inject({
+      method: 'POST',
+      url: '/v1/pair',
+      payload: { pin: (await pairCode(ctx.name)).pin },
+    })
+  ).json().token
+  const http = (path: string, payload?: object) =>
+    app.inject({
+      method: payload ? 'POST' : 'GET',
+      headers: { authorization: 'Bearer ' + token },
+      url: '/v1/' + path,
+      payload,
+    })
+  const enqueue = async (target = room) => {
+    const id = randomUUID()
+    assert.equal(
+      (
+        await http('jobs', {
+          id,
+          room: target,
+          input: { kind: 'text', text: 'فهرست نمایشگاه‌ها را بررسی کن' },
+        })
+      ).statusCode,
+      200,
+    )
+    return {
+      read: async () => (await http('jobs/' + id)).json(),
+      approve: (version: number) => http('jobs/' + id + '/decision', { approve: true, version }),
+      stop: () => http('jobs/' + id + '/stop-tools', {}),
+    }
+  }
+  const runner =
+    (model: typeof personalChat, call: typeof invoke): typeof run =>
+    (c, r, _i, pending, sig, files, slice) =>
+      runPersonal(
+        c,
+        r,
+        'فهرست نمایشگاه‌ها را بررسی کن',
+        pending,
+        sig,
+        { model, call, edit: editLink },
+        files,
+        slice,
+      )
+  await t.test(
+    'more than eight tools, two approvals and one job without replay or exposing private evidence',
+    async () => {
+      const job = await enqueue()
+      let count = 0,
+        lastVersion = 0
+      const execute = runner(
+        async (_c, _h, _p, _s, _prefs, data) => {
+          const results = data!.results as any[]
+          assert.equal(results.length, count)
+          const line = {
+            progress: count === 4 ? 'https://example.invalid/raw' : 'فهرست را می‌خوانم.',
+            finding: 'مرحله ' + count + ' بررسی شد.',
+            roomTitle: 'برنامهٔ نمایشگاه‌ها',
+          }
+          return {
+            ...line,
+            ...(count === 10
+              ? decide('none', '', {}, 'پایان')
+              : decide('call', count === 2 || count === 7 ? 's1.t2' : 's1.t1', { n: count })),
+          }
+        },
+        async (_c, request, approved) => {
+          const live = await job.read()
+          assert.equal(live.output, null)
+          assert.equal(live.progress.at(-1).n, count + 1)
+          assert.equal(live.progress.at(-1).result, undefined)
+          assert.equal(live.roomTitle, 'برنامهٔ نمایشگاه‌ها')
+          assert.equal(request.args.n, count)
+          assert.equal(approved, count === 2 || count === 7)
+          count++
+          return { service: name, tool: request.tool, result: 'evidence-' + count }
+        },
+      )
+      for (let n = 0; n < 10; n++) {
+        assert.ok(await step(execute))
+        const item = await job.read()
+        assert.doesNotMatch(JSON.stringify(item), /evidence-|trace|mcp.resume/)
+        if (n === 2 || n === 7) {
+          assert.equal(item.status, 'review')
+          assert.equal(item.output.blocks[0].scoped, true)
+          assert.equal((await job.approve(lastVersion || 1)).statusCode, 409)
+          assert.equal((await job.approve(item.version)).statusCode, 200)
+          lastVersion = item.version
+          assert.ok(await step(execute))
+        }
+        assert.equal((await job.read()).usingTools, true)
+      }
+      assert.ok(await step(execute))
+      const done = await job.read()
+      assert.equal(done.status, 'done')
+      assert.equal(done.output.watchable, true)
+      assert.equal(done.progress.length, 10)
+      assert.equal(done.progress[2].result, 'مرحله 3 بررسی شد.')
+      assert.equal(done.progress.at(-1).result, 'مرحله 10 بررسی شد.')
+      assert.doesNotMatch(JSON.stringify(done.progress), /example.invalid|evidence-/)
+      assert.equal(done.output.blocks.length, 10)
+      assert.equal(done.output.text, 'پایان')
+      assert.doesNotMatch(JSON.stringify(done), /evidence-/)
+      assert.equal(count, 10)
+    },
+  )
+  await t.test(
+    'titles follow topic changes, respect scope and stay locked after a concurrent rename',
+    async () => {
+      const chat = randomUUID()
+      const path = 'rooms/' + chat + '/title'
+      assert.equal((await http(path, { title: 'missing' })).statusCode, 404)
+      const { rename } = await import('../rooms.ts')
+      for (let turn = 1; turn <= 10; turn++) {
+        const job = await enqueue(chat)
+        if (turn === 1) {
+          assert.equal(await rename({ ...ctx, generation: 'other' }, chat, 'wrong'), undefined)
+          assert.equal(await rename({ ...ctx, name: 'other' }, chat, 'wrong'), undefined)
+          assert.equal((await http(path, { title: '   ' })).statusCode, 400)
+        }
+        const result = await step(
+          runner(
+            async (_c, _h, _p, _s, _prefs, data) => {
+              assert.equal(!!data?.titleRequest, [1, 5, 9].includes(turn))
+              if (turn === 9) assert.equal((await http(path, { title: 'انتخاب من' })).statusCode, 200)
+              return {
+                ...decide('none'),
+                roomTitle: turn === 1 ? 'سفر گروهی' : turn === 5 ? 'مقایسهٔ اقامتگاه‌ها' : 'دیر رسید',
+              }
+            },
+            async () => {
+              throw Error('unexpected')
+            },
+          ),
+        )
+        assert.ok(result)
+        const j = await job.read()
+        assert.equal(j.status, 'done')
+        assert.equal(j.roomTitle, turn < 5 ? 'سفر گروهی' : turn < 9 ? 'مقایسهٔ اقامتگاه‌ها' : 'انتخاب من')
+        assert.equal(j.titleManual, turn >= 9)
+      }
+      const history = (await http('jobs')).json().filter((j: any) => j.room === chat)
+      assert.equal(history.length, 10)
+      assert.ok(history.every((j: any) => j.roomTitle === 'انتخاب من' && j.titleManual))
+    },
+  )
+  await t.test('stop while a model is choosing prevents further calls', async () => {
+    const job = await enqueue()
+    let count = 0
+    const execute = runner(
+      async () => {
+        if (count) assert.equal((await job.stop()).statusCode, 200)
+        return decide('call', 's1.t1', { n: count })
+      },
+      async () => {
+        count++
+        return { service: name, tool: toolName, result: 'read' }
+      },
+    )
+    await step(execute)
+    await step(execute)
+    assert.equal((await job.read()).status, 'cancelled')
+    assert.equal(count, 1)
+  })
+  await t.test(
+    'different services, arguments and state vocabularies need no routing rules',
+    async () => {
+      const link2 = (
+        await editLink(
+          ctx,
+          {
+            revision: 2,
+            action: 'save',
+            name: 'برنامه',
+            url: 'https://calendar.example.org/mcp',
+            auth: 'none',
+          },
+          async () => ({ tools: [{ ...tools[0], name: 'calendar_free' }] }),
+        )
+      ).links[1]
+      const state = await registry(ctx)
+      const now = Date.now() + 100
+      const goal = 'اگر دو جای خالی برای پنجشنبه بود خبرم کن'
+      const params = { hall: { code: 'violet' }, weekday: 4 }
+      const action = decide('watch', 's2.t1', { args: params, goal })
+      const services = {
+        model: async () => action,
+        call: async () => {
+          throw Error('no foreground call')
+        },
+        edit: editLink,
+      }
+      const review = await runPersonal(ctx, room, goal, null, signal, services)
+      assert.ok('pending' in review && review.pending?.key === 'mcp.watch')
+      assert.equal(review.pending.args.id, link2.id)
+      assert.deepEqual(review.pending.args.values, params)
+      await runPersonal(ctx, room, goal, review.pending, signal, services)
+      const [watch] = await listWatches(ctx)
+      assert.equal(watch.title, goal)
+      const results = [
+        '{"seats":0,"zone":"east"}',
+        '{"zone":"east","seats":0}',
+        '{"seats":1}',
+        '{"seats":2}',
+      ]
+      let calls = 0,
+        reports = 0
+      const assess: typeof personalChat = async (_ctx, h, p, _s, _pref, data) => {
+        assert.equal(p, goal)
+        assert.equal(data?.canCall, false)
+        assert.deepEqual(data?.servers, [])
+        assert.deepEqual(h, [])
+        const check = data!.watchCheck as { current: string }
+        calls++
+        return decide(
+          'none',
+          JSON.parse(check.current).seats >= 2 ? 'notify' : 'pending',
+          {},
+          'دو جای خالی هست',
+        )
+      }
+      const query: typeof invoke = async (_ctx, request, approved) => {
+        assert.equal(approved, true)
+        assert.deepEqual(request.args, params)
+        assert.equal(request.recurring, true)
+        return { service: 'برنامه', tool: request.tool, result: results.shift()! }
+      }
+      for (let i = 0; i < 4; i++) {
+        await watchStep(
+          now + 60000 * i,
+          query,
+          async () => {
+            reports++
+          },
+          assess,
+        )
+        assert.equal(reports, i === 3 ? 1 : 0)
+      }
+      assert.equal(calls, 3)
+      const done = await one('SELECT room,output FROM jobs WHERE id=?', watch.id)
+      assert.equal(done.room, room)
+      assert.match(done.output, /دو جای خالی/)
+      assert.throws(() => planWatch(state, id, 'annotate', {}, goal, true), /MCP_OFF/)
+      await assert.rejects(
+        startWatch(ctx, room, goal, planWatch(state, id, 'unknown', {}, goal)),
+        /MCP_CONFLICT/,
+      )
+      const unverified = await runPersonal(ctx, room, goal, null, signal, {
+        ...services,
+        model: async () => decide('watch', 's1.t4', { args: {}, goal }),
+      })
+      assert.ok('pending' in unverified && unverified.pending?.key === 'mcp.watch')
+      const auto = planWatch(state, id, toolName, params, goal)
+      await startWatch(ctx, room, goal, auto)
+      const active = (await listWatches(ctx)).find((w) => w.active)!
+      await watchStep(
+        now + 300000,
+        async () => ({ service: name, tool: toolName, result: 'فعلاً ظرفیت تکمیل است' }),
+        async () => {
+          reports++
+        },
+        async () => {
+          await editWatch(ctx, active.id, 'cancel')
+          return decide('none', 'notify')
+        },
+      )
+      assert.equal(reports, 1)
+      assert.ok(!(await one('SELECT 1 FROM jobs WHERE id=?', active.id)))
+    },
+  )
+})

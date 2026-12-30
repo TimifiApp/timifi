@@ -1,3 +1,7 @@
+import { titleRequest } from './rooms.ts'
+import { publicLine } from './progress.ts'
+import { z } from 'zod'
+import { fingerprint } from './toolData.ts'
 import type { Ctx } from './config.ts'
 import { rows } from './db.ts'
 import { isPersonal, personalChat } from './personal.ts'
@@ -15,7 +19,7 @@ import {
   type Registry,
 } from './personalLinks.ts'
 import { endpoint } from './mcpNetwork.ts'
-import { listWatches, planWatch, startWatch, taskRefs } from './watches.ts'
+import { listWatches, planWatch, startWatch, watchMode } from './watches.ts'
 
 type Side = { key: string; args: Record<string, unknown> }
 type Page = { page: 'list' | 'new' | 'edit' | 'detail'; id?: string; name?: string; url?: string }
@@ -45,7 +49,17 @@ function review(
 ) {
   return {
     text: 'قبل از اجرا این درخواست رو بررسی کن.',
-    blocks: [{ type: 'mcpReview', title, service, url, params, access }],
+    blocks: [
+      {
+        type: 'mcpReview',
+        scoped: ['mcp.call', 'mcp.watch'].includes(pending.key),
+        title,
+        service,
+        url,
+        params,
+        access,
+      },
+    ],
     pending,
   }
 }
@@ -71,6 +85,7 @@ function catalog(state: Registry) {
               name: tool.name,
               mode: tool.mode,
               readOnly: tool.readOnly,
+              watchMode: watchMode(tool),
               description: tool.description.slice(0, full ? 480 : 90),
               input: full ? tool.input : undefined,
             },
@@ -123,17 +138,34 @@ function form(prompt: string, raw: string, link?: Registry['links'][number]): Pa
     typeof data.name === 'string' && prompt.includes(data.name) ? data.name.slice(0, 55) : undefined
   return { page: link ? 'edit' : 'new', id: link?.id, name: name || link?.name, url: url || link?.url }
 }
-function summary(receipts: Receipt[], text?: string) {
+type Trace = { revision: number; seen: string[]; receipts: Receipt[]; detail?: unknown }
+const watchInput = z.strictObject({
+  args: z.record(z.string(), z.unknown()),
+  goal: z.string().trim().min(1).max(600),
+})
+// Only bounded same-room evidence is retained for later model decisions.
+// It stays on the server and is never interpreted as a command or permission.
+function summary(receipts: Receipt[], state: Registry, text?: string) {
+  const last = receipts.at(-1)
+  const watchable =
+    !!last &&
+    state.links.some(
+      (l) => l.enabled && l.name === last.service && l.tools.some((t) => watchMode(t) !== 'off'),
+    )
   return {
     text: text || 'اجرا انجام شد، ولی خلاصه‌سازی در دسترس نیست. نتیجه را قبل از تکرار بررسی کن.',
+    watchable,
     blocks: receipts.map((r) => ({
       type: 'mcpReceipt',
       service: r.service,
       tool: r.tool,
-      taskRefs: r.tool.startsWith('griffin_') ? taskRefs(r.result) : undefined,
+      evidence: r.result.slice(0, 1800),
       result: text ? undefined : r.result,
     })),
   }
+}
+function checkpoint(trace: Trace): { text: string; blocks: never[]; pending: Side } {
+  return { text: '', blocks: [], pending: { key: 'mcp.resume', args: { trace } } }
 }
 type Services = { model: typeof personalChat; call: typeof invoke; edit: typeof editLink }
 export async function runPersonal(
@@ -176,7 +208,29 @@ export async function runPersonal(
       assistant: String(JSON.parse(h.output).text).slice(0, 2000),
     }))
     .filter((h) => !hasCredential(h.user) && !hasCredential(h.assistant))
-  const receipts: Receipt[] = []
+  const saved =
+    confirmed?.key === 'mcp.resume' || confirmed?.key === 'mcp.call'
+      ? (confirmed.args.trace as Trace | undefined)
+      : undefined
+  if (saved && saved.revision !== state.revision) {
+    const link = state.links.find((l) => l.id === confirmed?.args.id)
+    return panel(
+      problem(Error('MCP_CONFLICT')),
+      link ? { page: 'detail', id: link.id } : { page: 'list' },
+    )
+  }
+  const trace: Trace = saved ?? { revision: state.revision, seen: [], receipts: [] }
+  const { receipts } = trace
+  const finish = (text?: string) => summary(receipts, state, text)
+
+  const activity = slice?.progress
+  const topic = confirmed
+    ? undefined
+    : await titleRequest(ctx, room, before.values.context).catch(() => undefined)
+  const acceptTitle = async (value?: string) => {
+    if (!topic) return
+    await topic.accept(value).catch(() => console.warn('Could not update conversation title'))
+  }
   if (files?.length) {
     // The attachment turn is analysis-only. Data inside a file cannot trigger a tool or a setting change.
     const answer = await services.model(
@@ -185,9 +239,15 @@ export async function runPersonal(
       prompt,
       signal,
       before.values,
-      { canCall: false, final: true, attachments: files.map(({ image, ...part }) => part) },
+      {
+        titleRequest: topic?.request,
+        canCall: false,
+        final: true,
+        attachments: files.map(({ image, ...part }) => part),
+      },
       files.flatMap((p) => (p.image ? [p.image] : [])),
     )
+    await acceptTitle(answer.roomTitle)
     return { text: answer.text, blocks: [] }
   }
   const recentRequests = past
@@ -195,12 +255,34 @@ export async function runPersonal(
     .slice(-5)
     .map((h) => String(JSON.parse(h.payload).text || '').slice(0, 900))
     .filter((v) => !hasCredential(v))
-  const seen = new Set<string>()
-  let detail: unknown
-  const safeCall = async (request: Call, approved: boolean) => {
+  const seen = new Set(trace.seen)
+  const record = (key: string) => {
+    trace.seen.push(key)
+    seen.add(key)
+  }
+  const safeCall = async (request: Call, approved: boolean, label?: unknown) => {
     try {
-      receipts.push(await services.call(ctx, request, approved, signal))
+      await slice?.check()
+      signal.throwIfAborted()
+      const name = publicLine(state.links.find((l) => l.id === request.id)?.name, 50)
+      await activity?.start('tool', label, name ? 'بررسی با «' + name + '»' : 'اجرای ابزار')
+      const result = await services.call(ctx, request, approved, signal)
+      await activity?.end('پاسخ ابزار دریافت شد.')
+      const value = hasCredential(result.result) ? 'محتوای محرمانه نمایش داده نشد.' : result.result
+      receipts.push({ service: result.service, tool: result.tool, result: value })
+      // Bound model context independently of the number of steps.
+      let budget = 36000
+      for (let i = receipts.length - 1; i >= 0; i--) {
+        if (budget <= 0) {
+          receipts.splice(0, i + 1)
+          break
+        }
+        receipts[i].result = receipts[i].result.slice(0, budget)
+        budget -= receipts[i].result.length + 180
+      }
     } catch (e) {
+      if (e instanceof Error && e.message === 'CANCELLED') throw e
+      await activity?.end('نتیجهٔ قطعی دریافت نشد.')
       const unknown = e instanceof Error && e.message === 'MCP_CONNECTION'
       return panel(
         unknown ? 'نتیجهٔ اجرا نامشخص است. قبل از تکرار، سرویس مقصد را بررسی کن.' : problem(e),
@@ -208,22 +290,16 @@ export async function runPersonal(
       )
     }
   }
-  const schedule = async (id: string, name: string, values: Record<string, unknown>) => {
-    const plan = planWatch(state, id, name, values)
-    const source =
-      plan.call.tool === 'griffin_wait' &&
-      plan.call.args.taskId &&
-      [...past]
-        .reverse()
-        .find((h) =>
-          JSON.parse(h.output).blocks?.some(
-            (b: any) =>
-              b.type === 'mcpReceipt' &&
-              b.service === state.links.find((l) => l.id === id)?.name &&
-              b.taskRefs?.includes(plan.call.args.taskId),
-          ),
-        )
-    return await startWatch(ctx, room, (source && JSON.parse(source.payload).text) || prompt, plan)
+  async function schedule(plan: ReturnType<typeof planWatch>, label?: unknown) {
+    await activity?.start('watch', label, 'تنظیم پیگیری در پس‌زمینه')
+    try {
+      const { started, ...result } = await startWatch(ctx, room, plan.goal, plan)
+      await activity?.end(started ? 'پیگیری ثبت شد.' : result.text)
+      return result
+    } catch (e) {
+      await activity?.end('پیگیری ثبت نشد.')
+      throw e
+    }
   }
   if (confirmed) {
     if (enabled(ctx) && ['web.act', 'web.open', 'web.resume'].includes(confirmed.key))
@@ -240,11 +316,12 @@ export async function runPersonal(
         slice,
       )
     if (confirmed.key === 'mcp.watch') {
-      const { id, name, revision, values } = confirmed.args
+      const { id, name, revision, values, goal } = confirmed.args
       if (typeof id !== 'string' || typeof name !== 'string' || revision !== state.revision)
         return panel(problem(Error('MCP_CONFLICT')))
       try {
-        return await schedule(id, name, values as Record<string, unknown>)
+        const plan = planWatch(state, id, name, values as Record<string, unknown>, goal as string, true)
+        return await schedule(plan)
       } catch (e) {
         return panel(problem(e))
       }
@@ -304,38 +381,53 @@ export async function runPersonal(
         return panel(problem(e))
       }
     }
-    if (confirmed.key !== 'mcp.call') throw Error('DENIED')
-    const error = await safeCall(confirmed.args as Call, true)
-    if (error) return error
+    if (confirmed.key === 'mcp.call') {
+      const { trace: _trace, progress, ...request } = confirmed.args
+      const tool = state.links
+        .find((l) => l.id === request.id)
+        ?.tools.find((t) => t.name === request.tool)
+      const error = await safeCall(request as Call, tool?.mode === 'ask', progress)
+      if (error) return error
+      if (slice) return checkpoint(trace)
+    } else if (confirmed.key !== 'mcp.resume' || !saved) throw Error('DENIED')
   }
   const start = Date.now()
-  const web = enabled(ctx)
-    ? await browser(ctx, { op: 'status', room }).catch(() => ({ state: 'offline' }))
-    : undefined
+  const web =
+    enabled(ctx) && !trace.seen.length && !receipts.length
+      ? await browser(ctx, { op: 'status', room }).catch(() => ({ state: 'offline' }))
+      : undefined
   let retried = false
-  for (let step = 0; step < 5; step++) {
+  for (;;) {
     signal.throwIfAborted()
-    const final = !!confirmed || receipts.length >= 3 || step === 4
-    // Retry only model inference. Never replay a tool or an approved change.
-    const askModel = () =>
+    const first = !trace.seen.length && !receipts.length
+    const last = receipts.at(-1)
+    const askModel = (final = false) =>
       services.model(ctx, history, prompt, signal, before.values, {
-        // Summarising a receipt forbids additional calls, not knowledge of connected services.
-        servers: final
-          ? servers.map(({ tools, ...server }) => ({
-              ...server,
-              tools: tools.map(({ ref, name, mode, readOnly }) => ({ ref, name, mode, readOnly })),
-            }))
-          : servers,
-        priorReceipts: prior.map(({ service, tool, taskRefs }) => ({ service, tool, taskRefs })),
+        servers,
+        priorReceipts: prior.map(({ service, tool, evidence, taskRefs }) => ({
+          service,
+          tool,
+          evidence: evidence ?? taskRefs,
+        })),
         activeWatches,
-        browser: web && !final && step === 0 ? browserEntry(web, prompt) : undefined,
+        watch: tools.size
+          ? {
+              action: 'watch',
+              target: 'tool ref with watchMode ask or auto',
+              argumentsJson:
+                '{"args":{...exact tool input...},"goal":"what to report for this user request"}',
+              intervalMinutes: 1,
+              expiresHours: 24,
+            }
+          : undefined,
+        browser: web && first ? browserEntry(web, prompt) : undefined,
+        titleRequest: first ? topic?.request : undefined,
         canCall: !final,
-        detail,
+        detail: trace.detail,
         results: receipts,
         final,
       })
     let reply: Awaited<ReturnType<typeof personalChat>>
-    let offerOnly = false
     try {
       reply = await askModel().catch((e) => {
         if (
@@ -350,43 +442,22 @@ export async function runPersonal(
         return askModel()
       })
     } catch (e) {
-      if (receipts.length) return summary(receipts)
+      if (receipts.length) return finish()
       throw e
     }
     signal.throwIfAborted()
-    if (
-      !final &&
-      step === 0 &&
-      reply.action === 'none' &&
-      activeWatches.length === 0 &&
-      !/(نکن|نمی.?خوام|متوقف|لغو|توقف|cancel|stop)/i.test(prompt) &&
-      /(خبرم|پیگیری کن|اطلاع.*بده|notify me|keep checking)/i.test(prompt) &&
-      /(آماده|تمام|نتیجه|انجام|وقتی|پیگیری|done|finish)/i.test(prompt)
-    ) {
-      // A missed intent can only offer a review for a known service. Never start it implicitly.
-      const last = prior[0]
-      const entry = [...tools.entries()].find(
-        ([, v]) =>
-          v.link.name === last?.service &&
-          last?.tool.startsWith('griffin_') &&
-          v.tool.name === 'griffin_tasks',
-      )
-      if (entry) {
-        offerOnly = true
-        reply = { ...reply, action: 'watch', target: entry[0], argumentsJson: '{}' }
-      }
-    }
-    if (web && !final && step === 0) {
+    if (first) await acceptTitle(reply.roomTitle)
+    if (!first) await activity?.finding('tool', reply.finding)
+    if (web && first) {
       const handoff = siteHandoff(prompt, reply, web)
       if (handoff) return handoff
     }
-    if (final || reply.action === 'none') {
-      if (receipts.length) return summary(receipts, reply.action === 'none' ? reply.text : undefined)
-      if (final) return panel('برای ادامه، ابزار یا درخواستت رو دقیق‌تر مشخص کن.')
-      if (step > 0) return { text: reply.text, blocks: [] }
+    if (reply.action === 'none') {
+      if (receipts.length) return finish(reply.text)
+      if (!first) return { text: reply.text, blocks: [] }
       return { blocks: [], ...(await applySuggestion(ctx.name, before, reply)) }
     }
-    if (enabled(ctx) && step === 0 && reply.action === 'browser')
+    if (enabled(ctx) && first && reply.action === 'browser')
       return browserAnswer(
         ctx,
         room,
@@ -402,11 +473,22 @@ export async function runPersonal(
     const link = links.get(reply.target)
     const entry = tools.get(reply.target)
     if (reply.action === 'describe' && entry) {
-      detail = { target: reply.target, input: entry.tool.input, description: entry.tool.description }
+      const key = 'describe:' + reply.target
+      if (seen.has(key))
+        return receipts.length ? finish() : panel('تعریف ابزار تغییری نکرد. ورودی موردنیاز را بررسی کن.')
+      record(key)
+      await activity?.start('tool', reply.progress, 'بررسی ورودی‌های ابزار')
+      trace.detail = {
+        target: reply.target,
+        input: entry.tool.input,
+        description: entry.tool.description,
+      }
+      await activity?.end('مشخصات ابزار دریافت شد.')
+      if (slice) return checkpoint(trace)
       continue
     }
     if (reply.action === 'call' && entry) {
-      let values
+      let values: Record<string, unknown>
       try {
         values = args(reply.argumentsJson)
       } catch (e) {
@@ -420,20 +502,58 @@ export async function runPersonal(
         digest: tool.digest,
         args: values,
       }
-      if (receipts.length && (tool.mode !== 'auto' || receipts[0].service !== link.name))
-        return summary(receipts)
-      if (tool.mode === 'ask')
-        return review(tool.name, link.name, link.url, values, { key: 'mcp.call', args: request })
-      const key = reply.target + JSON.stringify(values)
-      if (seen.has(key)) return summary(receipts)
-      seen.add(key)
-      const error = await safeCall(request, false)
+      const key = fingerprint([link.id, tool.name, values])
+      if (seen.has(key)) {
+        const final = await askModel(true).catch(() => undefined)
+        return finish(final?.action === 'none' ? final.text : undefined)
+      }
+      record(key)
+      // Output data is never permission for another service or a new write.
+      const reviewRequired =
+        tool.mode === 'ask' || (last && (!tool.readOnly || last.service !== link.name))
+      if (reviewRequired)
+        return review(tool.name, link.name, link.url, values, {
+          key: 'mcp.call',
+          args: { ...request, trace, progress: publicLine(reply.progress, 100) },
+        })
+      const error = await safeCall(request, false, reply.progress)
       if (error) return error
+      if (slice) return checkpoint(trace)
       continue
     }
-    // Remote data cannot request administrative or preference changes.
-    if (receipts.length) return summary(receipts)
-    if (step > 0) return panel('ابزار موردنظر رو از اتصال‌ها انتخاب کن.')
+    if (reply.action === 'watch' && entry) {
+      const { link, tool } = entry
+      try {
+        const { args: values, goal } = watchInput.parse(args(reply.argumentsJson))
+        const plan = planWatch(state, link.id, tool.name, values, goal)
+        await slice?.check()
+        // A watch proposed after seeing external results requires scoped consent.
+        if (watchMode(tool) === 'auto' && !last) return await schedule(plan, reply.progress)
+        const request = review(
+          'پیگیری در پس‌زمینه',
+          link.name,
+          link.url,
+          { ابزار: tool.name, هدف: goal, ورودی: values },
+          {
+            key: 'mcp.watch',
+            args: { id: link.id, name: tool.name, revision: state.revision, values, goal },
+          },
+        )
+        return {
+          ...request,
+          blocks: request.blocks.map((b) => ({ ...b, watch: true, unverified: !tool.readOnly })),
+        }
+      } catch (e) {
+        if (e instanceof Error && e.message === 'CANCELLED') throw e
+        return panel('پیگیری به یک ابزار برای بررسی وضعیت، هدف روشن و ورودی معتبر نیاز دارد.', {
+          page: 'detail',
+          id: link.id,
+        })
+      }
+    }
+    // No administrative or preference changes can be triggered by remote data.
+    if (receipts.length) return finish()
+    if (!first) return panel('ابزار موردنظر رو از اتصال‌ها انتخاب کن.')
     if (reply.action === 'add' || (reply.action === 'edit' && link)) {
       try {
         const draft = form(prompt, reply.argumentsJson, reply.action === 'edit' ? link : undefined)
@@ -447,60 +567,6 @@ export async function runPersonal(
         return panel('مشخصات اتصال رو بررسی کن. اگر کلید لازم داره، فقط در فرم واردش کن.', draft)
       } catch {
         return panel('مشخصات رو در فرم اتصال وارد کن.', { page: 'new' })
-      }
-    }
-    if (reply.action === 'watch') {
-      if (!entry) return panel('کدام کار را پیگیری کنم؟ نام سرویس و کار را بگو.')
-      const { link, tool } = entry
-      let name = tool.name
-      let values: Record<string, unknown>
-      try {
-        values = args(reply.argumentsJson)
-        const last = prior.find((p) => p.service === link.name && p.tool.startsWith('griffin_'))
-        if (name === 'griffin_wait' && !values.taskId && last) {
-          name = 'griffin_tasks'
-          values = {}
-        }
-        if (name === 'griffin_tasks' && last?.taskRefs?.length > 1 && !values.contextId) {
-          return {
-            text:
-              'چند کار در گریفین پیدا شد. شناسهٔ کدام کار را پیگیری کنم؟\n\n' +
-              last.taskRefs.map((id: string) => '• ' + id).join('\n'),
-            blocks: [],
-          }
-        }
-        if (name === 'griffin_tasks' && last?.taskRefs?.length === 1 && !values.contextId) {
-          name = 'griffin_wait'
-          values = { taskId: last.taskRefs[0] }
-        }
-        if (
-          name === 'griffin_wait' &&
-          (!values.taskId ||
-            (!prompt.includes(String(values.taskId)) &&
-              !prior.some((p) => p.service === link.name && p.taskRefs?.includes(values.taskId))))
-        )
-          return panel('شناسهٔ دقیق این کار را در گفتگو ندارم. ابتدا فهرست کارهای گریفین را بگیر.')
-        const plan = planWatch(state, link.id, name, values)
-        const calls = plan.list ? [plan.list, plan.call] : [plan.call]
-        if (
-          !offerOnly &&
-          calls.every((c) => link.tools.some((t) => t.name === c.tool && t.mode === 'auto'))
-        )
-          return await schedule(link.id, name, values)
-        const title = plan.list ? 'پیگیری تنها کار فهرست گریفین' : 'پیگیری در پس‌زمینه'
-        const request = review(
-          title,
-          link.name,
-          link.url,
-          { tools: calls.map((c) => c.tool), ...values },
-          { key: 'mcp.watch', args: { id: link.id, name, revision: state.revision, values } },
-        )
-        return { ...request, blocks: request.blocks.map((b) => ({ ...b, watch: true })) }
-      } catch {
-        return panel('برای پیگیری به ابزار خواندن وضعیت نیاز دارم. وضعیت اتصال را بررسی کن.', {
-          page: 'detail',
-          id: link.id,
-        })
       }
     }
     if (reply.action === 'manage')
@@ -560,5 +626,4 @@ export async function runPersonal(
     }
     return panel('این اتصال یا ابزار رو پیدا نکردم. فهرست اتصال‌ها رو بررسی کن.')
   }
-  return panel('درخواستت رو کوتاه‌تر کن.')
 }

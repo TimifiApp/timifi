@@ -60,8 +60,8 @@ export function filterTools(tools: McpTool[], query: string, mode: Mode | 'all')
 export function reviewBlock(job: Job) {
   const block = job.output?.blocks?.find((b) => b.type === 'mcpReview')
   if (!block) return
-  // Browser decisions are scoped to the exact action, not the card schema.
-  if (block.browser)
+  // Each step in a chain has its own approval version.
+  if (block.browser || block.scoped)
     return job.status === 'review' && job.version === job.until && job.version > 1 ? block : undefined
   return job.version === 1 ? block : undefined
 }

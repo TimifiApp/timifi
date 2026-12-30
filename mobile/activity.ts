@@ -24,6 +24,8 @@ const order = { review: 0, result: 1, live: 2, watch: 3 }
 const compare = (a: Activity, b: Activity) => order[a.kind] - order[b.kind] || b.changed - a.changed
 export function activity(jobs: Job[], reviews: Job[], watches: WatchItem[], current: string) {
   const entries: Activity[] = []
+  const titles = new Map<string, string>()
+  for (const j of jobs) if (j.roomTitle) titles.set(j.room, j.roomTitle)
   for (const j of [
     ...reviews,
     ...jobs.filter((j) => ['queued', 'approved', 'running', 'writing'].includes(j.status)),
@@ -32,7 +34,7 @@ export function activity(jobs: Job[], reviews: Job[], watches: WatchItem[], curr
     entries.push({
       room: j.room,
       kind: j.status === 'review' ? 'review' : 'live',
-      title: j.input,
+      title: titles.get(j.room) || j.input,
       changed: j.created,
       service: block?.service,
       count: 1,
@@ -52,7 +54,7 @@ export function activity(jobs: Job[], reviews: Job[], watches: WatchItem[], curr
       .at(-1)
     entries.push({
       room: w.room,
-      title: source?.input || w.title || w.service,
+      title: titles.get(w.room) || source?.input || w.title || w.service,
       kind: w.active ? 'watch' : 'result',
       service: w.service,
       changed: w.active ? w.created : w.changed,

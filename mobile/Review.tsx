@@ -165,7 +165,7 @@ export function Review({ job, disabled, decide, context }: Props) {
                   return (
                     <View key={k} style={{ gap: 4 }}>
                       <T selectable style={[s.sub, ltr]}>
-                        {block.watch && k === 'tools' ? 'ابزارهای بررسی' : k}
+                        {k}
                       </T>
                       <T selectable style={[{ color: ink, lineHeight: 23 }, !/[آ-ی]/.test(text) && ltr]}>
                         {text}
@@ -189,7 +189,9 @@ export function Review({ job, disabled, decide, context }: Props) {
           {expired
             ? 'برای ادامه، درخواست را دوباره بفرست.'
             : block.watch
-              ? 'هر دقیقه تا ۲۴ ساعت، حتی با بسته بودن برنامه. نتیجه در همین گفتگو می‌آید. پیگیری از بخش زنگ قابل توقف است.'
+              ? (block.unverified
+                  ? 'سرویس فقط‌خواندنی بودن ابزار را اعلام نکرده. فقط اگر مطمئنی اجرای تکراری تغییری ایجاد نمی‌کند، تأیید کن. '
+                  : '') + 'فقط همین ابزار و ورودی، هر دقیقه تا ۲۴ ساعت. از بخش زنگ می‌توانی متوقفش کنی.'
               : block.browser
                 ? 'با تأیید این مرحله، دستیار بررسی سایت را خودش ادامه می‌دهد.'
                 : call

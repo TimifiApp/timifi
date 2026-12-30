@@ -16,6 +16,16 @@ function plain(value: string) {
     .replace(/\s+/g, ' ')
     .trim()
 }
+export function threadTitle(thread: Job[]) {
+  const titled = thread.filter((j) => j.roomTitle)
+  const chosen = titled.filter((j) => j.titleManual).at(-1) || titled.at(-1)
+  if (chosen?.roomTitle) return chosen.roomTitle
+  const first =
+    thread.find(
+      (j) => !j.output?.notification && !/^(سلام|درود|hi|hello|خوبی)[!؟.\s]*$/iu.test(j.input.trim()),
+    ) || thread[0]
+  return (first && plain(first.input).slice(0, 72)) || 'گفتگوی تازه'
+}
 export function conversationIndex(jobs: Job[], query: string, now = Date.now()) {
   const groups = new Map<string, Job[]>()
   const needle = normalize(query)
@@ -29,22 +39,19 @@ export function conversationIndex(jobs: Job[], query: string, now = Date.now()) 
   for (const [room, thread] of groups) {
     thread.sort((a, b) => a.created - b.created)
     const last = thread[thread.length - 1]
-    const first =
-      thread.find(
-        (j) => !j.output?.notification && !/^(سلام|درود|hi|hello|خوبی)[!؟.\s]*$/iu.test(j.input.trim()),
-      ) || thread[0]
-    const title = plain(first.input) || 'گفتگو'
+    const title = threadTitle(thread)
     let preview = plain(last.output?.text || last.input)
     if (needle) {
       const hit = thread.find(
         (j) => normalize(j.input).includes(needle) || normalize(j.output?.text || '').includes(needle),
       )
-      if (!hit) continue
-      preview = plain(
-        normalize(hit.input).includes(needle) && hit !== first
-          ? hit.input
-          : hit.output?.text || hit.input,
-      )
+      if (!hit && !normalize(title).includes(needle)) continue
+      if (hit)
+        preview = plain(
+          normalize(hit.input).includes(needle) && plain(hit.input) !== title
+            ? hit.input
+            : hit.output?.text || hit.input,
+        )
     }
     const days = Math.round((midnight - new Date(last.created).setHours(0, 0, 0, 0)) / 86400000)
     const group = days <= 0 ? 0 : days === 1 ? 1 : days < 7 ? 2 : days < 30 ? 3 : 4

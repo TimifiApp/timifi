@@ -1,68 +1,77 @@
 import { randomUUID } from 'node:crypto'
 import { context, type Ctx } from './config.ts'
-import { hash, one, rows } from './db.ts'
-import { isPersonal } from './personal.ts'
+import { one, rows } from './db.ts'
+import { fingerprint as digestOf, observation } from './toolData.ts'
+import { settingsFor } from './preferences.ts'
+import { isPersonal, personalChat } from './personal.ts'
 import { invoke, registry, hasCredential, type Call, type Registry } from './personalLinks.ts'
 import { notify } from './push.ts'
 
-type State = { call: Call; list?: Call; baseline?: string; failures: number; checks: number }
-const minute = 60000,
-  day = 1440 * minute
-const validId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,150}$/.test(v)
-const parse = (raw: string) => {
-  try {
-    return JSON.parse(raw)
-  } catch {
-    return null
-  }
+type WatchTool = Registry['links'][number]['tools'][number]
+type State = {
+  call: Call
+  goal: string
+  approved: boolean
+  baseline?: string
+  previous?: string
+  failures: number
+  checks: number
 }
-export function taskRefs(raw: string): string[] {
-  const value = parse(raw)
-  const list = Array.isArray(value?.tasks) ? value.tasks : [value]
-  return list
-    .slice(0, 12)
-    .map((t: any) => t?.taskId)
-    .filter(validId)
+const minute = 60000,
+  day = 1440 * minute,
+  lease = 4 * minute
+export function watchMode(t: WatchTool) {
+  if (t.mode === 'off' || t.noRepeat) return 'off'
+  return t.readOnly && t.mode === 'auto' ? 'auto' : 'ask'
 }
 export function planWatch(
   state: Registry,
   id: string,
   name: string,
   args: Record<string, unknown>,
+  goal: string,
+  approved = false,
 ): State {
   const link = state.links.find((l) => l.id === id && l.enabled)
-  if (!link || hasCredential(JSON.stringify(args))) throw Error('MCP_OFF')
-  function bind(tool: string, params: Record<string, unknown>) {
-    const t = link!.tools.find((t) => t.name === tool && t.mode !== 'off')
-    if (
-      !t ||
-      (!t.readOnly && !['griffin_tasks', 'griffin_wait'].includes(tool)) ||
-      ['griffin_send', 'griffin_cancel', 'griffin_reply'].includes(tool)
-    )
-      throw Error('MCP_OFF')
-    return { id, revision: state.revision, tool, digest: t.digest, args: params }
+  const tool = link?.tools.find((t) => t.name === name)
+  if (!tool || watchMode(tool) === 'off') throw Error('MCP_OFF')
+  if (
+    !args ||
+    typeof args !== 'object' ||
+    Array.isArray(args) ||
+    !goal?.trim() ||
+    goal.length > 600 ||
+    hasCredential(JSON.stringify([args, goal]))
+  )
+    throw Error('MCP_ARGS')
+  return {
+    call: { id, revision: state.revision, tool: name, digest: tool.digest, args, recurring: true },
+    goal,
+    approved,
+    failures: 0,
+    checks: 0,
   }
-  const base = { failures: 0, checks: 0 }
-  if (name === 'griffin_wait') {
-    if (!validId(args.taskId)) throw Error('MCP_ARGS')
-    return { ...base, call: bind(name, { taskId: args.taskId, waitSec: 1 }) }
-  }
-  if (name === 'griffin_tasks') {
-    if (
-      Object.keys(args).some((k) => k !== 'contextId') ||
-      ('contextId' in args && !validId(args.contextId))
-    )
-      throw Error('MCP_ARGS')
-    return { ...base, list: bind(name, args), call: bind('griffin_wait', { waitSec: 1 }) }
-  }
-  return { ...base, call: bind(name, args) }
+}
+function validate(state: Registry, plan: State) {
+  const link = state.links.find((l) => l.id === plan.call.id && l.enabled)
+  const tool = link?.tools.find((t) => t.name === plan.call.tool)
+  if (
+    !link ||
+    !tool ||
+    !plan.call.recurring ||
+    state.revision !== plan.call.revision ||
+    tool.digest !== plan.call.digest ||
+    watchMode(tool) === 'off' ||
+    (watchMode(tool) === 'ask' && !plan.approved)
+  )
+    throw Error('MCP_CONFLICT')
+  return { link, tool }
 }
 export async function startWatch(ctx: Ctx, room: string, title: string, plan: State) {
   if (!isPersonal(ctx)) throw Error('DENIED')
   const state = await registry(ctx)
-  const link = state.links.find((l) => l.id === plan.call.id && l.enabled)
-  if (!link || state.revision !== plan.call.revision) throw Error('MCP_CONFLICT')
-  const fingerprint = hash(JSON.stringify([link.id, plan.call.tool, plan.call.args, plan.list?.args]))
+  const { link } = validate(state, plan)
+  const fingerprint = digestOf([link.id, plan.call.tool, plan.call.args, plan.goal])
   const now = Date.now()
   const item = await one(
     "INSERT INTO watches(id,account,generation,room,service,title,body,created,until_at,next_at,changed,status,fingerprint) SELECT ?,?,?,?,?,?,?,?,?,?,?,'active',? WHERE (SELECT count(*) FROM watches WHERE account=? AND generation=? AND status='active')<8 ON CONFLICT DO NOTHING RETURNING id",
@@ -83,6 +92,7 @@ export async function startWatch(ctx: Ctx, room: string, title: string, plan: St
   )
   if (item)
     return {
+      started: true,
       text:
         'پیگیری «' +
         link.name +
@@ -98,6 +108,7 @@ export async function startWatch(ctx: Ctx, room: string, title: string, plan: St
     fingerprint,
   )
   return {
+    started: false,
     text: existing ? 'این پیگیری از قبل فعال است.' : '۸ پیگیری فعال داری. برای شروع، یکی را متوقف کن.',
     blocks: [],
     tracking: true,
@@ -167,47 +178,42 @@ export async function editWatch(ctx: Ctx, id: string, action: 'cancel' | 'seen')
       ctx.generation,
     )
 }
-function outcome(raw: string, body: State) {
-  const value = parse(raw)
-  const state = String(value?.state ?? value?.status?.state ?? value?.status ?? '')
-    .toLowerCase()
-    .replace(/_/g, '-')
-  const result =
-    value?.answer ?? value?.question ?? value?.message ?? value?.result ?? value?.output ?? value?.error
-  const clean = (typeof result === 'string' ? result : JSON.stringify(result ?? value) || raw)
-    .trim()
-    .slice(0, 11500)
-  if (
-    [
-      'working',
-      'running',
-      'queued',
-      'pending',
-      'processing',
-      'submitted',
-      'in-progress',
-      'waiting',
-      'started',
-    ].includes(state)
-  )
-    return
-  if (['auth-required', 'input-required', 'requires-action', 'requires-input'].includes(state))
-    return 'این کار به اقدام تو نیاز دارد.\n\n' + (result ? clean : 'وضعیت سرویس را بررسی کن.')
-  if (['failed', 'cancelled', 'canceled', 'rejected', 'error', 'expired'].includes(state))
-    return 'کار با موفقیت تمام نشد.\n\n' + clean
-  if (['completed', 'done', 'finished', 'success', 'succeeded', 'ready', 'complete'].includes(state))
-    return 'نتیجه آماده است.\n\n' + clean
-  if (body.call.tool === 'griffin_wait') throw Error('STATE')
-  const digest = hash(raw)
-  if (body.baseline && body.baseline !== digest)
-    return 'نتیجه تغییر کرد.\n\n' + (value ? clean : raw.slice(0, 11500))
+// Only the selected, fixed read can run. The evaluator has no tool loop and
+// cannot modify the schedule, its arguments, account, or notification target.
+async function outcome(
+  ctx: Ctx,
+  body: State,
+  raw: string,
+  model: typeof personalChat,
+  signal: AbortSignal,
+) {
+  if (hasCredential(raw)) return 'پاسخ شامل اطلاعات محرمانه است. نتیجه را در سرویس اصلی ببین.'
+  const digest = observation(raw)
+  if (digest === body.baseline) return
+  const { values } = await settingsFor(ctx.name)
+  const answer = await model(ctx, [], body.goal, signal, values, {
+    watchCheck: { tool: body.call.tool, args: body.call.args, previous: body.previous, current: raw },
+    servers: [],
+    results: [],
+    canCall: false,
+    final: true,
+  })
+  if (answer.action !== 'none' || !['pending', 'notify'].includes(answer.target) || !answer.text.trim())
+    throw Error('OUTPUT')
+  if (answer.target === 'notify') return answer.text.slice(0, 11500)
   body.baseline = digest
+  body.previous = raw.slice(0, 3200)
 }
-export async function watchStep(now = Date.now(), execute = invoke, send = notify) {
+export async function watchStep(
+  now = Date.now(),
+  execute = invoke,
+  send = notify,
+  model = personalChat,
+) {
   // A lease and an idempotent inbox insert allow a worker restart at either boundary.
   const w = await one(
     "UPDATE watches SET next_at=? WHERE id=(SELECT id FROM watches WHERE status IN ('active','ready') AND next_at<=? ORDER BY next_at LIMIT 1) AND next_at<=? AND status IN ('active','ready') RETURNING *",
-    now + minute,
+    now + lease,
     now,
     now,
   )
@@ -225,36 +231,23 @@ export async function watchStep(now = Date.now(), execute = invoke, send = notif
       message = 'مهلت ۲۴ ساعتهٔ پیگیری تمام شد. هنوز نتیجهٔ قطعی دریافت نکردم.'
     else
       try {
-        const live = await registry(ctx)
-        const signal = AbortSignal.timeout(45000)
-        async function call(request: Call) {
-          const link = live.links.find((l) => l.id === request.id && l.enabled)
-          const tool = link?.tools.find((t) => t.name === request.tool)
-          if (
-            !tool ||
-            tool.mode === 'off' ||
-            tool.digest !== request.digest ||
-            live.revision !== request.revision
-          )
-            throw Error('MCP_CONFLICT')
-          return (await execute(ctx, request, tool.mode === 'ask', signal)).result
-        }
-        if (body.list) {
-          const ids = taskRefs(await call(body.list))
-          if (ids.length !== 1) message = 'کار مشخصی پیدا نکردم. شناسهٔ همان کار را بفرست تا پیگیری کنم.'
-          else {
-            body.call.args.taskId = ids[0]
-            delete body.list
-          }
-        }
-        if (!message) {
-          const raw = await call(body.call)
-          if (body.call.tool === 'griffin_wait' && parse(raw)?.taskId !== body.call.args.taskId)
-            throw Error('STATE')
-          message = outcome(raw, body)
-        }
+        const { tool } = validate(await registry(ctx), body)
+        const signal = AbortSignal.timeout(180000)
+        const active = async () =>
+          !!(await one(
+            "SELECT 1 FROM watches WHERE id=? AND status='active' AND next_at=?",
+            w.id,
+            now + lease,
+          ))
+        if (!(await active())) return true
+        const result = await execute(ctx, body.call, tool.mode === 'ask', signal)
+        if (!(await active())) return true
+        validate(await registry(ctx), body)
+        message = await outcome(ctx, body, result.result, model, signal)
+        validate(await registry(ctx), body)
         body.failures = 0
       } catch (e) {
+        message = undefined
         const reason = e instanceof Error ? e.message : ''
         if (
           ['MCP_CONFLICT', 'MCP_OFF', 'MCP_CHANGED', 'MCP_AUTH', 'DENIED', 'MCP_ARGS'].includes(reason)
@@ -271,7 +264,7 @@ export async function watchStep(now = Date.now(), execute = invoke, send = notif
         now,
         now + minute,
         w.id,
-        now + minute,
+        now + lease,
       )
       return true
     }
@@ -281,7 +274,7 @@ export async function watchStep(now = Date.now(), execute = invoke, send = notif
       message,
       now,
       w.id,
-      now + minute,
+      now + lease,
     )
     if (!done) return true
   }

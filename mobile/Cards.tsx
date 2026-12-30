@@ -1,3 +1,4 @@
+import { DataTable } from './DataTable'
 import { Review } from './Review'
 import { reviewBlock } from './permissionRules'
 import React, { useState } from 'react'
@@ -116,28 +117,7 @@ function Inventory({
   )
 }
 function Grid({ headers, rows }: { headers: string[]; rows: string[][] }) {
-  return (
-    <ScrollView horizontal showsHorizontalScrollIndicator>
-      <View style={{ minWidth: 260 }}>
-        {[headers, ...rows].map((line, i) => (
-          <View
-            key={i}
-            style={[s.row, s.sep, { gap: 0, backgroundColor: i ? '#fff' : '#f1f6f3', borderRadius: 10 }]}
-          >
-            {line.map((v, k) => (
-              <T
-                key={k}
-                bold={!i}
-                style={{ width: headers.length === 3 ? 90 : 122, paddingHorizontal: 5, fontSize: 13 }}
-              >
-                {fa(v)}
-              </T>
-            ))}
-          </View>
-        ))}
-      </View>
-    </ScrollView>
-  )
+  return <DataTable rows={[headers, ...rows].map((row) => row.map(fa))} size={13} compact />
 }
 function Chart({ points, unit }: { points: { label: string; value: number }[]; unit: string }) {
   const [asGrid, toggle] = useState(false)
@@ -248,6 +228,7 @@ export function Cards({ job, disabled, send, decide }: Props) {
   return (
     <View style={s.card}>
       {output.blocks.map((b, i) => {
+        if (b.type === 'mcpReceipt' && !b.result && job.progress?.length) return null
         if (b.type === 'mcpReceipt')
           return (
             <View key={i} style={{ gap: 6 }}>

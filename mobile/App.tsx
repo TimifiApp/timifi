@@ -1,3 +1,6 @@
+import { ConversationTitle } from './ConversationTitle'
+import { threadTitle } from './conversationIndex'
+import { WorkProgress } from './WorkProgress'
 import { Accent, heading, colors, personal, primary, customer } from './identity'
 import { AvatarContext } from './Companions'
 import { RichText, Copy } from './RichText'
@@ -307,7 +310,6 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   }, [!!prefs, room, site, dialog, token])
   const options = prefs?.values
   const assistantName = options?.assistantName || (personal ? 'تیمیفی' : customer?.name || me.store)
-  const assistantTitle = options?.assistantTitle || me.assistant
   const green = options ? colors[options.accent] : primary
   const size = heading[options?.fontSize || 'medium']
   const enter = options?.enterToSend ?? true
@@ -417,6 +419,14 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const apiCall = <T,>(path: string, body?: unknown) => api<T>(path, token, body)
   const update = (j: Job) =>
     save((old) => [...old.filter((x) => x.id !== j.id), j].sort((a, b) => a.created - b.created))
+  async function renameRoom(title: string) {
+    const change = await apiCall<{ roomTitle: string; titleManual: true }>('rooms/' + room + '/title', {
+      title,
+    })
+    const patch = (list: Job[]) => list.map((j) => (j.room === room ? { ...j, ...change } : j))
+    save(patch)
+    extend((prev) => ({ ...prev, list: patch(prev.list) }))
+  }
   const dismiss = () => show('')
   async function problem(e: unknown) {
     if (e instanceof NetworkError && e.status === 401) {
@@ -534,7 +544,14 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     })
   useEffect(() => {
     if (items.length) bottom()
-  }, [room, items.length, items.at(-1)?.status, kbd])
+  }, [
+    room,
+    items.length,
+    items.at(-1)?.status,
+    items.at(-1)?.progress?.at(-1)?.n,
+    items.at(-1)?.progress?.at(-1)?.result,
+    kbd,
+  ])
   const disabled = busy || items.some(live)
   function dictate() {
     if (disabled) return
@@ -627,11 +644,13 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       working(false)
     }
   }
-  async function stopBrowser(job: Job) {
-    if (lock.current || !job.browsing) return
+  async function stopWork(job: Job) {
+    if (lock.current || (!job.browsing && !job.usingTools)) return
     lock.current = true
     try {
-      update(await apiCall<Job>('jobs/' + job.id + '/stop-browser', {}))
+      update(
+        await apiCall<Job>('jobs/' + job.id + (job.usingTools ? '/stop-tools' : '/stop-browser'), {}),
+      )
     } catch (e) {
       if (!(e instanceof NetworkError && e.status === 409)) await problem(e)
     } finally {
@@ -775,6 +794,11 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const conversations = (side: boolean) => (
     <Conversations
       key={me.scope}
+      assistantName={assistantName}
+      account={() => {
+        Keyboard.dismiss()
+        show('account')
+      }}
       docked={side}
       size={panelWidth}
       disabled={voice || busy}
@@ -808,28 +832,30 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                 },
               ]}
             >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="حساب من"
-                disabled={voice}
-                style={[s.row, { flex: 1, minWidth: 0, gap: small ? 4 : 9 }]}
-                onPress={() => {
-                  Keyboard.dismiss()
-                  show('account')
-                }}
-              >
-                <View style={[styles.mark, { backgroundColor: green + '0D' }]}>
+              {personal ? (
+                <ConversationTitle
+                  key={room}
+                  title={threadTitle(items)}
+                  editable={!voice && items.some((j) => j.status !== 'sending')}
+                  rename={renameRoom}
+                />
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="حساب من"
+                  disabled={voice}
+                  style={[s.row, { flex: 1, minWidth: 0 }]}
+                  onPress={() => {
+                    Keyboard.dismiss()
+                    show('account')
+                  }}
+                >
                   <Hero size={29} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <T bold numberOfLines={1} style={{ fontSize: 16 }}>
+                  <T bold numberOfLines={1} style={{ fontSize: 16, flexShrink: 1 }}>
                     {assistantName}
                   </T>
-                  <T numberOfLines={1} style={{ color: dim, fontSize: 12 }}>
-                    {assistantTitle}
-                  </T>
-                </View>
-              </Pressable>
+                </Pressable>
+              )}
               {prefs && (
                 <WatchCenter
                   key={me.scope}
@@ -991,6 +1017,11 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                     >
                       {voice ? voiceTitle : 'چطور کمکت کنم؟'}
                     </T>
+                    {personal && !docked && !voice && (
+                      <T numberOfLines={1} style={{ fontSize: 14, color: dim, marginTop: 4 }}>
+                        {assistantName}
+                      </T>
+                    )}
                     {!!ongoing.length && (
                       <ActivityList
                         items={ongoing}
@@ -1061,49 +1092,12 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                       </View>
                     )}
                     <View style={{ gap: 8 }}>
-                      <View style={s.row}>
-                        <Hero size={23} />
-                        <T bold numberOfLines={1} style={{ fontSize: 14, color: green, flexShrink: 1 }}>
-                          {personal ? assistantName : customer?.name || me.assistant}
-                        </T>
-                        {(live(j) || j.status === 'sending') && (
-                          <>
-                            <ActivityIndicator color={green} size="small" />
-                            <T accessibilityLiveRegion="polite" style={s.sub}>
-                              {j.browsing
-                                ? 'در حال بررسی سایت…'
-                                : j.status === 'sending'
-                                  ? 'در حال ارسال…'
-                                  : 'در حال پاسخ…'}
-                            </T>
-                            {j.browsing && (
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="توقف بررسی سایت"
-                                onPress={() => void stopBrowser(j)}
-                                hitSlop={6}
-                                style={({ pressed }) => ({
-                                  width: 32,
-                                  height: 32,
-                                  borderRadius: 16,
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  backgroundColor: green + (pressed ? '27' : '10'),
-                                })}
-                              >
-                                <View
-                                  style={{
-                                    width: 11,
-                                    height: 11,
-                                    borderRadius: 3,
-                                    backgroundColor: green,
-                                  }}
-                                />
-                              </Pressable>
-                            )}
-                          </>
-                        )}
-                      </View>
+                      <WorkProgress
+                        key={j.id + '-' + (live(j) ? 'live' : 'past')}
+                        job={j}
+                        live={live(j) || j.status === 'sending'}
+                        stop={() => void stopWork(j)}
+                      />
                       {!!j.output?.text && !reviewBlock(j) && (
                         <>
                           <RichText body={j.output.text} size={size} />
@@ -1115,11 +1109,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                             {prefs &&
                               j.id === items.at(-1)?.id &&
                               !j.output.tracking &&
-                              j.output.blocks?.some(
-                                (b) =>
-                                  b.type === 'mcpReceipt' &&
-                                  ['griffin_tasks', 'griffin_send', 'griffin_wait'].includes(b.tool),
-                              ) && (
+                              j.output.watchable && (
                                 <Btn
                                   label="پیگیری در پس‌زمینه"
                                   icon="clock"
@@ -1127,7 +1117,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                   go={() =>
                                     send({
                                       kind: 'text',
-                                      text: 'همین کار در گریفین رو در پس‌زمینه پیگیری کن و وقتی نتیجه آماده شد خبرم کن.',
+                                      text: 'همین مورد رو در پس‌زمینه پیگیری کن و نتیجه رو در همین گفتگو بهم خبر بده.',
                                     })
                                   }
                                 />

@@ -12,12 +12,14 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Accent } from './identity'
-import { Btn, T, s, dim, ink, Icon } from './kit'
+import { Btn, T, s, dim, ink, Icon, Hero } from './kit'
 import { activity, type WatchItem } from './activity'
 import { buckets, conversationIndex } from './conversationIndex'
 import { uuid, type Job } from './net'
 
 type Props = {
+  assistantName: string
+  account: () => void
   docked: boolean
   size: number
   room: string
@@ -41,6 +43,8 @@ const date = (ts: number, today: boolean) =>
     today ? { hour: '2-digit', minute: '2-digit', hour12: false } : { day: 'numeric', month: 'short' },
   )
 export function Conversations({
+  assistantName,
+  account,
   docked,
   size,
   room,
@@ -103,9 +107,32 @@ export function Conversations({
   const body = (
     <View style={{ flex: 1, backgroundColor: '#F7F8FB', paddingTop: docked ? 6 : 8 }}>
       <View style={[s.row, { paddingHorizontal: 11, gap: 2, paddingBottom: 7 }]}>
-        <T bold style={{ flex: 1, fontSize: 18, paddingRight: 4 }}>
-          گفتگوها
-        </T>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="حساب من"
+          disabled={disabled}
+          onPress={account}
+          style={({ pressed }) => [
+            s.row,
+            { gap: 8, flex: 1, minWidth: 0, minHeight: 39, opacity: pressed ? 0.6 : 1 },
+          ]}
+        >
+          <View
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 12,
+              backgroundColor: accent + '0D',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Hero size={24} />
+          </View>
+          <T bold numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 25 }}>
+            {assistantName}
+          </T>
+        </Pressable>
         {control('search', 'جست‌وجو', () => (searching ? clear() : show(true)), searching)}
         {control(docked ? 'panel' : 'close', docked ? 'جمع کردن گفتگوها' : 'بستن گفتگوها', close)}
       </View>

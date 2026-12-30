@@ -1,3 +1,4 @@
+import { activityLog } from './progress.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { init, one, rows } from './db.ts'
 import { context } from './config.ts'
@@ -25,6 +26,17 @@ export async function step(execute: typeof run = run) {
     now,
   )
   if (!job) return false
+  const continuation = (key?: string) => key === 'web.resume' || key === 'mcp.resume'
+  const progress = activityLog(job.output, async (partial) => {
+    const written = await one(
+      'UPDATE jobs SET output=? WHERE id=? AND status=? AND changed=? RETURNING id',
+      partial,
+      job.id,
+      job.status,
+      job.changed,
+    )
+    if (!written) throw Error('CANCELLED')
+  })
   const writing = job.status === 'writing'
   try {
     const ctx = context(job.account)
@@ -32,9 +44,9 @@ export async function step(execute: typeof run = run) {
       throw Error('DENIED')
     const saved = job.pending ? JSON.parse(job.pending) : null
     const resuming = !!saved && !writing
-    if (resuming && (!isPersonal(ctx) || saved.key !== 'web.resume')) throw Error('DENIED')
-    if (writing && saved?.key === 'web.resume') throw Error('DENIED')
-    // This deadline protects one provider call and the browser RPCs in its slice,
+    if (resuming && (!isPersonal(ctx) || !continuation(saved.key))) throw Error('DENIED')
+    if (writing && continuation(saved?.key)) throw Error('DENIED')
+    // This deadline protects one provider call and the tool calls in its slice,
     // not the lifetime of the user's task.
     const signal = AbortSignal.timeout(resuming ? 195000 : isPersonal(ctx) ? 165000 : 45000)
     const check = async () => {
@@ -56,19 +68,20 @@ export async function step(execute: typeof run = run) {
       isPersonal(ctx) && payload.digest && !writing
         ? await loadParts(ctx.name, job.id, payload.digest)
         : undefined,
-      isPersonal(ctx) ? { check } : undefined,
+      isPersonal(ctx) ? { check, progress } : undefined,
     )
     signal.throwIfAborted()
     const { pending, ...output } = result
     const at = Date.now()
-    if (pending?.key === 'web.resume') {
+    if (continuation(pending?.key)) {
       if (!isPersonal(ctx)) throw Error('DENIED')
       // The action (if any) is complete. Persist only the next read checkpoint,
       // never the old approval. A stop wins even when the model was in flight.
       await rows(
-        "UPDATE jobs SET status='queued',changed=?,pending=?,until_at=NULL,output=NULL WHERE id=? AND status=? AND changed=?",
+        "UPDATE jobs SET status='queued',changed=?,pending=?,until_at=NULL,output=? WHERE id=? AND status=? AND changed=?",
         at,
         JSON.stringify(pending),
+        JSON.stringify(progress.snapshot()),
         job.id,
         job.status,
         job.changed,
@@ -79,7 +92,7 @@ export async function step(execute: typeof run = run) {
       'UPDATE jobs SET status=?,changed=?,output=?,pending=?,until_at=? WHERE id=? AND status=?',
       pending ? 'review' : 'done',
       at,
-      JSON.stringify(output),
+      JSON.stringify({ ...output, ...progress.snapshot() }),
       pending ? JSON.stringify(pending) : null,
       pending ? at + 300000 : null,
       job.id,
@@ -114,7 +127,7 @@ export async function step(execute: typeof run = run) {
     await rows(
       "UPDATE jobs SET status='failed',changed=?,output=?,pending=NULL WHERE id=? AND status=?",
       Date.now(),
-      message(hint),
+      JSON.stringify({ text: hint, blocks: [], ...progress.snapshot() }),
       job.id,
       job.status,
     )

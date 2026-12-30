@@ -51,6 +51,7 @@ test('Timifi understands a pending task, persists a watch, checks exact task and
     description: name,
     input: { type: 'object' as const },
     readOnly: i === 3,
+    noRepeat: i === 2,
     digest: 'v1',
   }))
   const data = await editLink(
@@ -75,8 +76,8 @@ test('Timifi understands a pending task, persists a watch, checks exact task and
       model: async (...params) => {
         const mcp = params[5] as any
         activeCount = mcp.activeWatches.length
-        if (mcp.final) {
-          assert.equal(mcp.canCall, false)
+        if (mcp.results.length) {
+          assert.equal(mcp.canCall, true)
           assert.equal(mcp.servers[0].enabled, true)
           assert.equal(mcp.servers[0].activeToolCount, 4)
           assert.equal(mcp.servers[0].tools[0].name, 'griffin_tasks')
@@ -93,7 +94,8 @@ test('Timifi understands a pending task, persists a watch, checks exact task and
     }) as Promise<any>
   const first = await simulated(reply('call', 's1.t1'))
   const answer = await simulated(reply('none'), first.pending)
-  assert.deepEqual(answer.blocks[0].taskRefs, ['task-test-a'])
+  assert.match(answer.blocks[0].evidence, /task-test-a/)
+  assert.equal(answer.watchable, true)
   const priorId = randomUUID()
   await rows(
     "INSERT INTO jobs(id,account,generation,room,payload,created,changed,status,output) VALUES(?,?,?,?,?,?,?,'done',?)",
@@ -106,13 +108,25 @@ test('Timifi understands a pending task, persists a watch, checks exact task and
     1,
     JSON.stringify(answer),
   )
-  const proposal = await simulated(reply('watch', 's1.t1'))
+  const proposal = await simulated(
+    reply('watch', 's1.t2', {
+      args: { taskId: 'task-test-a', waitSec: 1 },
+      goal: 'نتیجهٔ کار task-test-a را گزارش کن',
+    }),
+  )
+  assert.ok(proposal.blocks[0].unverified)
+  const independent = await simulated(reply('watch', 's1.t1', { args: {}, goal: 'تغییر فهرست' }))
+  assert.equal(independent.pending.args.name, 'griffin_tasks')
+  assert.deepEqual(independent.pending.args.values, {})
   assert.equal(proposal.pending.key, 'mcp.watch')
   assert.equal(proposal.pending.args.name, 'griffin_wait')
   assert.equal(proposal.pending.args.values.taskId, 'task-test-a')
-  assert.equal((await simulated(reply('none'))).pending.key, 'mcp.watch')
+  assert.equal((await simulated(reply('none'))).pending, undefined)
   assert.equal((await listWatches(ctx)).length, 0)
-  assert.equal((await simulated(reply('watch', 's1.t3'))).pending, undefined)
+  assert.equal(
+    (await simulated(reply('watch', 's1.t3', { args: {}, goal: 'آزمون' }))).pending,
+    undefined,
+  )
   const started = await simulated(reply('none'), proposal.pending)
   assert.ok(started.tracking)
   await simulated(reply('none'), proposal.pending)
@@ -141,13 +155,28 @@ test('Timifi understands a pending task, persists a watch, checks exact task and
   const notify = async () => {
     events++
   }
-  await Promise.all([watchStep(now, call, notify), watchStep(now, call, notify)])
+  const evaluate: typeof import('../personal.ts').personalChat = async (
+    _ctx,
+    h,
+    _goal,
+    _sig,
+    _prefs,
+    data,
+  ) => {
+    assert.deepEqual(h, [])
+    assert.equal(data?.canCall, false)
+    const check = data?.watchCheck as { current: string }
+    const current = JSON.parse(check.current)
+    const pending = current.state === 'working' || current.value === 1
+    return { ...reply('none', pending ? 'pending' : 'notify'), text: current.answer || 'پیام نمونه' }
+  }
+  await Promise.all([watchStep(now, call, notify, evaluate), watchStep(now, call, notify, evaluate)])
   assert.equal(checks, 1)
   assert.equal((await listWatches(ctx))[0].active, true)
-  await watchStep(now + 59000, call, notify)
+  await watchStep(now + 59000, call, notify, evaluate)
   assert.equal(checks, 1)
-  await watchStep(now + 61000, call, notify)
-  await watchStep(now + 125000, call, notify)
+  await watchStep(now + 61000, call, notify, evaluate)
+  await watchStep(now + 125000, call, notify, evaluate)
   assert.equal(checks, 2)
   assert.equal(events, 1)
   const job = await one('SELECT * FROM jobs WHERE id=?', watch.id)
@@ -155,11 +184,11 @@ test('Timifi understands a pending task, persists a watch, checks exact task and
   assert.match(JSON.parse(job.output).text, /نتیجهٔ نمونه/)
   await editWatch(ctx, watch.id, 'seen')
   assert.equal((await listWatches(ctx))[0].seen, true)
-  const another = planWatch(state, link.id, 'griffin_tasks', {})
+  const another = planWatch(state, link.id, 'griffin_tasks', {}, 'پیگیری فهرست', true)
   await startWatch(ctx, room, prompt, another)
   const second = (await listWatches(ctx))[0]
   await editWatch(ctx, second.id, 'cancel')
-  assert.equal(await watchStep(now + 180000, call, notify), false)
+  assert.equal(await watchStep(now + 180000, call, notify, evaluate), false)
   await startWatch(ctx, room, prompt, another)
   await watchStep(
     now + 240000,
@@ -169,19 +198,20 @@ test('Timifi understands a pending task, persists a watch, checks exact task and
       result: '{"tasks":[{"taskId":"one"},{"taskId":"two"}]}',
     }),
     notify,
+    evaluate,
   )
   assert.equal((await listWatches(ctx)).filter((w) => w.active).length, 0)
-  const generic = planWatch(state, link.id, 'status', {})
+  const generic = planWatch(state, link.id, 'status', {}, 'وقتی مقدار بیشتر از یک شد', true)
   await startWatch(ctx, room, 'بررسی وضعیت', generic)
   let status = 0
   const probe = async () => ({ service, tool: 'status', result: JSON.stringify({ value: ++status }) })
-  await watchStep(now + 300000, probe, notify)
-  await watchStep(now + 361000, probe, notify)
+  await watchStep(now + 300000, probe, notify, evaluate)
+  await watchStep(now + 361000, probe, notify, evaluate)
   assert.equal(status, 2)
   assert.equal(events, 3)
   await startWatch(ctx, room, prompt, generic)
   await editLink(ctx, { action: 'disable', id: link.id, revision: 1 })
-  await watchStep(now + 440000, probe, notify)
+  await watchStep(now + 440000, probe, notify, evaluate)
   assert.equal(status, 2)
   assert.equal(events, 4)
   const activeId = randomUUID(),
