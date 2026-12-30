@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { hash } from './db.ts'
 import type { Ctx } from './config.ts'
 import { isPersonal, type Result, type personalChat } from './personal.ts'
+import { hasCredential } from './personalLinks.ts'
 import { defaults } from './preferences.ts'
 
 const id = z.string().regex(/^[a-f0-9]{32}$/),
@@ -47,7 +48,12 @@ export const manual = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('scroll'), ...live, dy: z.int().min(-1500).max(1500) }),
   z.strictObject({ op: z.literal('key'), ...live, key: z.enum(['Enter', 'Tab', 'Backspace']) }),
   z.strictObject({ op: z.literal('text'), ...live, value: z.string().min(1).max(1200) }),
-  z.strictObject({ op: z.literal('share'), ...live, remember: z.boolean() }),
+  z.strictObject({
+    op: z.literal('share'),
+    ...live,
+    remember: z.boolean(),
+    resumeJob: z.uuid().optional(),
+  }),
 ])
 export const enabled = (ctx: Ctx) => isPersonal(ctx) && process.env.TIMIFI_BROWSER === '1'
 const hints: Record<string, string> = {
@@ -69,8 +75,16 @@ export function explanation(e: unknown) {
   const key = e instanceof Error ? e.message : ''
   return Object.hasOwn(hints, key) ? hints[key] : 'مرورگر در دسترس نیست. کمی بعد دوباره امتحان کن.'
 }
-type Control = { browse?: boolean; ref: string; kind: 'fill' | 'click'; label: string }
+type Control = {
+  destination?: string
+  browse?: boolean
+  ref: string
+  kind: 'fill' | 'click'
+  label: string
+}
 type Page = {
+  grant?: string
+  route?: string
   id: string
   origin: string
   text: string
@@ -141,6 +155,12 @@ export function requestedSites(prompt: string) {
   }
   return [...sites]
 }
+function wantsReport(prompt: string) {
+  return /بررسی|گزارش|ببین|بخون|بگو|پیدا کن|نشون بده|چقدر|وضعیت|کدام|کدوم|check|report|summarize/i.test(
+    prompt,
+  )
+}
+const waitForPage = (text: string) => ({ ...show(text), browserWait: true })
 export function siteHandoff(prompt: string, reply: Result, web?: { state?: string; origin?: string }) {
   const sites = requestedSites(prompt)
   if (!sites.length || web?.state === 'offline') return
@@ -189,6 +209,7 @@ export function siteHandoff(prompt: string, reply: Result, web?: { state?: strin
         : 'این دکمه سایت درخواستی را باز می‌کند. برای ادامه با دستیار، «ادامه در چت» را بزن.',
     ),
     browserTarget: target,
+    ...(wantsReport(prompt) ? { browserWait: true } : {}),
   }
 }
 function proposal(origin: string, title: string, args: Record<string, unknown>, opening = false) {
@@ -200,6 +221,50 @@ function proposal(origin: string, title: string, args: Record<string, unknown>, 
     pending: { key: opening ? 'web.open' : 'web.act', args },
   }
 }
+// Only the worker can issue or resume this checkpoint. No raw DOM, unredacted
+// URLs, page handles or previously approved operations are stored in it.
+const progress = z.object({
+  id,
+  grant: id.optional(),
+  origin: z.string().length(64),
+  seen: z.array(z.string().length(64)),
+  path: z.array(z.string().max(82)).max(8),
+  note: z.string().max(1600),
+  retry: z.boolean(),
+  afterApproval: z.boolean(),
+})
+type Progress = z.infer<typeof progress>
+export type BrowserSlice = { check: () => Promise<void> }
+function resume(trail: Progress): { text: string; blocks: never[]; pending: Side; browserOpen?: false } {
+  return { text: '', blocks: [], pending: { key: 'web.resume', args: { trail } } }
+}
+export function startReading(page: Pick<Page, 'id' | 'grant' | 'origin'>): Progress {
+  return {
+    id: page.id,
+    grant: page.grant,
+    origin: hash(page.origin),
+    seen: [],
+    path: [],
+    note: '',
+    retry: false,
+    afterApproval: false,
+  }
+}
+function signature(page: Page, structural = false) {
+  // Refs change on every read. Ignore clocks, preserve pagination and content.
+  const body = page.text
+    .replace(/[۰-۹0-9]{1,2}:[۰-۹0-9]{2}(?::[۰-۹0-9]{2})?/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return hash(
+    JSON.stringify([
+      page.origin,
+      page.route,
+      structural ? body.replace(/[\d۰-۹٠-٩,.٬٫]+/g, '#') : body,
+      page.controls.map((c) => [c.kind, c.label, c.destination]),
+    ]),
+  )
+}
 export async function browserAnswer(
   ctx: Ctx,
   room: string,
@@ -210,14 +275,21 @@ export async function browserAnswer(
   preferences: typeof defaults,
   call = browser,
   recentRequests: string[] = [],
+  slice?: BrowserSlice,
 ) {
   signal.throwIfAborted()
   let page: Page
   const acting = 'key' in step && step.key === 'web.act'
+  const resuming = 'key' in step && step.key === 'web.resume'
+  let saved: Progress | undefined
   try {
     if ('key' in step) {
-      if (!acting && step.key !== 'web.open') throw Error('stale')
-      page = await call(ctx, { ...step.args, room, op: acting ? 'execute' : 'visit' })
+      if (!acting && !resuming && step.key !== 'web.open') throw Error('stale')
+      const { trail, ...args } = step.args
+      if (resuming || trail) saved = progress.parse(trail)
+      if (resuming && saved) {
+        page = await call(ctx, { op: 'read', room, id: saved.id, grant: saved.grant })
+      } else page = await call(ctx, { ...args, room, op: acting ? 'execute' : 'visit' })
     } else if (step.target === 'open') {
       const input = z.strictObject({ url }).parse(JSON.parse(step.argumentsJson))
       const sites = requestedSites(prompt)
@@ -233,98 +305,169 @@ export async function browserAnswer(
         /(@|\\|[a-z0-9_-]{40,})/i.test(input.url)
       )
         throw Error('address')
-      return proposal(u.origin, 'باز کردن سایت و خواندن متن صفحه', { url: u.href }, true)
+      const requested =
+        sites.length === 1 &&
+        sites[0] === u.href &&
+        /باز کن|برو به|بخون|بخوان|ببین|بررسی کن|\b(?:open|read|check|visit)\b/i.test(prompt)
+      if (!requested || /ورود|لاگین|نکن|نرو|نمی[‌ ]?خوا|sign.?in|log.?in|do not|don't/i.test(prompt))
+        return proposal(u.origin, 'باز کردن سایت و خواندن متن صفحه', { url: u.href }, true)
+      page = await call(ctx, { op: 'visit', room, url: u.href })
     } else if (step.target === 'read') page = await call(ctx, { room, op: 'read' })
     else
-      return show(
+      return (wantsReport(prompt) ? waitForPage : show)(
         'مرورگر را باز کن. بعد از ورود به سایت، «ادامه در چت» را بزن. رمز و کد ورود را در چت نفرست.',
       )
   } catch (e) {
+    if (!acting && e instanceof Error && ['other', 'private', 'gone'].includes(e.message))
+      return waitForPage(explanation(e))
     return show(acting ? 'وضعیت این مرحله قطعی نیست. قبل از تکرار، صفحه را بررسی کن.' : explanation(e))
   }
 
-  // Keep every page separate from the agent's tool catalog and settings. The engine
-  // revalidates the opaque ref and destination immediately before navigating.
-  const visited: string[] = []
-  const started = Date.now()
-  let refreshed = false
+  const handoff = () =>
+    waitForPage(
+      'این صفحه به ورود یا بررسی شخصی نیاز دارد. مرحله را در سایت تمام کن و «ادامه در چت» را بزن.',
+    )
+  if (page.manual) return handoff()
+  const trail: Progress = saved ?? startReading(page)
+  function sameGrant(p: Page) {
+    return p.id === trail.id && p.grant === trail.grant && hash(p.origin) === trail.origin
+  }
+  const changed = () =>
+    waitForPage('نشست یا دسترسی این صفحه عوض شد. برای ادامه صفحهٔ موردنظر را با همین چت به اشتراک بگذار.')
+  if (!sameGrant(page)) return changed()
+  if (acting) trail.afterApproval = true
+
+  // Each production slice gets its own provider deadline. Yield to the queue
+  // between decisions so long searches don't block other conversations.
+  if (slice && !resuming) return resume(trail)
+  const tried = new Set(trail.seen)
   for (;;) {
     signal.throwIfAborted()
-    if (page.manual)
-      return show(
-        'این صفحه به ورود یا بررسی شخصی نیاز دارد. مرحله را در سایت تمام کن و «ادامه در چت» را بزن.',
-      )
-    const exhausted = visited.length >= 4 || Date.now() - started > 88000
+    if (page.manual) return handoff()
+    if (!sameGrant(page)) return changed()
+    const view = signature(page)
+    // Live quotes and counters can refresh between clicks. A static section or
+    // a confirmed action must not be repeated merely because a number changed.
+    const layout = signature(page, true)
+    const key = (item: Control) => {
+      const paginated = item.browse && /بعد|بیشتر|next|more/i.test(item.label)
+      return hash(JSON.stringify([paginated ? view : layout, item.kind, item.label, item.destination]))
+    }
+    const controls = page.controls.filter((c) => !tried.has(key(c)))
+    const repeated = controls.length < page.controls.length
+    const final = repeated && !controls.length
+    const { grant, route, ...visible } = page
     const out = await model(ctx, [], prompt, signal, preferences, {
       browser: {
-        page,
+        page: { ...visible, controls: controls.map(({ destination, ...entry }) => entry) },
         recentRequests: preferences.context ? recentRequests : [],
-        visited,
-        exhausted,
-        previous: visited.length ? 'view-opened' : acting ? 'approved-step-completed' : 'read',
+        visited: trail.path,
+        notes: trail.note,
+        previous: trail.afterApproval
+          ? 'approved-step-completed'
+          : trail.seen.length
+            ? 'view-opened'
+            : 'read',
+        noProgress: repeated,
+        refreshed: trail.retry,
       },
       servers: [],
       results: [],
       canCall: false,
-      final: exhausted,
+      final,
     })
-    if (out.action === 'none') return show(out.text)
-    if (exhausted) return show('صفحه‌های مرتبط را بررسی کردم، اما نتوانستم نتیجهٔ درخواست را تأیید کنم.')
-    if (out.action === 'browser' && ['click', 'fill'].includes(out.target)) {
-      const args = z
-        .strictObject({ ref: id, value: z.string().min(1).max(500).optional() })
-        .safeParse(parseArguments(out.argumentsJson)).data
-      const item = args && page.controls.find((c) => c.ref === args.ref && c.kind === out.target)
-      if (!item) {
-        if (refreshed)
-          return show('گزینهٔ موردنظر در فهرست کنترل‌های فعلی سایت پیدا نشد. عملی انجام ندادم.')
-        refreshed = true
-        try {
-          page = await call(ctx, { room, op: 'read' })
-        } catch (e) {
-          return show(explanation(e))
-        }
+    signal.throwIfAborted()
+    if (out.action === 'none') {
+      // Give the model another look if it asks to open an explicitly available
+      // read-only view in prose. Only a validated ref can drive the browser.
+      if (
+        !trail.retry &&
+        !final &&
+        controls.some((c) => c.browse && out.text.includes(c.label)) &&
+        /(?:باز کنم|انجام بدهم|انتخاب کنم|کلیک کنم|ادامه بدهم|اجازه می[‌ ]?دهی|shall i|should i)/i.test(
+          out.text,
+        )
+      ) {
+        trail.retry = true
+        if (slice) return resume(trail)
         continue
       }
-      if (
-        visited.includes(item.label) ||
-        (item.kind === page.completed?.kind && item.label === page.completed.label)
-      )
-        return show('گزینهٔ «' + item.label + '» را باز کردم، اما محتوای تازه‌ای برای ادامه پیدا نکردم.')
-      if (item.kind === 'click' && args.value === undefined) {
-        if (!item.browse)
-          return proposal(page.origin, 'انتخاب «' + item.label + '»', { id: page.id, ref: item.ref })
-        signal.throwIfAborted()
-        try {
-          page = await call(ctx, { op: 'browse', room, id: page.id, ref: item.ref })
-        } catch {
-          return show(
-            'نتوانستم باز شدن «' +
-              item.label +
-              '» را تأیید کنم. برای جلوگیری از تکرار، دوباره کلیک نکردم.',
-          )
-        }
-        visited.push(item.label)
-        continue
-      }
-      if (
-        item.kind === 'fill' &&
-        args.value &&
-        prompt.includes(args.value) &&
-        !/\d{4,}|[۰-۹]{4,}|رمز|token|secret|password/i.test(args.value)
-      )
-        return proposal(page.origin, 'نوشتن در «' + item.label + '»', {
-          id: page.id,
-          ref: item.ref,
-          value: args.value,
-        })
-      return show(
-        'متن ورودی را در کنترل‌های مجاز صفحه پیدا نکردم. اطلاعات ورود را فقط در خود سایت وارد کن.',
-      )
+      return show(out.text)
     }
-    return show(
-      'در صفحهٔ فعلی گزینهٔ قابل استفاده‌ای برای ادامهٔ خودکار پیدا نکردم. در مرورگر می‌توانی بخش موردنظر را باز کنی و «ادامه در چت» را بزنی.',
+    if (final) return show('صفحه بعد از این انتخاب تغییر نکرد و مسیر تازه‌ای برای ادامه پیدا نشد.')
+    if (out.action !== 'browser' || !['click', 'fill'].includes(out.target))
+      return waitForPage(
+        'این بخش سایت به کنترل دستی نیاز دارد. بعد از انجام مرحله، «ادامه در چت» را بزن.',
+      )
+    const args = z
+      .strictObject({ ref: id, value: z.string().min(1).max(500).optional() })
+      .safeParse(parseArguments(out.argumentsJson)).data
+    const item = args && controls.find((c) => c.ref === args.ref && c.kind === out.target)
+    if (!item) {
+      if (trail.retry)
+        return show('گزینهٔ موردنظر در صفحهٔ فعلی در دسترس نیست. برای جلوگیری از انتخاب اشتباه متوقف شدم.')
+      trail.retry = true
+      if (slice) return resume(trail)
+      try {
+        page = await call(ctx, { room, op: 'read', id: trail.id, grant: trail.grant })
+      } catch (e) {
+        return show(explanation(e))
+      }
+      continue
+    }
+    const wasRetry = trail.retry
+    trail.retry = false
+    trail.afterApproval = false
+    if (out.text && !hasCredential(out.text)) trail.note = out.text.slice(0, 1600)
+    const actionKey = key(item)
+    tried.add(actionKey)
+    trail.seen.push(actionKey)
+    trail.path = [...trail.path, item.label].slice(-8)
+    const action = { id: page.id, ref: item.ref, trail }
+    if (item.kind === 'click' && args.value === undefined) {
+      if (!item.browse) return proposal(page.origin, 'انتخاب «' + item.label + '»', action)
+      await slice?.check()
+      signal.throwIfAborted()
+      try {
+        page = await call(ctx, { op: 'browse', room, id: page.id, ref: item.ref })
+      } catch (e) {
+        // A stale ref is rejected before dispatch. Never replay an ambiguous click.
+        if (e instanceof Error && e.message === 'stale') {
+          // The browser rejected the ref before dispatch. Refresh once with
+          // fresh refs, then avoid retrying an unstable control indefinitely.
+          if (!wasRetry && trail.seen.at(-1) === actionKey) {
+            trail.seen.pop()
+            tried.delete(actionKey)
+            trail.path.pop()
+          }
+          trail.retry = true
+          if (slice) return resume(trail)
+          try {
+            page = await call(ctx, { room, op: 'read', id: trail.id, grant: trail.grant })
+          } catch (err) {
+            return show(explanation(err))
+          }
+          continue
+        }
+        return show(
+          'نتوانستم باز شدن «' +
+            item.label +
+            '» را تأیید کنم. برای جلوگیری از تکرار، دوباره کلیک نکردم.',
+        )
+      }
+      if (page.manual) return handoff()
+      if (!sameGrant(page)) return changed()
+      if (slice) return resume(trail)
+      continue
+    }
+    if (
+      item.kind === 'fill' &&
+      args.value &&
+      prompt.includes(args.value) &&
+      !/\d{4,}|[۰-۹]{4,}|رمز|token|secret|password/i.test(args.value)
     )
+      return proposal(page.origin, 'نوشتن در «' + item.label + '»', { ...action, value: args.value })
+    return show('متن ورودی قابل تأیید نیست. اطلاعات ورود را فقط در خود سایت وارد کن.')
   }
 }
 function parseArguments(value: string) {

@@ -175,23 +175,52 @@ test(
     await restored.setContent(`<nav>
      <button>خروج از حساب</button>
      <a href="/portfolio">سبد سهام</a>
+     <a href="/portfolio?page=2">صفحه بعدی</a>
+     <a href="/portfolio?submit=1">صفحه بعد</a>
+     <a href="/my-funds">صندوق‌های من</a>
+     <a href="/funds/confirm">مشاهده صندوق‌ها</a>
      <a href="/trade/submit">دارایی</a>
      <form><button>پرتفو</button></form>
      <span role="tab" id="section">ترکیب پرتفوی</span>
-     </nav><section id="summary"></section>
-     <script>document.querySelector('#section').addEventListener('click',()=>document.querySelector('#summary').textContent='Portfolio report 405')</script>`)
+     </nav>
+     <button role="tab" aria-controls="trends">روند بازده</button>
+     <div role="tabpanel" id="trends"></div>
+     <button role="tab" aria-controls="trends">تأیید</button>
+     <button type="button" id="funds">مشاهده صندوق‌ها</button>
+     <form><button>مشاهده صندوق‌ها</button></form>
+     <button onclick="void 0">مشاهده صندوق‌ها</button>
+     <button>خرید صندوق‌ها</button>
+     <section id="summary"></section>
+     <script>document.querySelector('#funds').addEventListener('click',()=>document.querySelector('#summary').textContent='Fund report 301')
+     document.querySelector('#section').addEventListener('click',()=>document.querySelector('#summary').textContent='Portfolio report 405')</script>`)
     assert.equal((await run('status')).login, 'logout')
     assert.equal((await run('status', { room: 'other' })).login, undefined)
+    const firstShare = await run('read')
+    assert.match(firstShare.grant, /^[a-f0-9]{32}$/)
+    assert.match(firstShare.route, /^[a-f0-9]{64}$/)
+    await run('claim', { id: next.id })
+    await run('share', { id: next.id, rev: (await run('info')).rev })
+    await assert.rejects(run('read', { id: next.id, grant: firstShare.grant }), /stale/)
     const account = await run('read')
+    assert.notEqual(firstShare.grant, account.grant)
+    assert.equal(
+      account.controls.find((c) => c.label === 'خرید صندوق‌ها'),
+      undefined,
+    )
     assert.deepEqual(
       account.controls.filter((x) => x.browse).map((x) => x.label),
-      ['سبد سهام', 'ترکیب پرتفوی'],
+      ['سبد سهام', 'صفحه بعدی', 'صندوق‌های من', 'ترکیب پرتفوی', 'روند بازده', 'مشاهده صندوق‌ها'],
     )
     await assert.rejects(
       run('browse', { id: next.id, ref: account.controls.find((x) => x.label === 'دارایی').ref }),
       /stale/,
     )
-    const report = await run('read')
+    const fundRef = (await run('read')).controls.find(
+      (x) => x.browse && x.label === 'مشاهده صندوق‌ها',
+    ).ref
+    const fund = await run('browse', { id: next.id, ref: fundRef })
+    assert.match(fund.text, /Fund report 301/)
+    const report = await run('read', { id: next.id, grant: account.grant })
     const pick = report.controls.find((x) => x.label === 'ترکیب پرتفوی').ref
     await assert.rejects(run('browse', { room: 'other', id: next.id, ref: pick }), /other/)
     const section = await run('browse', { id: next.id, ref: pick })

@@ -19,6 +19,12 @@ const origin = (s) => {
 const fail = (code) => {
   throw Error(code)
 }
+// Stable, opaque navigation identity. Never put URL tokens in the model or job.
+function routeDigest(href) {
+  const u = new URL(href)
+  const params = ['page', 'p', 'offset', 'start'].map((k) => u.searchParams.get(k))
+  return digest(JSON.stringify([u.pathname, u.hash.split('?')[0], params]))
+}
 function revision(s) {
   s.rev = nonce()
   s.controls = null
@@ -27,6 +33,7 @@ function take(s) {
   s.browsing = false
   s.room = ''
   s.allowed = ''
+  s.grant = ''
   revision(s)
 }
 const handoff = (s) => {
@@ -167,6 +174,7 @@ export class Engine {
       if (!origin(s)) fail('address')
       if (!user && origin(s) === u.origin) {
         s.allowed = u.origin
+        s.grant = nonce()
         s.room = q.room
       }
       return s
@@ -256,10 +264,18 @@ export class Engine {
     const controls = view.controls.map((item) => {
       const ref = nonce()
       s.controls.set(ref, { ...item, href: p.url(), at: Date.now() })
-      return { ref, kind: item.kind, label: item.label, browse: item.browse }
+      return {
+        ref,
+        kind: item.kind,
+        label: item.label,
+        browse: item.browse,
+        destination: item.link ? routeDigest(item.link) : undefined,
+      }
     })
     return {
       id: s.id,
+      grant: s.grant,
+      route: routeDigest(p.url()),
       origin: s.allowed,
       text: view.text,
       controls,
@@ -350,6 +366,7 @@ export class Engine {
     if (!s) fail('gone')
     if (op === 'read' || op === 'execute' || op === 'browse') {
       if (!s.room || s.room !== q.room) fail('other')
+      if (op === 'read' && q.id && (q.id !== s.id || q.grant !== s.grant)) fail('stale')
       s.at = Date.now()
       if (op === 'read') return this.read(s, q)
       const item = s.controls?.get(q.ref),
@@ -417,7 +434,8 @@ export class Engine {
       revision(s)
       s.room = q.room
       s.allowed = host
-      return this.info(s, q)
+      s.grant = nonce()
+      return { ...this.info(s, q), grant: s.grant }
     }
     if (op === 'tap') {
       if (q.x < 0 || q.y < 0 || q.x >= s.width || q.y >= s.height) fail('stale')

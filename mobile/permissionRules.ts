@@ -58,7 +58,12 @@ export function filterTools(tools: McpTool[], query: string, mode: Mode | 'all')
   )
 }
 export function reviewBlock(job: Job) {
-  return job.version === 1 ? job.output?.blocks?.find((b) => b.type === 'mcpReview') : undefined
+  const block = job.output?.blocks?.find((b) => b.type === 'mcpReview')
+  if (!block) return
+  // Browser decisions are scoped to the exact action, not the card schema.
+  if (block.browser)
+    return job.status === 'review' && job.version === job.until && job.version > 1 ? block : undefined
+  return job.version === 1 ? block : undefined
 }
 export function outstanding(jobs: Job[], now: number) {
   return jobs

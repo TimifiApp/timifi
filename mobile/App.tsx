@@ -44,6 +44,7 @@ import {
   digits,
   fa,
   live,
+  serverNow,
   type Job,
   type User,
   type Turn,
@@ -544,6 +545,25 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   }
   async function send(input: Turn, media: Upload[] = []) {
     if (lock.current || disabled) return
+    const last = items.at(-1)
+    if (
+      last &&
+      reviewBlock(last)?.browser &&
+      last.status === 'review' &&
+      (last.until || 0) > serverNow() &&
+      input.kind === 'text' &&
+      !media.length &&
+      /^(?:بله|آره|اره|باشه|تایید|تأیید|اوکی|ادامه بده|انجام بده|ok|yes)(?: دیگه)?[.!،\s]*$/i.test(
+        input.text.trim(),
+      )
+    ) {
+      // Free text must never approve a different action or create another request.
+      type('')
+      drafts.current.delete(room)
+      log.current?.scrollToEnd({ animated: true })
+      fail('برای همین درخواست، «تأیید و ادامه» را بزن.')
+      return
+    }
     if (
       me.preferences &&
       input.kind === 'text' &&
@@ -605,6 +625,18 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     } finally {
       lock.current = false
       working(false)
+    }
+  }
+  async function stopBrowser(job: Job) {
+    if (lock.current || !job.browsing) return
+    lock.current = true
+    try {
+      update(await apiCall<Job>('jobs/' + job.id + '/stop-browser', {}))
+    } catch (e) {
+      if (!(e instanceof NetworkError && e.status === 409)) await problem(e)
+    } finally {
+      lock.current = false
+      void refresh()
     }
   }
   async function decide(j: Job, approve: boolean) {
@@ -1038,8 +1070,37 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                           <>
                             <ActivityIndicator color={green} size="small" />
                             <T accessibilityLiveRegion="polite" style={s.sub}>
-                              {j.status === 'sending' ? 'در حال ارسال…' : 'در حال پاسخ…'}
+                              {j.browsing
+                                ? 'در حال بررسی سایت…'
+                                : j.status === 'sending'
+                                  ? 'در حال ارسال…'
+                                  : 'در حال پاسخ…'}
                             </T>
+                            {j.browsing && (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="توقف بررسی سایت"
+                                onPress={() => void stopBrowser(j)}
+                                hitSlop={6}
+                                style={({ pressed }) => ({
+                                  width: 32,
+                                  height: 32,
+                                  borderRadius: 16,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  backgroundColor: green + (pressed ? '27' : '10'),
+                                })}
+                              >
+                                <View
+                                  style={{
+                                    width: 11,
+                                    height: 11,
+                                    borderRadius: 3,
+                                    backgroundColor: green,
+                                  }}
+                                />
+                              </Pressable>
+                            )}
                           </>
                         )}
                       </View>
@@ -1200,6 +1261,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             token={token}
             room={room}
             requested={requested}
+            waiting={items.at(-1)}
+            resumed={update}
             days={prefs.values.browserDays || '7'}
             close={dismiss}
             status={(host) => setSite(host ? { room, host } : null)}

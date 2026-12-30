@@ -7,7 +7,7 @@ import { runWatches } from './watches.ts'
 import { cleanFiles, loadParts } from './attachments.ts'
 
 const message = (text: string) => JSON.stringify({ text, blocks: [] })
-export async function step() {
+export async function step(execute: typeof run = run) {
   const now = Date.now()
   // A possibly executed write must never be replayed after a worker crash.
   await rows(
@@ -21,7 +21,7 @@ export async function step() {
     now,
   )
   const job = await one(
-    "UPDATE jobs SET status=CASE WHEN status='approved' THEN 'writing' ELSE 'running' END,changed=? WHERE id=(SELECT id FROM jobs WHERE status IN ('queued','approved') ORDER BY created LIMIT 1) AND status IN ('queued','approved') RETURNING *",
+    "UPDATE jobs SET status=CASE WHEN status='approved' THEN 'writing' ELSE 'running' END,changed=? WHERE id=(SELECT id FROM jobs WHERE status IN ('queued','approved') ORDER BY changed,created,id LIMIT 1) AND status IN ('queued','approved') RETURNING *",
     now,
   )
   if (!job) return false
@@ -30,21 +30,51 @@ export async function step() {
     const ctx = context(job.account)
     if (ctx.generation !== job.generation || (writing && Number(job.until_at) < Date.now()))
       throw Error('DENIED')
-    const signal = AbortSignal.timeout(isPersonal(ctx) ? 165000 : 45000)
+    const saved = job.pending ? JSON.parse(job.pending) : null
+    const resuming = !!saved && !writing
+    if (resuming && (!isPersonal(ctx) || saved.key !== 'web.resume')) throw Error('DENIED')
+    if (writing && saved?.key === 'web.resume') throw Error('DENIED')
+    // This deadline protects one provider call and the browser RPCs in its slice,
+    // not the lifetime of the user's task.
+    const signal = AbortSignal.timeout(resuming ? 195000 : isPersonal(ctx) ? 165000 : 45000)
+    const check = async () => {
+      const live = await one(
+        'SELECT 1 FROM jobs WHERE id=? AND status=? AND changed=?',
+        job.id,
+        job.status,
+        job.changed,
+      )
+      if (!live) throw Error('CANCELLED')
+    }
     const payload = JSON.parse(job.payload)
-    const result = await run(
+    const result = await execute(
       ctx,
       job.room,
       payload,
-      writing ? JSON.parse(job.pending) : null,
+      saved,
       signal,
       isPersonal(ctx) && payload.digest && !writing
         ? await loadParts(ctx.name, job.id, payload.digest)
         : undefined,
+      isPersonal(ctx) ? { check } : undefined,
     )
     signal.throwIfAborted()
     const { pending, ...output } = result
     const at = Date.now()
+    if (pending?.key === 'web.resume') {
+      if (!isPersonal(ctx)) throw Error('DENIED')
+      // The action (if any) is complete. Persist only the next read checkpoint,
+      // never the old approval. A stop wins even when the model was in flight.
+      await rows(
+        "UPDATE jobs SET status='queued',changed=?,pending=?,until_at=NULL,output=NULL WHERE id=? AND status=? AND changed=?",
+        at,
+        JSON.stringify(pending),
+        job.id,
+        job.status,
+        job.changed,
+      )
+      return true
+    }
     await rows(
       'UPDATE jobs SET status=?,changed=?,output=?,pending=?,until_at=? WHERE id=? AND status=?',
       pending ? 'review' : 'done',
@@ -57,6 +87,7 @@ export async function step() {
     )
   } catch (e) {
     const reason = e instanceof Error ? e.message : ''
+    if (reason === 'CANCELLED') return true
     console.warn(
       'Job',
       job.id,

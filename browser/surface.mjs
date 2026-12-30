@@ -107,13 +107,41 @@ export function inspect() {
         continue
       }
     }
-    const name = label.replace(/[\u200c\u200d\s]+/g, ' ').trim()
+    const name = label
+      .replace(/[يى]/g, 'ی')
+      .replace(/ك/g, 'ک')
+      .replace(/[\u200c\u200d\s]+/g, ' ')
+      .trim()
+    const funds =
+      /^(?:(?:مشاهده|نمایش|لیست|فهرست|وضعیت|گزارش|جزئیات|سبد|ترکیب|دارایی) )?(?:صندوق(?: ?های?)?(?: (?:سرمایه گذاری|بورسی|درآمد ثابت|سهامی|دارایی|من|مفید)){0,2}|(?:my |mutual |investment )?funds?(?: overview| details)?)$/i.test(
+        name,
+      )
+    const paginate =
+      /^(?:[‹«›»←→] )?(?:بعدی|صفحه ?(?:ی )?بعدی?|نمایش بیشتر|مشاهده بیشتر|بیشتر|next(?: page| results)?|(?:show |view )?more)(?: [‹«›»←→])?$/i.test(
+        name,
+      )
+    const detail =
+      /^(?:(?:نمایش|مشاهده) )?(?:جزئیات|جزییات|خلاصه دارایی ها|ریز دارایی ها|گزارش عملکرد|بازدهی|اطلاعات بیشتر|(?:view )?details|performance)$/i.test(
+        name,
+      )
+    const panel = document.getElementById(el.getAttribute('aria-controls') || '')
+    const localTab =
+      el.matches('[role="tab"]') &&
+      panel?.matches('[role="tabpanel"]') &&
+      !panel.closest('form,[contenteditable]') &&
+      !/تایید|تأیید|ارسال|ثبت|لغو|انصراف|تغییر|خروج|صدور|ابطال|حذف|ویرایش|save|submit|cancel|confirm|delete|logout|log out/i.test(
+        name,
+      )
     const section =
+      localTab ||
+      funds ||
+      paginate ||
+      detail ||
       /^(?:(?:مشاهده|نمایش|گزارش|ترکیب|جزئیات) )?(?:سبد(?: سهام| دارایی| سرمایه گذاری)?|دارایی(?: ها| های من| من)?|پرتفوی|پرتفو|پورتفوی|پورتفو|سود و زیان|گزارش(?: ها)?|صورت حساب|داشبورد|گردش حساب|وضعیت دارایی|سرمایه گذاری|منو|portfolio|holdings|assets|positions|reports|dashboard|overview|menu)(?: من| لحظه ای| سپرده گذاری| سهام)?$/i.test(
         name,
       )
     // Auto-navigation is reserved for recognized view destinations on this origin.
-    // Never authorize a form or an arbitrary scripted button by its text alone.
+    // Exclude forms, scripted inline actions, toggles and downloads.
     let browse = false
     if (
       section &&
@@ -121,29 +149,38 @@ export function inspect() {
       !el.closest('form,[contenteditable]') &&
       !el.hasAttribute('download') &&
       !el.hasAttribute('onclick') &&
+      !el.hasAttribute('form') &&
+      !el.hasAttribute('formaction') &&
+      !el.matches('[role=switch],[role=checkbox],[aria-pressed],[aria-checked]') &&
       label.length < 82
     ) {
       if (link) {
         const u = new URL(link)
         const route = (u.pathname + '/' + u.hash.slice(1)).replace(/^\/+|\/+$/g, '')
         browse =
-          !u.search &&
+          (!u.search || /^\?(?:page|offset|start|p)=\d{1,8}$/i.test(u.search)) &&
           route.length > 0 &&
           route
             .split('/')
             .filter(Boolean)
             .every((segment) =>
-              /^(?:my|app|user|account|panel|home|main|reports?|investment|portfolio|assets?|stocks?|holdings|positions|dashboard|overview|balance|details|portfolio-summary|my-portfolio|profit-loss|client|wealth|basket|summary|securities|orders-history|portfolio-composition)$/i.test(
+              /^(?:my|app|user|account|panel|home|main|reports?|investments?|portfolio|funds?|my-?funds?|mutual-?funds?|investment-?funds?|fund-?(?:list|portfolio|details|summary|overview|assets)|funds-?list|performance|list|page|\d{1,10}|news|articles?|docs|assets?|stocks?|holdings|positions|dashboard|overview|balance|details|portfolio-summary|my-portfolio|profit-loss|client|wealth|basket|summary|securities|orders-history|portfolio-composition)$/i.test(
                 segment,
               ),
             )
       } else {
+        // Many dashboards render a view as a standalone React button.
+        // Accept only explicit view labels on buttons with no form action.
+        const viewButton =
+          el.matches('button,[role="button"]') &&
+          (funds ||
+            /^(مشاهده|نمایش|ترکیب|گزارش|جزئیات) /.test(name) ||
+            (paginate && !!el.closest('[aria-label*="pagination" i],[class*="pagination" i]')))
         browse =
+          viewButton ||
           el.matches(
             '[role="tab"],[role="menuitem"],[role="link"],nav li,aside li,[role="navigation"] li,nav button,aside button,nav [role="button"],aside [role="button"],[role="navigation"] [role="button"],[class*="menu-item" i],[class*="menuitem" i],[class*="listitembutton" i],[routerlink]',
-          ) &&
-          !el.hasAttribute('form') &&
-          !el.hasAttribute('formaction')
+          )
       }
     }
     controls.push({ index: i, label, kind: edit ? 'fill' : 'click', link, browse })

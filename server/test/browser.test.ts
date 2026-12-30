@@ -13,7 +13,7 @@ const { manual, browserAnswer, browser, requestedSites, siteHandoff } = await im
 const { init, closeDb, rows } = await import('../db.ts')
 const { save, context } = await import('../config.ts')
 const { defaults } = await import('../preferences.ts')
-const { api, pairCode } = await import('../api.ts')
+const { api, pairCode, continueShared } = await import('../api.ts')
 const room = randomUUID(),
   id = 'a'.repeat(32),
   rev = 'b'.repeat(32)
@@ -266,4 +266,251 @@ test('personal browser access, step-scoped decision and agent isolation', async 
     job,
   )
   assert.equal((await get()).json().output.browserTarget, 'https://my.example.org/')
+  await t.test('share resumes just one waiting request in the same room, site and account', async () => {
+    const shared = { id, origin, grant: rev }
+    assert.equal(await continueShared(ctx, room, job, shared), undefined)
+    await rows(
+      'UPDATE jobs SET output=? WHERE id=?',
+      JSON.stringify({
+        text: 'ورود',
+        blocks: [],
+        browserOpen: true,
+        browserWait: true,
+        browserTarget: origin + '/',
+      }),
+      job,
+    )
+    assert.equal(await continueShared(ctx, randomUUID(), job, shared), undefined)
+    assert.equal(
+      await continueShared(ctx, room, job, { ...shared, origin: 'https://www.example.com' }),
+      undefined,
+    )
+    assert.equal(await continueShared(ctx, room, job, { ...shared, grant: undefined }), undefined)
+    const resumed = await continueShared(ctx, room, job, shared)
+    assert.equal(resumed?.id, job)
+    assert.equal(resumed?.browsing, true)
+    assert.equal(await continueShared(ctx, room, job, shared), undefined)
+    assert.equal((await get()).json().output, null)
+    const [queued] = await rows('SELECT pending from jobs WHERE id=?', job)
+    const data = JSON.parse(queued.pending)
+    assert.equal(data.key, 'web.resume')
+    assert.equal(data.args.trail.grant, rev)
+    assert.equal((await post('jobs/' + job + '/stop-browser', {}, token)).statusCode, 200)
+  })
+
+  await t.test(
+    'a repeated screen with rotating refs and time tries another route, then stops',
+    async () => {
+      let clicks = 0
+      const stuck: typeof browser = async (_, data) => {
+        if (data.op === 'browse') clicks++
+        const labels = clicks === 1 ? ['خلاصه'] : ['مشاهده صندوق‌ها', 'جزئیات']
+        return {
+          ...page,
+          text: (clicks === 1 ? 'B' : 'A') + ' 11:0' + clicks + ' ارزش کل ' + (100 + clicks),
+          controls: labels.map((label, i) => ({
+            kind: 'click' as const,
+            label,
+            browse: true,
+            ref: String(10 + clicks * 2 + i).padStart(32, '0'),
+          })),
+        }
+      }
+      const answer = await browserAnswer(
+        ctx,
+        room,
+        'صندوق‌ها رو بررسی کن',
+        output('read', {}),
+        signal,
+        async (_c, _h, _p, _sig, _prefs, data) => {
+          const b = data?.browser as {
+            page: { controls: { ref: string; label: string }[] }
+            noProgress: boolean
+          }
+          if (clicks === 2)
+            assert.deepEqual(
+              b.page.controls.map((c) => c.label),
+              ['جزئیات'],
+            )
+          if (data?.final) {
+            assert.equal(b.noProgress, true)
+            assert.equal(b.page.controls.length, 0)
+            return { ...output('', {}), action: 'none', text: 'گزارش خالی است' }
+          }
+          return output('click', { ref: b.page.controls[0].ref })
+        },
+        defaults,
+        stuck,
+      )
+      assert.equal(clicks, 3)
+      assert.equal(answer.text, 'گزارش خالی است')
+    },
+  )
+
+  await t.test(
+    'a redundant prose permission question is retried with the actual read-only control',
+    async () => {
+      let requests = 0,
+        moves = 0
+      const answer = await browserAnswer(
+        ctx,
+        room,
+        'صندوق‌ها رو بررسی کن',
+        output('read', {}),
+        signal,
+        async () => {
+          requests++
+          if (requests === 1)
+            return { ...output('', {}), action: 'none', text: 'انتخاب «مشاهده صندوق‌ها» را انجام بدهم؟' }
+          return moves
+            ? { ...output('', {}), action: 'none', text: 'دو صندوق' }
+            : output('click', { ref })
+        },
+        defaults,
+        async (_, data) => {
+          if (data.op === 'browse') moves++
+          return {
+            ...page,
+            text: moves ? 'دو صندوق' : 'صفحهٔ اصلی',
+            controls: moves ? [] : [{ kind: 'click', ref, label: 'مشاهده صندوق‌ها', browse: true }],
+          }
+        },
+      )
+      assert.equal(moves, 1)
+      assert.equal(answer.text, 'دو صندوق')
+    },
+  )
+  const { step: tick } = await import('../worker.ts')
+  type Runner = typeof import('../agent.ts').run
+  const enqueue = async () => {
+    const id = randomUUID()
+    const response = await post(
+      'jobs',
+      { id, room, input: { kind: 'text', text: 'صندوق‌ها رو بررسی کن' } },
+      token,
+    )
+    assert.equal(response.statusCode, 200)
+    const path = 'jobs/' + id
+    return {
+      read: async () =>
+        (
+          await app.inject({
+            method: 'GET',
+            url: '/v1/' + path,
+            headers: { authorization: 'Bearer ' + token },
+          })
+        ).json(),
+      stop: () => post(path + '/stop-browser', {}, token),
+      approve: (version: number) => post(path + '/decision', { approve: true, version }, token),
+    }
+  }
+  await t.test(
+    'one job navigates ten pages across worker slices and resumes after one genuine approval',
+    async () => {
+      const request = await enqueue()
+      let index = 0,
+        writes = 0
+      const navigate: typeof browser = async (_, data) => {
+        if (data.op === 'browse') {
+          assert.notEqual(index, 5)
+          index++
+        }
+        if (data.op === 'execute') {
+          assert.equal(index, 5)
+          writes++
+          index++
+        }
+        if (data.op === 'read' && data.id) assert.equal(data.grant, rev)
+        return {
+          ...page,
+          grant: rev,
+          route: String(index),
+          text: 'report',
+          controls:
+            index === 11
+              ? []
+              : [
+                  {
+                    kind: 'click',
+                    label: index === 5 ? 'تغییر تنظیم' : index === 0 ? 'مشاهده صندوق‌ها' : 'بعدی',
+                    ref,
+                    browse: index !== 5,
+                  },
+                ],
+        }
+      }
+      const runner: Runner = async (c, r, _input, step, sig, _files, slice) =>
+        browserAnswer(
+          c,
+          r,
+          'گزارش',
+          step ?? output('read', {}),
+          sig,
+          async (_c, _h, _p, _s, _prefs, data) => {
+            const b = data?.browser as { notes: string; previous: string; page: Record<string, unknown> }
+            assert.equal(b.notes, index ? 'note ' + index : '')
+            if (index === 6) assert.equal(b.previous, 'approved-step-completed')
+            assert.ok(!('grant' in b.page))
+            return index === 11
+              ? { ...output('', {}), action: 'none', text: 'پاسخ نهایی' }
+              : { ...output('click', { ref }), text: 'note ' + (index + 1) }
+          },
+          defaults,
+          navigate,
+          [],
+          slice,
+        )
+      assert.equal((await request.stop()).statusCode, 409)
+      await tick(runner)
+      for (let i = 0; i <= 11; i++) {
+        const job = await request.read()
+        assert.equal(job.browsing, true)
+        assert.equal(job.output, null)
+        assert.doesNotMatch(JSON.stringify(job), /note|web.resume|trail/)
+        assert.ok(await tick(runner))
+        if (i === 5) {
+          const action = await request.read()
+          assert.equal(action.status, 'review')
+          assert.equal((await request.stop()).statusCode, 409)
+          assert.equal((await request.approve(action.version)).statusCode, 200)
+          assert.ok(await tick(runner))
+        }
+      }
+      assert.equal(writes, 1)
+      assert.equal(index, 11)
+      assert.equal((await request.read()).output.text, 'پاسخ نهایی')
+      assert.equal((await request.read()).status, 'done')
+    },
+  )
+  await t.test('stop in queue and during inference prevents any subsequent click', async () => {
+    for (const inModel of [true, false]) {
+      const request = await enqueue()
+      let moves = 0
+      const runner: Runner = async (c, r, _input, step, sig, _files, slice) =>
+        browserAnswer(
+          c,
+          r,
+          'گزارش',
+          step ?? output('read', {}),
+          sig,
+          async () => {
+            assert.equal((await request.stop()).statusCode, 200)
+            return output('click', { ref })
+          },
+          defaults,
+          async (_, data) => {
+            if (data.op !== 'read') moves++
+            return { ...page, controls: [{ kind: 'click', label: 'بعدی', ref, browse: true }] }
+          },
+          [],
+          slice,
+        )
+      assert.ok(await tick(runner))
+      if (inModel) assert.ok(await tick(runner))
+      else assert.equal((await request.stop()).statusCode, 200)
+      assert.equal((await request.read()).status, 'cancelled')
+      assert.equal(await tick(runner), false)
+      assert.equal(moves, 0)
+    }
+  })
 })

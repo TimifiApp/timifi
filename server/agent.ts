@@ -329,10 +329,11 @@ export async function run(
   confirmed: Side | null,
   signal: AbortSignal,
   files?: import('./attachments.ts').Part[],
+  slice?: import('./browser.ts').BrowserSlice,
 ): Promise<Reply> {
   if (ctx.member || ctx.chat?.baseUrl === 'local:codex') {
     if (i.kind !== 'text') throw Error('DENIED')
-    return runPersonal(ctx, room, i.text, confirmed, signal, undefined, files)
+    return runPersonal(ctx, room, i.text, confirmed, signal, undefined, files, slice)
   }
   const tools = await catalog(ctx)
   try {

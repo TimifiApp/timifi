@@ -57,6 +57,7 @@ export type Turn =
 export type Upload = { kind: 'image' | 'pdf' | 'text'; name: string; data: string; preview?: string }
 export type FileLabel = Omit<Upload, 'data'> & { size: number }
 export type Job = {
+  browsing?: boolean
   files?: FileLabel[]
   id: string
   room: string
@@ -72,6 +73,7 @@ export type Job = {
     notification?: boolean
     openSettings?: boolean
     browserOpen?: boolean
+    browserWait?: boolean
     browserTarget?: string
     mcpOpen?: McpPage
     settingsChange?: { revision: number; undo: Partial<Options> }

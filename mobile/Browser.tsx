@@ -18,9 +18,10 @@ import {
 import { muted, red } from './SettingsUI'
 import { T, Btn, Icon, s, ink, edge, dim } from './kit'
 import { Accent } from './identity'
-import { api, fa } from './net'
+import { api, fa, type Job } from './net'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 type State = {
+  resumed?: Job
   live: boolean
   shared: boolean
   other: boolean
@@ -37,6 +38,8 @@ type State = {
   saved: { origin: string; until: number }[]
 }
 type Props = {
+  waiting?: Job
+  resumed: (j: Job) => void
   days: string
   requested?: string
 
@@ -46,7 +49,7 @@ type Props = {
   status: (host: string) => void
 }
 const domain = (url: string) => url.replace(/^https:\/\//, '')
-export function BrowserWindow({ requested, token, room, close, status, days }: Props) {
+export function BrowserWindow({ waiting, resumed, requested, token, room, close, status, days }: Props) {
   const { width, height } = useWindowDimensions(),
     insets = useSafeAreaInsets()
   const wide =
@@ -83,6 +86,14 @@ export function BrowserWindow({ requested, token, room, close, status, days }: P
   const screenW = state?.width || viewport.width,
     screenH = state?.height || viewport.height
   const scale = Math.min(shellW / screenW, (shellH - (wide ? 58 : 54)) / screenH)
+  const task =
+    waiting?.room === room &&
+    waiting.status === 'done' &&
+    waiting.output?.browserWait &&
+    state?.origin &&
+    (!waiting.output.browserTarget || waiting.output.browserTarget.startsWith(state.origin + '/'))
+      ? waiting
+      : undefined
   const focused = view && !!state?.keyboard
   const latest = useRef<State | undefined>(undefined),
     abort = useRef<AbortController | null>(null),
@@ -162,6 +173,7 @@ export function BrowserWindow({ requested, token, room, close, status, days }: P
         type('')
       }
       if (op === 'share') {
+        if (result.resumed) resumed(result.resumed)
         finish()
         return
       }
@@ -864,9 +876,13 @@ export function BrowserWindow({ requested, token, room, close, status, days }: P
                         ادامه با دستیار
                       </T>
                       <T style={{ fontSize: 13, color: dim, lineHeight: 22 }}>
-                        دستیار می‌تواند متن صفحهٔ {host} را بخواند و بخش‌های نمایشی را باز کند. اگر ورودت
-                        کامل شده، به چت برگرد.
+                        دستیار می‌تواند متن صفحهٔ {host} را بخواند و بخش‌های نمایشی را باز کند.
                       </T>
+                      {task && (
+                        <T numberOfLines={2} style={{ fontSize: 13, lineHeight: 21, color }}>
+                          ادامهٔ بررسی «{task.input}»
+                        </T>
+                      )}
                       <View style={s.row}>
                         <T style={{ fontSize: 13, flex: 1 }}>ذخیرهٔ ورود تا {fa(days)} روز</T>
                         <Switch
@@ -883,7 +899,7 @@ export function BrowserWindow({ requested, token, room, close, status, days }: P
                           label="اشتراک صفحه و ادامه"
                           icon="chat"
                           disabled={busy || !!input}
-                          go={() => void run('share', { remember })}
+                          go={() => void run('share', { remember, resumeJob: task?.id })}
                           style={{ minHeight: 39, paddingHorizontal: 13 }}
                         />
                         <Btn label="انصراف" go={goBack} style={{ borderWidth: 0 }} />

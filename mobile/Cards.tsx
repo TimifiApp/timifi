@@ -243,8 +243,8 @@ function Form({ fields, send, disabled }: { fields: Field[]; send: Props['send']
 }
 export function Cards({ job, disabled, send, decide }: Props) {
   const { output } = job
-  if (!output || !output.blocks.length || job.version !== 1) return null
   if (reviewBlock(job)) return <Review job={job} disabled={disabled} decide={decide} />
+  if (!output || !output.blocks.length || job.version !== 1) return null
   return (
     <View style={s.card}>
       {output.blocks.map((b, i) => {

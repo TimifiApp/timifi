@@ -146,7 +146,15 @@ for (const width of [390, 1240]) {
               width: body.viewport.width,
               height: body.viewport.height,
             }
-          if (body.op === 'share') state.shared = true
+          if (body.op === 'share') {
+            state.shared = true
+            if (body.resumeJob) {
+              assert.equal(body.resumeJob, jobs[0].id)
+              events.push('resumed')
+              Object.assign(jobs[0], { status: 'queued', output: null, browsing: true })
+              return r.fulfill({ json: { ...state, resumed: jobs[0] } })
+            }
+          }
           if (body.op === 'sites')
             return r.fulfill({
               json: {
@@ -181,11 +189,52 @@ for (const width of [390, 1240]) {
             output: {
               text: 'ورود به سایت',
               browserOpen: true,
+              browserWait: true,
               browserTarget: 'https://my.example.org/',
               blocks: [],
             },
           }
+          if (input.text === 'آزمون اجازه') {
+            job.until = job.version = Date.now() + 300000
+            job.status = 'review'
+            job.output = {
+              text: 'درخواست نمونه',
+              blocks: [
+                {
+                  type: 'mcpReview',
+                  browser: true,
+                  service: 'مرورگر من',
+                  url: 'https://example.org',
+                  params: null,
+                  title: 'انتخاب گزینهٔ آزمایشی',
+                },
+              ],
+            }
+          }
           jobs = [job]
+          return r.fulfill({ json: job })
+        }
+        if (path.startsWith('v1/jobs/')) {
+          const job = jobs[0]
+          if (path === 'v1/jobs/' + job.id + '/decision') {
+            assert.deepEqual(r.request().postDataJSON(), { approve: true, version: job.version })
+            events.push('decision')
+            Object.assign(job, {
+              status: 'queued',
+              version: 1,
+              until: null,
+              output: null,
+              browsing: true,
+            })
+          }
+          if (path === 'v1/jobs/' + job.id + '/stop-browser') {
+            events.push('stop')
+            Object.assign(job, {
+              status: 'cancelled',
+              output: { text: 'بررسی مرورگر متوقف شد.', blocks: [] },
+              browsing: false,
+            })
+          }
           return r.fulfill({ json: job })
         }
         if (path.startsWith('v1/')) {
@@ -393,11 +442,34 @@ for (const width of [390, 1240]) {
         assert.ok(events.includes('text') && events.includes('share'))
         await page.getByText('نوا', { exact: true }).first().waitFor()
         const composer = page.locator('textarea').last()
+        await composer.fill('آزمون اجازه')
+        await composer.press('Enter')
+        const proceed = page.getByRole('button', { name: 'تأیید و ادامه', exact: true })
+        await proceed.waitFor()
+        await composer.fill('بله دیگه')
+        await composer.press('Enter')
+        await page.getByText('برای همین درخواست، «تأیید و ادامه» را بزن.').waitFor()
+        await proceed.click()
+        const stop = page.getByRole('button', { name: 'توقف بررسی سایت', exact: true })
+        await stop.waitFor()
+        await shot('checking')
+        await stop.click()
+        await page.getByText('بررسی مرورگر متوقف شد.').last().waitFor()
+        assert.deepEqual(
+          events.filter((x) => x === 'decision' || x === 'stop'),
+          ['decision', 'stop'],
+        )
         await composer.fill('my.example.org رو باز کن تا لاگین کنم')
         await composer.press('Enter')
         await choose('باز کردن my.example.org')
         await page.getByLabel('صفحهٔ زندهٔ my.example.org', { exact: true }).waitFor()
         assert.ok(events.includes('navigate'))
+        await page.getByRole('button', { name: 'ادامه در چت', exact: true }).click()
+        await page.getByText(/ادامهٔ بررسی «my.example.org/).waitFor()
+        await choose('اشتراک صفحه و ادامه')
+        await stop.waitFor()
+        assert.equal(events.filter((x) => x === 'resumed').length, 1)
+        await stop.click()
         const other = await ctx.newPage()
         other.setDefaultTimeout(5000)
         other.on('pageerror', (e) => errors.push(e.message.slice(0, 150)))

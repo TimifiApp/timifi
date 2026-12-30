@@ -10,7 +10,7 @@ import { input, label, transcribe } from './agent.ts'
 import { admin } from './admin.ts'
 import { warmSpeech, shutdownSpeech } from './localSpeech.ts'
 import { isPersonal } from './personal.ts'
-import { browser, manual, enabled, explanation, requestedSites } from './browser.ts'
+import { browser, manual, enabled, explanation, requestedSites, startReading } from './browser.ts'
 import { personalLogin } from './login.ts'
 import { listWatches, editWatch, personalHistory } from './watches.ts'
 import { pushPublicKey, setPush } from './push.ts'
@@ -36,6 +36,13 @@ function decisionVersion(j: any) {
     ? Number(j.until_at)
     : 1
 }
+function browsing(j: any) {
+  return (
+    (j.status === 'running' || j.status === 'queued') &&
+    j.pending &&
+    JSON.parse(j.pending).key === 'web.resume'
+  )
+}
 function publicJob(ctx: Ctx, j: any) {
   const payload = JSON.parse(j.payload)
   const output = ['running', 'writing', 'approved', 'queued'].includes(j.status)
@@ -56,6 +63,7 @@ function publicJob(ctx: Ctx, j: any) {
     id: j.id,
     room: j.room,
     status: j.status,
+    ...(browsing(j) ? { browsing: true } : {}),
     created: Number(j.created),
     input: label(ctx, payload),
     ...(payload.files ? { files: payload.files } : {}),
@@ -63,6 +71,44 @@ function publicJob(ctx: Ctx, j: any) {
     until: Number(j.until_at) || null,
     version: decisionVersion(j),
   }
+}
+// Sharing a page can restart only the last explicit read request in this room.
+// The grant is private to the new share. A previous write is never replayed.
+export async function continueShared(
+  ctx: Ctx,
+  room: string,
+  id: string,
+  page: { id: string; grant?: string; origin: string },
+) {
+  if (!enabled(ctx) || !page.grant || !page.origin) return
+  const last = await one(
+    'SELECT id,status,output FROM jobs WHERE account=? AND generation=? AND room=? ORDER BY created DESC,id DESC LIMIT 1',
+    ctx.name,
+    ctx.generation,
+    room,
+  )
+  if (last?.id !== id || last.status !== 'done' || !last.output) return
+  const output = JSON.parse(last.output)
+  if (
+    !output?.browserWait ||
+    (output.browserTarget && new URL(output.browserTarget).origin !== page.origin)
+  )
+    return
+  const pending = JSON.stringify({ key: 'web.resume', args: { trail: startReading(page) } })
+  const j = await one(
+    "UPDATE jobs SET status='queued',pending=?,changed=?,until_at=NULL,output=NULL WHERE account=? AND generation=? AND room=? AND id=? AND status='done' AND output=? AND id=(SELECT id FROM jobs WHERE account=? AND generation=? AND room=? ORDER BY created DESC,id DESC LIMIT 1) RETURNING *",
+    pending,
+    Date.now(),
+    ctx.name,
+    ctx.generation,
+    room,
+    id,
+    last.output,
+    ctx.name,
+    ctx.generation,
+    room,
+  )
+  return j ? publicJob(ctx, j) : undefined
 }
 export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
   const app = Fastify({
@@ -197,7 +243,12 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
         data.op === 'share' && data.remember
           ? { ...data, days: Number((await settingsFor(ctx.name)).values.browserDays) }
           : data
-      return await browser(ctx, command, hash(req.headers.authorization!.slice(7)))
+      const result = await browser(ctx, command, hash(req.headers.authorization!.slice(7)))
+      if (data.op !== 'share') return result
+      const { grant, ...info } = result
+      if (!data.resumeJob) return info
+      const resumed = await continueShared(ctx, data.room, data.resumeJob, result)
+      return { ...info, resumed }
     } catch (e) {
       return r.code(409).send({ error: explanation(e) })
     }
@@ -379,6 +430,28 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     )
     if (!j) return r.code(404).send({ error: 'درخواست پیدا نشد یا دسترسی تغییر کرده است.' })
     return publicJob(ctx, j)
+  })
+  app.post('/v1/jobs/:id/stop-browser', async (req, r) => {
+    const ctx = sessions.get(req)!,
+      id = idOf(req.params)
+    if (!isPersonal(ctx)) return r.code(403).send()
+    const prior = await one(
+      'SELECT status,pending FROM jobs WHERE account=? AND generation=? AND id=?',
+      ctx.name,
+      ctx.generation,
+      id,
+    )
+    if (!prior || !browsing(prior)) return r.code(409).send({ error: 'بررسی در حال اجرا نیست.' })
+    const job = await one(
+      "UPDATE jobs SET status='cancelled',changed=?,output=?,pending=NULL,until_at=NULL WHERE id=? AND account=? AND generation=? AND status IN ('queued','running') AND pending IS NOT NULL RETURNING *",
+      Date.now(),
+      JSON.stringify({ text: 'بررسی مرورگر متوقف شد.', blocks: [] }),
+      id,
+      ctx.name,
+      ctx.generation,
+    )
+    if (!job) return r.code(409).send({ error: 'وضعیت بررسی تغییر کرد.' })
+    return publicJob(ctx, job)
   })
   app.post('/v1/jobs/:id/decision', async (req, r) => {
     const ctx = sessions.get(req)!,

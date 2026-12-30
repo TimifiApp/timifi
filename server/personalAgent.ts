@@ -144,6 +144,7 @@ export async function runPersonal(
   signal: AbortSignal,
   services: Services = { model: personalChat, call: invoke, edit: editLink },
   files?: import('./attachments.ts').Part[],
+  slice?: import('./browser.ts').BrowserSlice,
 ) {
   if (!isPersonal(ctx)) throw Error('DENIED')
   signal.throwIfAborted()
@@ -225,7 +226,7 @@ export async function runPersonal(
     return await startWatch(ctx, room, (source && JSON.parse(source.payload).text) || prompt, plan)
   }
   if (confirmed) {
-    if (enabled(ctx) && ['web.act', 'web.open'].includes(confirmed.key))
+    if (enabled(ctx) && ['web.act', 'web.open', 'web.resume'].includes(confirmed.key))
       return browserAnswer(
         ctx,
         room,
@@ -236,6 +237,7 @@ export async function runPersonal(
         before.values,
         browser,
         recentRequests,
+        slice,
       )
     if (confirmed.key === 'mcp.watch') {
       const { id, name, revision, values } = confirmed.args
@@ -395,6 +397,7 @@ export async function runPersonal(
         before.values,
         browser,
         recentRequests,
+        slice,
       )
     const link = links.get(reply.target)
     const entry = tools.get(reply.target)

@@ -175,6 +175,23 @@ test('Only live MCP confirmations are shown and the oldest is first', () => {
   )
   assert.equal(outstanding(rows, 1000).length, 0)
 })
+test('browser reviews render only for the active decision version', () => {
+  const job = {
+    created: 1,
+    status: 'review',
+    version: 1000,
+    until: 1000,
+    output: { blocks: [{ type: 'mcpReview', browser: true }] },
+  }
+  assert.deepEqual(
+    outstanding(
+      [job, { ...job, version: 1 }, { ...job, version: 999 }, { ...job, status: 'approved' }],
+      50,
+    ),
+    [job],
+  )
+  assert.deepEqual(outstanding([job], 1000), [])
+})
 test('settings navigation switches with usable width and height', () => {
   assert.equal(settingsLayout(390, 844).desktop, false)
   assert.equal(settingsLayout(960, 430).desktop, false)
