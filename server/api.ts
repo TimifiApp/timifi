@@ -43,6 +43,9 @@ function runningTool(j: any, kind = 'web.resume') {
     (j.status === 'running' || j.status === 'queued') && j.pending && JSON.parse(j.pending).key === kind
   )
 }
+async function singleJob(ctx: Ctx, j: any) {
+  return publicJob(ctx, isPersonal(ctx) ? (await withTitles(ctx, [j]))[0] : j)
+}
 function publicJob(ctx: Ctx, j: any) {
   const payload = JSON.parse(j.payload)
   const stored = JSON.parse(j.output || 'null')
@@ -114,7 +117,7 @@ export async function continueShared(
     ctx.generation,
     room,
   )
-  return j ? publicJob(ctx, j) : undefined
+  return j ? singleJob(ctx, j) : undefined
 }
 export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
   const app = Fastify({
@@ -399,7 +402,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     )
     if (!job || job.payload !== payload || job.room !== b.room)
       return r.code(409).send({ error: 'شناسه یا دسترسی تغییر کرده است.' })
-    return publicJob(ctx, job)
+    return singleJob(ctx, job)
   })
   app.post('/v1/rooms/:id/title', async (req, r) => {
     const ctx = sessions.get(req)!
@@ -453,7 +456,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       idOf(req.params),
     )
     if (!j) return r.code(404).send({ error: 'درخواست پیدا نشد یا دسترسی تغییر کرده است.' })
-    return publicJob(ctx, isPersonal(ctx) ? (await withTitles(ctx, [j]))[0] : j)
+    return singleJob(ctx, j)
   })
   for (const web of [true, false])
     app.post('/v1/jobs/:id/' + (web ? 'stop-browser' : 'stop-tools'), async (req, r) => {
@@ -484,7 +487,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
         prior.pending,
       )
       if (!job) return r.code(409).send({ error: 'وضعیت بررسی تغییر کرد.' })
-      return publicJob(ctx, job)
+      return singleJob(ctx, job)
     })
   app.post('/v1/jobs/:id/decision', async (req, r) => {
     const ctx = sessions.get(req)!,
@@ -515,7 +518,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       ctx.generation,
     )
     if (!j) return r.code(409).send({ error: 'تأیید منقضی شده یا قبلاً انجام شده است.' })
-    return publicJob(ctx, j)
+    return singleJob(ctx, j)
   })
   return app
 }

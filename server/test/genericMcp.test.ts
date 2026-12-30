@@ -11,6 +11,19 @@ process.env.TIMIFI_DATA = mkdtempSync(join(tmpdir(), 'timifi-generic-'))
 process.env.TIMIFI_ENV = 'personal'
 for (const k of ['TIMIFI_DB', 'TIMIFI_CONFIG', 'NODE_ENV', 'DATABASE_URL', 'TIMIFI_BROWSER'])
   delete process.env[k]
+const { parseReply } = await import('../personal.ts')
+test('silent pending decisions are valid only for a monitor, never for a message or notification', () => {
+  const silent = { action: 'none', target: 'pending', text: '' }
+  assert.deepEqual(parseReply(silent, true), {
+    ...silent,
+    argumentsJson: '{}',
+    changes: null,
+    openSettings: false,
+  })
+  assert.throws(() => parseReply(silent, false))
+  assert.throws(() => parseReply({ ...silent, target: 'notify' }, true))
+  assert.throws(() => parseReply({ ...silent, action: 'call' }, true))
+})
 const { init, one, closeDb } = await import('../db.ts')
 const { save, context } = await import('../config.ts')
 const { editLink, registry } = await import('../personalLinks.ts')
@@ -287,7 +300,7 @@ test('generic tool lifecycle', async (t) => {
           'none',
           JSON.parse(check.current).seats >= 2 ? 'notify' : 'pending',
           {},
-          'دو جای خالی هست',
+          JSON.parse(check.current).seats >= 2 ? 'دو جای خالی هست' : '',
         )
       }
       const query: typeof invoke = async (_ctx, request, approved) => {

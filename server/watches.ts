@@ -198,7 +198,11 @@ async function outcome(
     canCall: false,
     final: true,
   })
-  if (answer.action !== 'none' || !['pending', 'notify'].includes(answer.target) || !answer.text.trim())
+  if (
+    answer.action !== 'none' ||
+    !['pending', 'notify'].includes(answer.target) ||
+    (answer.target === 'notify' && !answer.text.trim())
+  )
     throw Error('OUTPUT')
   if (answer.target === 'notify') return answer.text.slice(0, 11500)
   body.baseline = digest
