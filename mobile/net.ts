@@ -1,0 +1,106 @@
+import Constants from 'expo-constants'
+import * as SecureStore from 'expo-secure-store'
+import { Platform } from 'react-native'
+import * as Crypto from 'expo-crypto'
+import { File } from 'expo-file-system'
+export const uuid = () => Crypto.randomUUID()
+export type User = {
+  store: string
+  assistant: string
+  scope: string
+  chat: boolean
+  voice: boolean
+  shortcuts: { id: string; icon: string; title: string }[]
+}
+export type Turn =
+  | { kind: 'text'; text: string }
+  | { kind: 'shortcut'; key: string }
+  | { kind: 'order'; sku: number; customer: string; qty: number }
+export type Job = {
+  id: string
+  room: string
+  status: string
+  input: string
+  created: number
+  until: number | null
+  version: number
+  output: { text: string; blocks: any[] } | null
+}
+export const live = (j: Job) => ['queued', 'running', 'approved', 'writing'].includes(j.status)
+export const digits = (s: string) => s.replace(/[۰-۹٠-٩]/g, (d) => String(d.charCodeAt(0) % 16))
+export const fa = (s: unknown) => String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d])
+const web = Platform.OS === 'web'
+const host = web ? location.hostname : Constants.expoConfig?.hostUri?.split(':')[0]
+const url = (
+  process.env.EXPO_PUBLIC_API_URL || (__DEV__ && host ? 'http://' + host + ':4390' : '')
+).replace(/\/$/, '')
+const storageKey = 'timifi.' + url.replace(/[^a-zA-Z0-9_-]/g, '_')
+export const storage = {
+  get: (k: string) =>
+    web
+      ? Promise.resolve(sessionStorage.getItem(storageKey + k))
+      : SecureStore.getItemAsync(storageKey + k),
+  set: (k: string, v: string) =>
+    web
+      ? Promise.resolve(sessionStorage.setItem(storageKey + k, v))
+      : SecureStore.setItemAsync(storageKey + k, v),
+  del: (k: string) =>
+    web
+      ? Promise.resolve(sessionStorage.removeItem(storageKey + k))
+      : SecureStore.deleteItemAsync(storageKey + k),
+}
+export class NetworkError extends Error {
+  status = 0
+}
+export async function api<T>(
+  path: string,
+  token: string,
+  body?: unknown,
+  mime?: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!url || (!__DEV__ && !url.startsWith('https://')))
+    throw new Error('نشانی امن سرور در این نسخه تنظیم نشده است.')
+  const control = new AbortController()
+  if (signal?.aborted) throw Error('لغو شد.')
+  const cancel = () => control.abort()
+  signal?.addEventListener('abort', cancel)
+  const timer = setTimeout(() => control.abort(), mime ? 48000 : 12500)
+  try {
+    const res = await fetch(url + '/v1/' + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      signal: control.signal,
+      headers: {
+        ...(body !== undefined ? { 'Content-Type': mime || 'application/json' } : {}),
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      },
+      body: mime ? (body as any) : body === undefined ? undefined : JSON.stringify(body),
+    })
+    const json = await res.json().catch(() => null)
+    if (!res.ok || !json) {
+      const e = new NetworkError(json?.error || 'پاسخ سرور معتبر نیست.')
+      e.status = res.status
+      throw e
+    }
+    return json
+  } catch (e) {
+    if (e instanceof NetworkError) throw e
+    throw new NetworkError('اتصال برقرار نشد. شبکه و روشن بودن سرور را بررسی کن.')
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
+  }
+}
+export async function transcribe(token: string, uri: string, signal: AbortSignal) {
+  const clip = web ? await (await fetch(uri)).blob() : new File(uri)
+  if (!clip.size || clip.size > 8000000)
+    throw new NetworkError('اندازهٔ فایل صدا مناسب نیست. دوباره ضبط کن.')
+  const mime = web && !clip.type.includes('mp4') ? 'audio/webm' : 'audio/mp4'
+  return api<{ text: string }>('transcribe', token, await clip.arrayBuffer(), mime, signal)
+}
+export function discard(uri: string) {
+  try {
+    if (web) URL.revokeObjectURL(uri)
+    else new File(uri).delete()
+  } catch {}
+}

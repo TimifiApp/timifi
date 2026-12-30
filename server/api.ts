@@ -1,0 +1,221 @@
+import Fastify from 'fastify'
+import { randomInt } from 'node:crypto'
+import { z } from 'zod'
+import { init, hash, one, rows, token } from './db.ts'
+import { context, load, type Ctx } from './config.ts'
+import { input, label, transcribe } from './agent.ts'
+import { admin } from './admin.ts'
+import { warmSpeech, shutdownSpeech } from './localSpeech.ts'
+const turn = z.object({ id: z.uuid(), room: z.uuid(), input })
+const idOf = (o: unknown) => z.object({ id: z.uuid() }).parse(o).id
+const ttl = 86400000 * 7
+export async function pairCode(name: string) {
+  context(name)
+  const pin = String(randomInt(10000000, 100000000))
+  const expires = Date.now() + 600000
+  await rows('DELETE FROM codes WHERE account=? OR expires<?', name, Date.now())
+  await rows('INSERT INTO codes(digest,account,expires) VALUES(?,?,?)', hash(pin), name, expires)
+  return { pin, expires }
+}
+function publicJob(ctx: Ctx, j: any) {
+  return {
+    id: j.id,
+    room: j.room,
+    status: j.status,
+    created: Number(j.created),
+    input: label(ctx, JSON.parse(j.payload)),
+    output: ['running', 'writing', 'approved', 'queued'].includes(j.status)
+      ? null
+      : JSON.parse(j.output || 'null'),
+    until: Number(j.until_at) || null,
+    version: 1,
+  }
+}
+export function api() {
+  const app = Fastify({
+    logger: false,
+    bodyLimit: 100000,
+    trustProxy: process.env.TIMIFI_PROXY === 'loopback' ? '127.0.0.1' : false,
+  })
+  const limits = new Map<string, { at: number; n: number }>()
+  const sessions = new WeakMap<object, Ctx>()
+  app.addContentTypeParser(
+    ['audio/mp4', 'audio/webm', 'audio/m4a', 'audio/x-m4a'],
+    { parseAs: 'buffer', bodyLimit: 8000000 },
+    (_req, b, cb) => cb(null, b),
+  )
+  app.setErrorHandler((e: any, req, r) => {
+    if (e instanceof z.ZodError || e.statusCode === 400)
+      return r.code(400).send({ error: 'ورودی معتبر نیست.' })
+    if (e.statusCode === 413) return r.code(413).send({ error: 'حجم فایل زیاد است.' })
+    console.error('Request failed', req.routeOptions.url, e.name)
+    return r.code(503).send({ error: 'سرویس موقتاً در دسترس نیست.' })
+  })
+  app.addHook('onRequest', async (req, r) => {
+    r.header('cache-control', 'no-store')
+    const path = req.url.split('?')[0]
+    // Only the development web app is allowed to use browser CORS.
+    const origin = req.headers.origin
+    if (origin) {
+      const allowed = ['http://localhost:8081', 'http://127.0.0.1:8081', process.env.WEB_ORIGIN]
+      if (!allowed.includes(origin)) return r.code(403).send()
+      r.header('Access-Control-Allow-Origin', origin)
+        .header('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+        .header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
+    }
+    if (req.method === 'OPTIONS') return r.code(204).send()
+    if (path === '/health') return
+    const isLogin = path === '/v1/pair'
+    const key = req.ip + (isLogin ? '/login' : '')
+    const time = Date.now()
+    if (limits.size > 5000) for (const [k, v] of limits) if (v.at < time) limits.delete(k)
+    const rate = limits.get(key)
+    if (!rate || rate.at < time) limits.set(key, { n: 1, at: time + 60000 })
+    else if (++rate.n > (isLogin ? 8 : 340))
+      return r.code(429).send({ error: 'یک دقیقه بعد دوباره امتحان کن.' })
+    if (isLogin) return
+    const secret = req.headers.authorization?.match(/^Bearer ([a-f0-9]{60})$/)?.[1]
+    const row =
+      secret &&
+      (await one('SELECT account FROM sessions WHERE digest=? AND expires>?', hash(secret), time))
+    if (row) {
+      try {
+        sessions.set(req, context(row.account))
+        return
+      } catch {}
+    }
+    return r.code(401).send({ error: 'دوباره وارد شو.' })
+  })
+  app.get('/health', async () => {
+    await one('SELECT 1 AS ready')
+    return { ok: true }
+  })
+  app.post('/v1/pair', async (req, r) => {
+    const { pin } = z.object({ pin: z.string().regex(/^\d{8}$/) }).parse(req.body)
+    const row = await one(
+      'DELETE FROM codes WHERE digest=? AND expires>? RETURNING account',
+      hash(pin),
+      Date.now(),
+    )
+    if (!row) return r.code(401).send({ error: 'کد نادرست یا منقضی است.' })
+    const ctx = context(row.account),
+      secret = token()
+    await rows(
+      'INSERT INTO sessions(digest,account,expires) VALUES(?,?,?)',
+      hash(secret),
+      ctx.name,
+      Date.now() + ttl,
+    )
+    return { token: secret, me: ctx.me }
+  })
+  app.post('/v1/logout', async (req) => {
+    await rows('DELETE FROM sessions WHERE digest=?', hash(req.headers.authorization!.slice(7)))
+    return { ok: true }
+  })
+  app.addHook('onClose', async () => shutdownSpeech())
+  app.get('/v1/me', (req) => {
+    const ctx = sessions.get(req)!
+    if (ctx.speech?.baseUrl === 'local:nava') warmSpeech()
+    return ctx.me
+  })
+  app.post('/v1/transcribe', { bodyLimit: 8000000 }, async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!ctx.speech) return r.code(403).send({ error: 'گفتار برای این حساب فعال نیست.' })
+    if (!Buffer.isBuffer(req.body) || !req.body.length) return r.code(400).send()
+    try {
+      return { text: await transcribe(ctx.speech, req.body, req.headers['content-type']!.split(';')[0]) }
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : ''
+      if (reason === 'NO_SPEECH') return r.code(422).send({ error: 'صدایی نشنیدم. دوباره ضبط کن.' })
+      if (reason === 'SPEECH_BUSY')
+        return r.code(429).send({ error: 'سرور مشغول است. کمی بعد دوباره امتحان کن.' })
+      if (reason === 'DECODE' || reason === 'TOO_LONG')
+        return r.code(422).send({ error: 'این صدا قابل خواندن نیست. دوباره ضبط کن.' })
+      return r.code(502).send({ error: 'صدا تبدیل نشد. دوباره تلاش کن.' })
+    }
+  })
+  app.post('/v1/jobs', async (req, r) => {
+    const ctx = sessions.get(req)!,
+      b = turn.parse(req.body),
+      i = b.input
+    if (
+      (i.kind === 'shortcut' && !ctx.shortcuts.some((x) => x.id === i.key)) ||
+      (i.kind === 'order' && !ctx.caps.includes('order'))
+    )
+      return r.code(403).send({ error: 'این گزینه فعال نیست.' })
+    const now = Date.now(),
+      payload = JSON.stringify(i)
+    await rows(
+      "INSERT INTO jobs(id,account,generation,room,payload,created,changed,status) VALUES(?,?,?,?,?,?,?,'queued') ON CONFLICT(id) DO NOTHING",
+      b.id,
+      ctx.name,
+      ctx.generation,
+      b.room,
+      payload,
+      now,
+      now,
+    )
+    const job = await one(
+      'SELECT * FROM jobs WHERE id=? AND account=? AND generation=?',
+      b.id,
+      ctx.name,
+      ctx.generation,
+    )
+    if (!job || job.payload !== payload || job.room !== b.room)
+      return r.code(409).send({ error: 'شناسه یا دسترسی تغییر کرده است.' })
+    return publicJob(ctx, job)
+  })
+  app.get('/v1/jobs', async (req) => {
+    const ctx = sessions.get(req)!
+    return (
+      await rows(
+        'SELECT * FROM jobs WHERE account=? AND generation=? ORDER BY created DESC LIMIT 80',
+        ctx.name,
+        ctx.generation,
+      )
+    ).map((j) => publicJob(ctx, j))
+  })
+  app.get('/v1/jobs/:id', async (req, r) => {
+    const ctx = sessions.get(req)!
+    const j = await one(
+      'SELECT * FROM jobs WHERE account=? AND generation=? AND id=?',
+      ctx.name,
+      ctx.generation,
+      idOf(req.params),
+    )
+    if (!j) return r.code(404).send({ error: 'درخواست پیدا نشد یا دسترسی تغییر کرده است.' })
+    return publicJob(ctx, j)
+  })
+  app.post('/v1/jobs/:id/decision', async (req, r) => {
+    const ctx = sessions.get(req)!,
+      id = idOf(req.params)
+    const { approve, version } = z
+      .object({ approve: z.boolean(), version: z.literal(1) })
+      .strict()
+      .parse(req.body)
+    const now = Date.now()
+    const j = await one(
+      "UPDATE jobs SET status=?,changed=?,output=?,pending=CASE WHEN ?=1 THEN pending ELSE NULL END WHERE id=? AND status='review' AND until_at>? AND account=? AND generation=? RETURNING *",
+      approve ? 'approved' : 'cancelled',
+      now,
+      JSON.stringify({ text: 'لغو شد.', blocks: [] }),
+      approve ? 1 : 0,
+      id,
+      now,
+      ctx.name,
+      ctx.generation,
+    )
+    if (!j) return r.code(409).send({ error: 'تأیید منقضی شده یا قبلاً انجام شده است.' })
+    return publicJob(ctx, j)
+  })
+  return app
+}
+if (import.meta.main) {
+  load()
+  await init()
+  const host = process.env.API_HOST || '127.0.0.1'
+  await api().listen({ host, port: Number(process.env.API_PORT || 4390) })
+  if (process.env.ADMIN !== 'off' && process.env.NODE_ENV !== 'production')
+    await admin(pairCode).listen({ host: '127.0.0.1', port: 4391 })
+  console.log('API ready', host)
+}

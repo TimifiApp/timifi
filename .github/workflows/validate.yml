@@ -1,0 +1,79 @@
+name: Timifi checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: timifi_ci
+          POSTGRES_PASSWORD: ci-local-only
+          POSTGRES_DB: timifi_ci
+        ports:
+          - 5432/tcp
+        options: --health-cmd "pg_isready -U timifi_ci" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            mobile/package-lock.json
+            server/package-lock.json
+      - run: npm ci --no-fund --no-audit && npm run check && npm test
+        working-directory: server
+      - name: Integration with disposable PostgreSQL
+        working-directory: server
+        run: node --test test/flow.test.ts
+        env:
+          TIMIFI_TEST_POSTGRES: '1'
+          PGUSER: timifi_ci
+          PGDATABASE: timifi_ci
+          PGPASSWORD: ci-local-only
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGHOST: 127.0.0.1
+      - run: npm ci --no-fund --no-audit && npm run check
+        working-directory: mobile
+      - name: Verify Expo bundles
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_URL: https://staging.timifi.ir
+          EXPO_NO_TELEMETRY: '1'
+        run: npx --no-install expo export --platform all --max-workers 2
+      - run: for script in infrastructure/*.sh; do bash -n "$script"; done
+  staging:
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: timifi-staging
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Deploy server to staging
+        env:
+          HOST: ${{ secrets.STAGING_HOST }}
+          HOST_KEY: ${{ secrets.STAGING_KNOWN_HOSTS }}
+          KEY: ${{ secrets.STAGING_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/timifi.key"
+          printf '%s\n' "$HOST_KEY" > "$RUNNER_TEMP/hosts"
+          git archive --format=tar "$GITHUB_SHA:server" |
+            ssh -i "$RUNNER_TEMP/timifi.key" -o BatchMode=yes -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hosts" \
+              "timifi_staging@$HOST" "$GITHUB_SHA"

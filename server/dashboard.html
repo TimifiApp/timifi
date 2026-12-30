@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>
+    تی می فی | مدیریت محلی
+  </title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #f6f8f4;
+      color: #153d35;
+      font:
+        15px/1.9 Tahoma,
+        sans-serif;
+      margin: 0;
+    }
+    main {
+      max-width: 960px;
+      margin: auto;
+      padding: 22px;
+    }
+    h1 {
+      font-size: 23px;
+    }
+    h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+    p {
+      font-size: 14px;
+      color: #516b62;
+      margin: 0.45rem 0;
+    }
+    section,
+    details {
+      background: white;
+      border-radius: 23px;
+      padding: 24px;
+      margin: 16px 0;
+      box-shadow: 0 4px 18px #1234a007;
+      border: 1px solid #e6ece6;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+    .grow {
+      flex: 1;
+      min-width: 240px;
+    }
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+      border: 1px solid #dae5de;
+      border-radius: 12px;
+      padding: 7px 12px;
+      max-width: 100%;
+      background: #fafbf9;
+      color: #124b40;
+    }
+    input {
+      direction: ltr;
+    }
+    button {
+      cursor: pointer;
+      color: white;
+      background: #09584d;
+      font-weight: bold;
+      border-color: transparent;
+    }
+    button:hover {
+      background: #17473e;
+    }
+    button.alt {
+      background: #f2f4ed;
+      color: #1c5645;
+    }
+    textarea {
+      font:
+        14px/1.65 Consolas,
+        Tahoma;
+      direction: ltr;
+      width: 100%;
+      min-height: 390px;
+      margin: 14px 0;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: bold;
+    }
+    #code {
+      font: 700 33px/1.7 Consolas;
+      letter-spacing: 6px;
+      color: #93621e;
+    }
+    #note {
+      position: sticky;
+      bottom: 12px;
+      background: #153e36;
+      color: white;
+      border-radius: 12px;
+      padding: 12px;
+    }
+    #note:empty {
+      display: none;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+    }
+    #toolList > div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      border-top: 1px solid #edf0eb;
+      padding: 12px 0;
+      align-items: center;
+    }
+    bdi {
+      font-family: Consolas;
+    }
+    small {
+      color: #536864;
+    }
+    pre {
+      direction: ltr;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  </style>
+  <main>
+    <h1>تی می فی · مدیریت محلی</h1>
+    <section class="row">
+      <div class="grow">
+        <h2>اتصال گوشی</h2>
+        <p>
+          کامپیوتر و گوشی روی یک شبکهٔ خصوصی باشند. کد QR را با Expo Go در اندروید یا دوربین آیفون اسکن
+          کن. سپس برای حساب انتخابی کد ورود بگیر.
+        </p>
+        <div class="row">
+          <select aria-label="حساب" id="account"></select
+          ><button id="pin">کد یک‌بارمصرف</button
+          ><button class="alt" id="revoke">خروج همهٔ دستگاه‌ها</button>
+        </div>
+        <div id="code" dir="ltr"></div>
+        <small id="ttl"></small>
+        <p id="who"></p>
+      </div>
+      <div style="text-align: center">
+        <img id="qr" hidden alt="اتصال Expo Go" /><br /><bdi id="address"></bdi>
+      </div>
+    </section>
+    <details>
+      <summary>ویرایش حساب انتخابی یا ساخت حساب</summary>
+      <p>
+        برای هر کاربر یک شناسهٔ مجزا بساز. اتصال‌های هر فروشگاه باید کلید و مجوز مخصوص همان فروشگاه را
+        داشته باشند.
+      </p>
+      <div class="row">
+        <label>شناسهٔ حساب<input id="login" placeholder="seller_2" /></label
+        ><label>شناسهٔ فروشگاه<input id="tenant" placeholder="timifi" /></label>
+        <label>نام نمایشی<input dir="rtl" style="direction: rtl" id="store" /></label>
+        <label>دستیار<select id="assistant"></select></label><label>نقش<select id="role"></select></label
+        ><label>اشتراک<select id="plan"></select></label>
+        <label><input id="enabled" type="checkbox" /> فعال</label
+        ><button id="userApply">درج یا ویرایش</button>
+      </div>
+    </details>
+    <section>
+      <h2>مدل دستیار</h2>
+      <p>
+        اتصال با API سازگار با Chat Completions یا Audio Transcriptions. کلید را در فایل خصوصی
+        server/.env قرار بده و سرویس را دوباره اجرا کن. در این فرم فقط نام متغیر را وارد کن.
+      </p>
+      <div class="row">
+        <label>پروفایل<select id="profile"></select></label
+        ><label
+          >کاربرد<select id="kind">
+            <option value="chat">گفتگو</option>
+            <option value="speech">گفتار فارسی</option>
+          </select></label
+        ><label>انتخاب مدل<select id="existing"></select></label
+        ><button id="assign" class="alt">تخصیص</button>
+      </div>
+      <div class="row">
+        <label>شناسهٔ داخلی<input id="modelId" placeholder="main" /></label
+        ><label>نام مدل<input id="model" placeholder="model-name" /></label
+        ><label>نشانی پایه<input id="url" placeholder="https://provider.example/v1" /></label
+        ><label>متغیر کلید<input id="key" placeholder="TIMIFI_KEY_CHAT" /></label
+        ><button id="add">افزودن و تخصیص</button>
+      </div>
+      <p id="current"></p>
+    </section>
+    <section>
+      <h2>اتصال MCP</h2>
+      <p>
+        فقط سرویس مورد اعتماد با دسترسی محدود به همین فروشگاه. نوع عملیات و قرارداد را بررسی کن. ابزار
+        جدید به صورت پیش‌فرض بسته است.
+      </p>
+      <div class="row">
+        <label>نام اتصال<input id="conn" placeholder="repairs" /></label
+        ><label>شناسهٔ فروشگاه<input id="shop" value="timifi" /></label
+        ><label>Streamable HTTP<input id="endpoint" placeholder="https://service.example/mcp" /></label
+        ><label>متغیر کلید<input id="mkey" placeholder="TIMIFI_KEY_MCP" /></label
+        ><button id="inspect">کشف ابزارها</button>
+      </div>
+      <div id="toolList"></div>
+      <p>
+        برای ابزارهای اختصاصی، در بخش پایین قابلیت مربوط را در نقش و طرح اشتراک هم فعال کن. ثبت اتصال به
+        پروفایل انتخابی بالا اعمال می‌شود.
+      </p>
+    </section>
+    <details>
+      <summary>حساب‌ها، نقش‌ها، اشتراک‌ها و تنظیمات کامل</summary>
+      <p>
+        تغییر مستقیم JSON را با «ذخیرهٔ تنظیمات» اعمال کن. از قرار دادن کلید خام خودداری کن. از حساب‌های
+        قبلی برای کاربر جدید استفاده نکن.
+      </p>
+      <textarea spellcheck="false" id="raw" aria-label="تنظیمات"></textarea>
+    </details>
+    <div class="row">
+      <button id="save">ذخیرهٔ تنظیمات روی سرور</button
+      ><button class="alt" onclick="location.reload()">بازخوانی</button
+      ><small
+        >ذخیره روی درخواست بعدی اثر دارد. پس از تغییر دسترسی، اپ را یک بار به پس‌زمینه ببر و باز
+        کن.</small
+      >
+    </div>
+    <div id="note" role="status"></div>
+  </main>
+  <script>
+    const el = (id) => document.getElementById(id)
+    const v = (id) => el(id).value.trim()
+    const say = (t) => (el('note').textContent = t)
+    function click(id, cb) {
+      el(id).onclick = async () => {
+        try {
+          await cb()
+        } catch (e) {
+          say(e.message)
+        }
+      }
+    }
+    async function request(path, obj) {
+      const r = await fetch(
+        path,
+        obj
+          ? {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', 'x-timifi': 'local' },
+              body: JSON.stringify(obj),
+            }
+          : {},
+      )
+      const data = await r.json()
+      if (!r.ok) throw Error(data.error)
+      return data
+    }
+    const config = () => JSON.parse(v('raw'))
+    function sync(s) {
+      el('raw').value = JSON.stringify(s, null, 2)
+      for (const [id, keys] of [
+        ['account', Object.keys(s.accounts)],
+        ['assistant', Object.keys(s.profiles)],
+        ['plan', Object.keys(s.plans)],
+        ['role', Object.keys(s.roles)],
+        ['profile', Object.keys(s.profiles)],
+        ['existing', ['', ...Object.keys(s.models)]],
+      ]) {
+        const prev = v(id)
+        el(id).replaceChildren(...keys.map((i) => new Option(i || 'غیرفعال', i)))
+        if (keys.includes(prev)) el(id).value = prev
+      }
+      loadAccount()
+      statusInfo()
+    }
+    function loadAccount() {
+      const c = config(),
+        a = c.accounts[v('account')]
+      if (!a) return
+      el('login').value = v('account')
+      el('tenant').value = a.shop
+      el('store').value = a.store
+      el('role').value = a.role
+      el('assistant').value = a.profile
+      el('plan').value = a.plan
+      el('enabled').checked = a.enabled
+    }
+    function statusInfo() {
+      const s = config(),
+        p = s.profiles[v('profile')],
+        a = s.accounts[v('account')]
+      el('current').textContent = p
+        ? 'گفتگو · ' + (p.chat || 'غیرفعال') + '     |     گفتار · ' + (p.speech || 'غیرفعال')
+        : ''
+      el('who').textContent = a ? [a.store, a.profile, a.role, a.plan].join(' · ') : ''
+    }
+    el('profile').onchange = statusInfo
+    el('account').onchange = () => {
+      el('code').textContent = ''
+      el('ttl').textContent = ''
+      loadAccount()
+      statusInfo()
+    }
+    click('userApply', () => {
+      const s = config(),
+        id = v('login')
+      if (!/^[a-z][a-z0-9_]{0,29}$/.test(id) || !v('tenant') || !v('store'))
+        throw Error('شناسهٔ انگلیسی حساب، شناسهٔ فروشگاه و نام نمایشی را وارد کن.')
+      if (s.accounts[id] && s.accounts[id].shop !== v('tenant'))
+        throw Error('برای فروشگاه دیگر یک شناسهٔ حساب تازه بساز.')
+      if (s.accounts[id] && id !== v('account')) throw Error('برای ویرایش ابتدا آن حساب را انتخاب کن.')
+      s.accounts[id] = {
+        shop: v('tenant'),
+        store: v('store'),
+        profile: v('assistant'),
+        plan: v('plan'),
+        role: v('role'),
+        enabled: el('enabled').checked,
+      }
+      pending(s)
+      el('account').value = id
+      el('account').onchange()
+    })
+    click('pin', async () => {
+      const data = await request('/pin', { account: v('account') })
+      el('code').textContent = data.pin
+      el('ttl').textContent = 'تا ' + new Date(data.expires).toLocaleTimeString('fa-IR') + ' معتبر است.'
+    })
+    click('revoke', async () => {
+      if (confirm('همهٔ دستگاه‌های این حساب خارج شوند؟')) {
+        await request('/revoke', { account: v('account') })
+        el('account').onchange()
+        say('نشست‌ها بسته شدند.')
+      }
+    })
+    const pending = (s) => {
+      sync(s)
+      say('تغییر آماده است. برای اعمال، ذخیرهٔ تنظیمات را بزن.')
+    }
+    click('assign', () => {
+      const s = config()
+      s.profiles[v('profile')][v('kind')] = v('existing') || null
+      pending(s)
+    })
+    click('add', () => {
+      const s = config(),
+        id = v('modelId')
+      if (!/^[a-z][a-z0-9_]{0,29}$/.test(id) || !v('model') || !v('url'))
+        throw Error('نام انگلیسی کوتاه، مدل و نشانی لازم است.')
+      if (s.models[id] && !confirm('این مدل برای همهٔ پروفایل‌های متصل به آن عوض شود؟')) return
+      s.models[id] = { model: v('model'), baseUrl: v('url'), key: v('key') || undefined }
+      s.profiles[v('profile')][v('kind')] = id
+      pending(s)
+    })
+    click('inspect', async () => {
+      const name = v('conn'),
+        link = { url: v('endpoint'), shop: v('shop'), key: v('mkey') || undefined, tools: {} }
+      if (!/^[a-z][a-z0-9_]{0,29}$/.test(name) || name === 'sample')
+        throw Error('یک نام انگلیسی جدید انتخاب کن.')
+      const area = el('toolList')
+      area.replaceChildren()
+      say('بررسی اتصال…')
+      const tools = await request('/discover', link),
+        choices = []
+      for (const item of tools) {
+        const row = document.createElement('div'),
+          info = document.createElement('details'),
+          head = document.createElement('summary'),
+          pre = document.createElement('pre')
+        info.style = 'margin:0;padding:8px;flex:1;min-width:185px'
+        head.textContent = item.name
+        pre.textContent = JSON.stringify(item, null, 2)
+        info.append(head, pre)
+        const mode = document.createElement('select'),
+          cap = document.createElement('input'),
+          title = document.createElement('input')
+        mode.add(new Option('بسته', ''))
+        mode.add(new Option('تأیید الزامی', 'confirm'))
+        if (item.readHint !== false) mode.add(new Option('فقط خواندن', 'read'))
+        cap.placeholder = 'capability'
+        title.placeholder = 'عنوان فارسی'
+        title.value = item.name
+        row.append(info, mode, cap, title)
+        area.append(row)
+        choices.push({ item, mode, cap, title })
+      }
+      const b = document.createElement('button')
+      b.id = 'use'
+      b.textContent = 'اعمال فهرست انتخابی'
+      area.append(b)
+      click('use', () => {
+        const s = config(),
+          p = s.profiles[v('profile')]
+        if (s.servers[name] && !confirm('فهرست قبلی این اتصال جایگزین شود؟')) return
+        link.tools = Object.fromEntries(
+          choices
+            .filter((c) => c.mode.value)
+            .map(({ item, mode, cap, title }) => [
+              item.name,
+              { title: title.value, mode: mode.value, capability: cap.value, digest: item.digest },
+            ]),
+        )
+        s.servers[name] = link
+        if (!p.servers.includes(name)) p.servers.push(name)
+        pending(s)
+      })
+      say(tools.length + ' ابزار پیدا شد.')
+    })
+    click('save', async () => {
+      const s = config()
+      await request('/save', s)
+      sync(s)
+      say('تنظیمات ذخیره شد.')
+    })
+    request('/setup')
+      .then((d) => {
+        sync(d.config)
+        if (d.qr) {
+          el('qr').src = d.qr
+          el('qr').hidden = false
+          el('address').textContent = d.address
+        }
+      })
+      .catch((e) => say(e.message))
+  </script>
+</html>

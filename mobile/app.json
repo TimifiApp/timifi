@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "تی می فی",
+    "slug": "timifi",
+    "version": "0.1.0",
+    "scheme": "timifi",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "ir.timifi.app",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "اتصال به سرور محلی فروشگاه"
+      }
+    },
+    "android": {
+      "package": "ir.timifi.app",
+      "permissions": [
+        "RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "برای فرستادن پیام صوتی، اجازهٔ استفاده از میکروفون لازم است.",
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
+      ]
+    ]
+  }
+}

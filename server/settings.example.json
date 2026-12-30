@@ -1,0 +1,118 @@
+{
+  "models": {},
+  "servers": {
+    "sample": {
+      "shop": "timifi",
+      "url": "http://127.0.0.1:4392/mcp",
+      "tools": {
+        "inventory": {
+          "mode": "read",
+          "capability": "inventory",
+          "title": "موجودی",
+          "digest": "356a356e3514accafc6efb7f7ea7e8ed05210481f52bd1a5f24a0c1ec13d8d3d"
+        },
+        "sales": {
+          "mode": "read",
+          "capability": "sales",
+          "title": "فروش روزانه",
+          "digest": "c628ddc261bafb6a129c8404f5a221abd81d7efff79ca2420ca22b32102affd8"
+        },
+        "clients": {
+          "mode": "read",
+          "capability": "clients",
+          "title": "مشتریان",
+          "digest": "13cdda29557326c28ab451f155da273731ad03ba53b6affe5024e82d5e6891c1"
+        },
+        "order": {
+          "mode": "confirm",
+          "capability": "order",
+          "title": "ثبت سفارش آزمایشی",
+          "digest": "9c2b476a4db340cbcffd6e920fdb26b4eb755139e7068a21ba3d349b81cf9e2d"
+        }
+      }
+    }
+  },
+  "profiles": {
+    "jeweler": {
+      "label": "دستیار طلافروش",
+      "instruction": "به فارسی، کوتاه و دقیق کمک کن. برای طلا واحد گرم و عیار را مشخص کن. ابهام در کد مشتری یا تعداد را بپرس.",
+      "chat": null,
+      "speech": null,
+      "servers": [
+        "sample"
+      ],
+      "shortcuts": [
+        {
+          "id": "stock",
+          "icon": "stock",
+          "title": "موجودی",
+          "prompt": "موجودی کالاهای فروشگاه را نشان بده.",
+          "capability": "inventory",
+          "sample": "stock"
+        },
+        {
+          "id": "order",
+          "icon": "bag",
+          "title": "سفارش",
+          "prompt": "برای سفارش، فهرست کالاهای موجود را بیاور.",
+          "capability": "order",
+          "sample": "order"
+        },
+        {
+          "id": "sales",
+          "icon": "sales",
+          "title": "فروش",
+          "prompt": "گزارش فروش هفتگی را با نمودار روزانه نشان بده.",
+          "capability": "sales",
+          "sample": "sales"
+        },
+        {
+          "id": "clients",
+          "icon": "clients",
+          "title": "مشتریان",
+          "prompt": "گزارش مشتریان و زمان آخرین مراجعه را نشان بده.",
+          "capability": "clients",
+          "sample": "clients"
+        }
+      ]
+    }
+  },
+  "plans": {
+    "pro": [
+      "inventory",
+      "order",
+      "sales",
+      "clients",
+      "voice"
+    ],
+    "basic": [
+      "inventory",
+      "sales"
+    ]
+  },
+  "roles": {
+    "seller": [
+      "inventory",
+      "order",
+      "sales",
+      "clients",
+      "voice"
+    ],
+    "reader": [
+      "inventory",
+      "sales",
+      "clients",
+      "voice"
+    ]
+  },
+  "accounts": {
+    "demo": {
+      "shop": "timifi",
+      "store": "گالری تی می فی",
+      "profile": "jeweler",
+      "enabled": true,
+      "plan": "pro",
+      "role": "seller"
+    }
+  }
+}

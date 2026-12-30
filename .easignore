@@ -1,0 +1,17 @@
+/*
+!/mobile/
+!/mobile/**
+**/node_modules/
+**/.expo/
+**/.env*
+**/.npmrc
+**/*.key
+**/*.jks
+**/*.pem
+**/*.p12
+**/*.p8
+**/*.keystore
+**/credentials.json
+**/dist/
+mobile/android/
+mobile/ios/
