@@ -93,9 +93,12 @@ export async function step(execute: typeof run = run) {
       )
       return true
     }
+    // A scheduling receipt is represented by the active watch. Only the
+    // eventual notification should appear as a new result in the inbox.
+    const monitoring = 'tracking' in output && output.tracking === true
     await rows(
       'UPDATE jobs SET status=?,changed=?,output=?,pending=?,until_at=?' +
-        (personal && !pending ? ',unread=1' : '') +
+        (personal && !pending && !monitoring ? ',unread=1' : '') +
         ' WHERE id=? AND status=?',
       pending ? 'review' : 'done',
       at,

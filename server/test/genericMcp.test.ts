@@ -257,6 +257,19 @@ test('generic tool lifecycle', async (t) => {
     assert.equal((await task.read()).unreadAt, undefined)
     assert.equal((await task.read()).completedAt, j.completedAt)
   })
+  await t.test('the watch acknowledgement is not a second unread result', async () => {
+    const job = await enqueue(randomUUID())
+    await step(runner(
+      async () => decide('watch', 's1.t1', { args: {}, goal: 'خبر باز شدن ثبت‌نام' }),
+      async () => { throw Error('unexpected') },
+    ))
+    const receipt = await job.read()
+    assert.equal(receipt.output.tracking, true)
+    assert.equal(receipt.unreadAt, undefined)
+    const active = (await listWatches(ctx)).find((w) => w.room === receipt.room && w.active)
+    assert.ok(active)
+    await editWatch(ctx, active.id, 'cancel')
+  })
   await t.test('a lost response can be resolved by another tool, never by replaying the dispatch', async () => {
     for (const replay of [false, true]) {
       const job = await enqueue(randomUUID())
