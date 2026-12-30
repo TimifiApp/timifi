@@ -1,0 +1,7 @@
+[Unit]
+Description=Timifi PostgreSQL and configuration backups
+After=postgresql.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/timifi/backup
+UMask=0077

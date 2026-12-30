@@ -11,6 +11,7 @@ esac
 units+=("timifi-worker@$env.service" "timifi-api@$env.service")
 base="/srv/timifi/$env"
 cd "$base"
+public=/var/www/timifi/staging-releases
 exec 9>"$base/.lock"
 flock -w 90 9
 old=$(readlink current || true)
@@ -21,19 +22,28 @@ else
   rev=${SSH_ORIGINAL_COMMAND:-${1:-}}
   [[ $rev =~ ^[a-f0-9]{40}$ ]] || { echo "Expected a commit SHA" >&2; exit 2; }
   rel=$(mktemp -d "releases/$rev.XXXXXXXX")
-  # stdin is git archive --format=tar HEAD:server. Never trust paths or links.
-  python3 -I /usr/local/lib/timifi/unpack.py "$rel"
+  timeout 180 python3 -I /usr/local/lib/timifi/unpack.py "$rel"
+  if [[ $env == staging ]]; then
+    test -s "$rel/web/index.html"
+    site="$public/${rel##*/}"
+    mkdir -m 0755 "$site"
+    cp -R "$rel/web/." "$site/"
+    chmod -R u=rwX,go=rX "$site"
+  fi
   (cd "$rel" && npm ci --omit=dev --ignore-scripts --no-fund --no-audit --fetch-retries=2)
   echo "$rev" > "$rel/.revision"
 fi
 activate() {
-  ln -sfn "$1" .next
-  mv -Tf .next current
+  if [[ $env == staging ]]; then test -s "$public/${1##*/}/index.html" || return 1; fi
+  ln -sfn "$1" .next && mv -Tf .next current || return 1
   for svc in "${units[@]}"; do sudo -n /usr/bin/systemctl restart "$svc" || return 1; done
   for _ in $(seq 1 25); do
     if curl -fsS --max-time 2 "http://127.0.0.1:$port/health" 2>/dev/null | grep -q '"ok":true' &&
        systemctl is-active --quiet "timifi-worker@$env.service"; then
       if [[ $env == staging ]] && ! systemctl is-active --quiet timifi-shop.service; then sleep 1; continue; fi
+      if [[ $env == staging ]]; then
+        ln -sfn "${1##*/}" "$public/.next" && mv -Tf "$public/.next" "$public/current" || return 1
+      fi
       return 0
     fi
     sleep 1

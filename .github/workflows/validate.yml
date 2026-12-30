@@ -52,6 +52,21 @@ jobs:
           EXPO_NO_TELEMETRY: '1'
         run: npx --no-install expo export --platform all --max-workers 2
       - run: for script in infrastructure/*.sh; do bash -n "$script"; done
+      - run: python3 infrastructure/test_unpack.py
+      - name: Export staging website only
+        if: github.event_name == 'push' && vars.STAGING_ENABLED == 'true'
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_URL: https://staging.timifi.ir
+          EXPO_NO_TELEMETRY: '1'
+        run: npx --no-install expo export --platform web --output-dir web-build --max-workers 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && vars.STAGING_ENABLED == 'true'
+        with:
+          name: timifi-web
+          path: mobile/web-build/
+          retention-days: 1
+          if-no-files-found: error
   staging:
     needs: validate
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true'
@@ -62,7 +77,26 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Deploy server to staging
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: timifi-web
+          path: ${{ runner.temp }}/web
+      - name: Prepare staging and check main
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/web/index.html"
+          git archive --format=tar "$GITHUB_SHA:server" > "$RUNNER_TEMP/release.tar"
+          tar -rf "$RUNNER_TEMP/release.tar" -C "$RUNNER_TEMP" web
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) == "$GITHUB_SHA" ]]; then
+            echo "latest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Newer commit on main, skipping this release"
+          fi
+      - name: Deploy server and web to staging
+        if: steps.release.outputs.latest == 'true'
         env:
           HOST: ${{ secrets.STAGING_HOST }}
           HOST_KEY: ${{ secrets.STAGING_KNOWN_HOSTS }}
@@ -73,7 +107,10 @@ jobs:
           umask 077
           printf '%s\n' "$KEY" > "$RUNNER_TEMP/timifi.key"
           printf '%s\n' "$HOST_KEY" > "$RUNNER_TEMP/hosts"
-          git archive --format=tar "$GITHUB_SHA:server" |
-            ssh -i "$RUNNER_TEMP/timifi.key" -o BatchMode=yes -o IdentitiesOnly=yes \
-              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hosts" \
-              "timifi_staging@$HOST" "$GITHUB_SHA"
+          trap 'rm -f "$RUNNER_TEMP/timifi.key"' EXIT
+          ssh -i "$RUNNER_TEMP/timifi.key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o ConnectTimeout=25 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hosts" \
+            "timifi_staging@$HOST" "$GITHUB_SHA" < "$RUNNER_TEMP/release.tar"
+          curl --fail --silent --show-error --max-time 20 https://staging.timifi.ir/health
+          curl --fail --silent --show-error --max-time 20 https://staging.timifi.ir/ -o "$RUNNER_TEMP/live.html"
+          cmp "$RUNNER_TEMP/live.html" "$RUNNER_TEMP/web/index.html"
