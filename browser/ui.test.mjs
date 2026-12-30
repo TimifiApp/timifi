@@ -233,7 +233,6 @@ for (const width of [390, 1240]) {
                 '| همسنگ | سهامی شاخصی | ۳۰۱٬۰۸۴٬۹۹۵ | ۳۲٫۱۷٪ رشد |',
                 '| توان | اهرمی | ۲۹۵٬۰۸۹٬۶۷۹ | ۳۳٫۸۸٪ رشد |',
               ].join('\n'),
-              watchable: true,
               blocks: [
                 {
                   type: 'table',
@@ -603,7 +602,8 @@ for (const width of [390, 1240]) {
         await page.getByText('نوا', { exact: true }).first().waitFor()
         await composer.fill('آزمون جدول')
         await composer.press('Enter')
-        await page.getByText('پیگیری در پس‌زمینه', { exact: true }).last().waitFor()
+        await page.getByTestId('message-table').waitFor()
+        assert.equal(await page.getByText('پیگیری در پس‌زمینه', { exact: true }).count(), 0)
         for (const id of ['message-table', 'card-table']) {
           const frame = page.getByTestId(id)
           await frame.waitFor()

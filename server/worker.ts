@@ -13,14 +13,16 @@ export async function step(execute: typeof run = run) {
   const personal = process.env.TIMIFI_ENV === 'personal'
   // A possibly executed write must never be replayed after a worker crash.
   await rows(
-    "UPDATE jobs SET status='failed',output=?,pending=NULL" +
+    "UPDATE jobs SET status='failed',changed=?,output=?,pending=NULL" +
       (personal ? ',unread=1' : '') +
       " WHERE status IN ('writing','running') AND changed<?",
+    now,
     message('نتیجه نامشخص است. پیش از تلاش دوباره، سوابق را بررسی کن.'),
-    now - (process.env.TIMIFI_ENV === 'personal' ? 355000 : 100000),
+    now - (personal ? 420000 : 100000),
   )
   await rows(
-    "UPDATE jobs SET status='expired',output=?,pending=NULL WHERE status IN ('review','approved') AND until_at<?",
+    "UPDATE jobs SET status='expired',changed=?,output=?,pending=NULL WHERE status IN ('review','approved') AND until_at<?",
+    now,
     message('زمان تأیید تمام شد. درخواست را دوباره بفرست.'),
     now,
   )
@@ -51,7 +53,7 @@ export async function step(execute: typeof run = run) {
     if (writing && continuation(saved?.key)) throw Error('DENIED')
     // This deadline protects one provider call and the tool calls in its slice,
     // not the lifetime of the user's task.
-    const signal = AbortSignal.timeout(isPersonal(ctx) ? (resuming ? 340000 : 320000) : 45000)
+    const signal = AbortSignal.timeout(isPersonal(ctx) ? 400000 : 45000)
     const check = async () => {
       const live = await one(
         'SELECT 1 FROM jobs WHERE id=? AND status=? AND changed=?',

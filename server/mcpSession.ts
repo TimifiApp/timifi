@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import { Ajv } from 'ajv'
-import { endpoint, lockedFetch } from './mcpNetwork.ts'
+import { endpoint, lockedFetch, toolTimeout } from './mcpNetwork.ts'
 
 export type Access = 'none' | 'bearer' | 'apiKey'
 export type RemoteTool = {
@@ -99,7 +99,7 @@ export async function exchange(op: Operation, fetcher: typeof fetch): Promise<Se
     const validate = ajv.compile(tool.input)
     if ('$async' in validate || !validate(call.args)) throw Error('MCP_ARGS')
     const response = await client.callTool({ name: tool.name, arguments: call.args }, undefined, {
-      timeout: 10000,
+      timeout: toolTimeout,
     })
     if (response.isError) throw Error('MCP_EXECUTION')
     const data =
@@ -128,7 +128,9 @@ if (!isMainThread && parentPort && workerData?.type === 'personal-mcp') {
     parentPort.postMessage({ value })
   } catch (err) {
     const e = err as { message?: string; code?: number }
-    const reason = [401, 403].includes(e.code || 0)
+    const reason = e.code === -32001 || (err instanceof Error && err.name === 'TimeoutError')
+      ? 'MCP_TIMEOUT'
+      : [401, 403].includes(e.code || 0)
       ? 'MCP_AUTH'
       : /^MCP_(LIMIT|ADDRESS|REDIRECT|EXECUTION|ARGS|CHANGED|SCHEMA|OFF)$/.test(e.message || '')
         ? e.message

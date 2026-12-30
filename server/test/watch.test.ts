@@ -95,7 +95,7 @@ test('Timifi understands a pending task, persists a watch, checks exact task and
   const first = await simulated(reply('call', 's1.t1'))
   const answer = await simulated(reply('none'), first.pending)
   assert.match(answer.blocks[0].evidence, /task-test-a/)
-  assert.equal(answer.watchable, true)
+  assert.equal(answer.watchable, undefined)
   const priorId = randomUUID()
   await rows(
     "INSERT INTO jobs(id,account,generation,room,payload,created,changed,status,output) VALUES(?,?,?,?,?,?,?,'done',?)",

@@ -178,7 +178,7 @@ test('generic tool lifecycle', async (t) => {
       assert.ok(await step(execute))
       const done = await job.read()
       assert.equal(done.status, 'done')
-      assert.equal(done.output.watchable, true)
+      assert.equal(done.output.watchable, undefined)
       assert.equal(done.progress.length, 10)
       assert.equal(done.progress[2].result, 'مرحله 3 بررسی شد.')
       assert.equal(done.progress.at(-1).result, 'مرحله 10 بررسی شد.')
@@ -244,6 +244,7 @@ test('generic tool lifecycle', async (t) => {
     const file = 'rooms/' + chat + '/folder'
     const j = await task.read()
     assert.ok(j.unreadAt)
+    assert.equal(j.completedAt, j.unreadAt)
     assert.equal((await http(seen, { unreadAt: j.unreadAt - 1 })).statusCode, 409)
     assert.equal((await http('rooms/' + randomUUID() + '/folder', { folder: 'pinned' })).statusCode, 404)
     for (const folder of ['pinned', 'archive', 'main']) {
@@ -254,6 +255,79 @@ test('generic tool lifecycle', async (t) => {
     }
     assert.equal((await http(seen, { unreadAt: j.unreadAt })).statusCode, 200)
     assert.equal((await task.read()).unreadAt, undefined)
+    assert.equal((await task.read()).completedAt, j.completedAt)
+  })
+  await t.test('a lost response can be resolved by another tool, never by replaying the dispatch', async () => {
+    for (const replay of [false, true]) {
+      const job = await enqueue(randomUUID())
+      let calls = 0
+      const execute = runner(
+        async (_c, _h, _p, _s, _prefs, data) => {
+          if (!calls) return decide('call', 's1.t4', { input: 'initial' })
+          assert.deepEqual(data?.uncertain, { service: name, tool: 'unknown', outcome: 'unknown' })
+          if (replay) return decide('call', 's1.t4', { input: 'changed' })
+          return calls === 1 ? decide('call', 's1.t1') : decide('none', '', {}, 'resolved')
+        },
+        async (_ctx, req) => {
+          calls++
+          if (calls === 1) throw Error('MCP_TIMEOUT')
+          assert.equal(req.tool, toolName)
+          return { service: name, tool: req.tool, result: 'resolved' }
+        },
+      )
+      await step(execute)
+      assert.ok((await job.read()).usingTools)
+      await step(execute)
+      if (!replay) await step(execute)
+      const answer = await job.read()
+      assert.equal(answer.status, 'done')
+      assert.equal(calls, replay ? 1 : 2)
+      assert.equal(answer.output.blocks.length, replay ? 0 : 1)
+      assert.match(answer.output.text, replay ? /تکرار نکردم/ : /resolved/)
+    }
+  })
+  await t.test('an auto observer can follow only its returned subject and delivers one final result', async () => {
+    const ticket = randomUUID()
+    for (const matches of [false, true]) {
+      const chat = randomUUID()
+      let dispatches = 0
+      const subject = matches ? ticket : randomUUID()
+      const action = decide('watch', 's1.t4', {
+        args: { parcel: subject }, goal: 'بازگشت بسته به انبار',
+      })
+      const result = await runPersonal(ctx, chat, 'وضعیت بسته را تا تحویل بررسی کن', null, signal, {
+        model: async () => dispatches ? action : decide('call', 's1.t1'),
+        edit: editLink,
+        call: async () => {
+          if (++dispatches > 1) throw Error('duplicated')
+          return { service: name, tool: toolName, result: JSON.stringify({ receipt: { code: ticket } }) }
+        },
+      })
+      assert.equal(dispatches, 1)
+      if (!matches) {
+        assert.ok('pending' in result && result.pending?.key === 'mcp.watch')
+        assert.equal((await listWatches(ctx)).filter(w => w.active).length, 0)
+        continue
+      }
+      assert.ok('tracking' in result && result.tracking)
+      const watch = (await listWatches(ctx)).find(w => w.room === chat)!
+      let delivered = 0
+      let evaluations = 0
+      for (let i = 0; i < 4; i++) {
+        await watchStep(watch.created + i * 61000, async (_ctx, request, approved) => {
+          assert.equal(approved, false)
+          assert.equal(request.tool, 'unknown')
+          assert.deepEqual(request.args, { parcel: ticket })
+          return { service: name, tool: 'unknown', result: i < 2 ? 'en route' : 'arrived' }
+        }, async () => { delivered++ }, async () => {
+          evaluations++
+          return i < 2 ? decide('none', 'pending', {}, '') : decide('none', 'notify', {}, 'رسید')
+        })
+        assert.equal(delivered, i < 2 ? 0 : 1)
+      }
+      assert.equal(evaluations, 2)
+      assert.equal((await one("SELECT count(*) AS n FROM jobs WHERE room=?", chat)).n, 1)
+    }
   })
   await t.test(
     'independent public search, then a catalog tool, without forwarding private context',

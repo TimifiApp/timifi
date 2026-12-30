@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads'
+import { toolTimeout } from './mcpNetwork.ts'
 import type { Operation, SessionResult } from './mcpSession.ts'
 // Bound SDK parsing, JSON Schema compilation and network calls independently of the API event loop.
 let active = 0
@@ -14,13 +15,13 @@ export async function runSession(op: Operation, signal?: AbortSignal): Promise<S
   })
   active++
   const abort = AbortSignal.any([
-    AbortSignal.timeout(op.invoke ? 23500 : 16500),
+    AbortSignal.timeout(op.invoke ? toolTimeout + 25000 : 16500),
     ...(signal ? [signal] : []),
   ])
   let stop = () => {}
   try {
     return await new Promise<SessionResult>((resolve, reject) => {
-      stop = () => reject(Error('MCP_CONNECTION'))
+      stop = () => reject(Error(abort.aborted ? 'MCP_TIMEOUT' : 'MCP_CONNECTION'))
       abort.addEventListener('abort', stop, { once: true })
       worker.once('error', stop)
       worker.once('exit', stop)

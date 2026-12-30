@@ -45,6 +45,8 @@ export function endpoint(value: string) {
 
 // Resolve once per session. Pin the TCP peer, preserve the original TLS name and Host.
 // The transport has no proxy, cookie jar, OAuth discovery or redirects.
+// The HTTP transport must outlive the protocol deadline, including long-polling tools.
+export const toolTimeout = 65000
 export async function lockedFetch(url: URL): Promise<typeof fetch> {
   const addresses = await lookup(url.hostname, { all: true })
   if (!addresses.length || addresses.some((a) => !publicIP(a.address))) throw Error('MCP_ADDRESS')
@@ -58,6 +60,10 @@ export async function lockedFetch(url: URL): Promise<typeof fetch> {
     headers.set('host', url.host)
     headers.set('accept-encoding', 'identity')
     headers.set('connection', 'close')
+    const invocation =
+      init.method === 'POST' &&
+      typeof init.body === 'string' &&
+      JSON.parse(init.body)?.method === 'tools/call'
     return new Promise<Response>((resolve, reject) => {
       const req = request(
         {
@@ -69,7 +75,10 @@ export async function lockedFetch(url: URL): Promise<typeof fetch> {
           servername: isIP(url.hostname) ? '' : url.hostname,
           rejectUnauthorized: true,
           agent: false,
-          signal: AbortSignal.any([AbortSignal.timeout(10500), ...(init.signal ? [init.signal] : [])]),
+          signal: AbortSignal.any([
+            AbortSignal.timeout(invocation ? toolTimeout + 3000 : 10500),
+            ...(init.signal ? [init.signal] : []),
+          ]),
         },
         (res) => {
           const status = res.statusCode || 500

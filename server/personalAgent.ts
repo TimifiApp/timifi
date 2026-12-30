@@ -143,6 +143,8 @@ type Trace = {
   revision: number
   seen: string[]
   receipts: Receipt[]
+  source?: string
+  uncertain?: { service: string; tool: string; outcome: 'unknown' }
   detail?: unknown
   searches?: { query: string; result: string }[]
   lookup?: { query: string; label?: string }
@@ -157,16 +159,9 @@ const watchInput = z.strictObject({
 })
 // Only bounded same-room evidence is retained for later model decisions.
 // It stays on the server and is never interpreted as a command or permission.
-function summary(receipts: Receipt[], state: Registry, text?: string) {
-  const last = receipts.at(-1)
-  const watchable =
-    !!last &&
-    state.links.some(
-      (l) => l.enabled && l.name === last.service && l.tools.some((t) => watchMode(t) !== 'off'),
-    )
+function summary(receipts: Receipt[], text?: string) {
   return {
     text: text || 'اجرا انجام شد، ولی خلاصه‌سازی در دسترس نیست. نتیجه را قبل از تکرار بررسی کن.',
-    watchable,
     blocks: receipts.map((r) => ({
       type: 'mcpReceipt',
       service: r.service,
@@ -175,6 +170,39 @@ function summary(receipts: Receipt[], state: Registry, text?: string) {
       result: text ? undefined : r.result,
     })),
   }
+}
+// Some services omit readOnlyHint. Their auto-authorized observer can follow a
+// returned subject in the same request, but may not replay the initiating tool.
+// Never derive permission from text in a page or an unrelated service.
+function followsSubject(trace: Trace, entry: ToolEntry, input: Record<string, unknown>) {
+  const { link, tool } = entry
+  if (
+    tool.mode !== 'auto' ||
+    tool.noRepeat ||
+    trace.source !== link.id ||
+    trace.fromPage ||
+    trace.searches?.length ||
+    !trace.receipts.length ||
+    trace.receipts.some((r) => r.service !== link.name) ||
+    trace.uncertain?.tool === tool.name ||
+    trace.receipts[0].tool === tool.name
+  )
+    return false
+  const refs = new Set(
+    Object.values(input).filter(
+      (v) => typeof v === 'string' && v.length >= 8 && v.length <= 200 && !/\s/.test(v),
+    ),
+  )
+  if (!refs.size) return false
+  const match = (value: unknown): boolean =>
+    refs.has(value) || (!!value && typeof value === 'object' && Object.values(value).some(match))
+  return trace.receipts.some((r) => {
+    try {
+      return match(JSON.parse(r.result))
+    } catch {
+      return false
+    }
+  })
 }
 function checkpoint(trace: Trace): { text: string; blocks: never[]; pending: Side } {
   return { text: '', blocks: [], pending: { key: 'mcp.resume', args: { trace } } }
@@ -234,7 +262,10 @@ export async function runPersonal(
   }
   const trace: Trace = saved ?? { revision: state.revision, seen: [], receipts: [] }
   const { receipts } = trace
-  const finish = (text?: string) => summary(receipts, state, text)
+  const finish = (text?: string) =>
+    summary(receipts, text || (trace.uncertain && !receipts.length
+      ? 'از سرویس رسید قطعی نگرفتم. برای جلوگیری از اجرای دوباره، درخواست را تکرار نکردم.'
+      : undefined))
 
   const activity = slice?.progress
   const topic = confirmed
@@ -280,6 +311,7 @@ export async function runPersonal(
       const name = publicLine(state.links.find((l) => l.id === request.id)?.name, 50)
       await activity?.start('tool', label, name ? 'بررسی با «' + name + '»' : 'اجرای ابزار')
       const result = await services.call(ctx, request, approved, signal)
+      trace.source = request.id
       await activity?.end('پاسخ ابزار دریافت شد.')
       const value = hasCredential(result.result) ? 'محتوای محرمانه نمایش داده نشد.' : result.result
       receipts.push({ service: result.service, tool: result.tool, result: value })
@@ -296,11 +328,16 @@ export async function runPersonal(
     } catch (e) {
       if (e instanceof Error && e.message === 'CANCELLED') throw e
       await activity?.end('نتیجهٔ قطعی دریافت نشد.')
-      const unknown = e instanceof Error && e.message === 'MCP_CONNECTION'
-      return panel(
-        unknown ? 'نتیجهٔ اجرا نامشخص است. قبل از تکرار، سرویس مقصد را بررسی کن.' : problem(e),
-        { page: 'detail', id: request.id },
-      )
+      signal.throwIfAborted()
+      if (e instanceof Error && ['MCP_CONNECTION', 'MCP_TIMEOUT'].includes(e.message)) {
+        console.warn('MCP invocation', e.message)
+        if (trace.uncertain) return finish()
+        const service = state.links.find((l) => l.id === request.id)?.name || ''
+        trace.uncertain = { service, tool: request.tool, outcome: 'unknown' }
+        // Continue from the uncertainty once. No fabricated receipt and no replay.
+        return
+      }
+      return panel(problem(e), { page: 'detail', id: request.id })
     }
   }
   async function schedule(plan: ReturnType<typeof planWatch>, label?: unknown) {
@@ -323,10 +360,11 @@ export async function runPersonal(
       evidence: evidence ?? taskRefs,
     })),
     activeWatches,
+    uncertain: trace.uncertain,
     watch: tools.size
       ? {
           action: 'watch',
-          target: 'tool ref with watchMode ask or auto',
+          target: 'repeatable observation ref for an outstanding result or requested notification',
           argumentsJson:
             '{"args":{...exact tool input...},"goal":"what to report for this user request"}',
           intervalMinutes: 1,
@@ -518,7 +556,7 @@ export async function runPersonal(
           return askModel()
         }))
     } catch (e) {
-      if (receipts.length) return finish()
+      if (receipts.length || trace.uncertain) return finish()
       throw e
     }
     signal.throwIfAborted()
@@ -594,6 +632,8 @@ export async function runPersonal(
         return panel(problem(e))
       }
       const { link, tool } = entry
+      if (trace.uncertain?.service === link.name && trace.uncertain.tool === tool.name)
+        return finish()
       const request: Call = {
         id: link.id,
         revision: state.revision,
@@ -612,7 +652,7 @@ export async function runPersonal(
         tool.mode === 'ask' ||
         trace.fromPage ||
         (!!trace.searches?.length && !tool.readOnly) ||
-        (last && (!tool.readOnly || last.service !== link.name))
+        (last && (!tool.readOnly || trace.source !== link.id))
       if (reviewRequired)
         return review(tool.name, link.name, link.url, values, {
           key: 'mcp.call',
@@ -627,10 +667,18 @@ export async function runPersonal(
       const { link, tool } = entry
       try {
         const { args: values, goal } = watchInput.parse(args(reply.argumentsJson))
-        const plan = planWatch(state, link.id, tool.name, values, goal)
+        if (trace.uncertain?.service === link.name && trace.uncertain.tool === tool.name)
+          return finish()
+        const bound = followsSubject(trace, entry, values)
+        const plan = planWatch(state, link.id, tool.name, values, goal, bound)
         await slice?.check()
-        // A watch proposed after seeing external results requires scoped consent.
-        if (watchMode(tool) === 'auto' && !last && !trace.fromPage && !trace.searches?.length)
+        if (
+          bound ||
+          (watchMode(tool) === 'auto' &&
+            (!last || trace.source === link.id) &&
+            !trace.fromPage &&
+            !trace.searches?.length)
+        )
           return await schedule(plan, reply.progress)
         const request = review(
           'پیگیری در پس‌زمینه',
@@ -655,7 +703,7 @@ export async function runPersonal(
       }
     }
     // No administrative or preference changes can be triggered by remote data.
-    if (receipts.length) return finish()
+    if (receipts.length || trace.uncertain) return finish()
     if (!first) return panel('ابزار موردنظر رو از اتصال‌ها انتخاب کن.')
     if (reply.action === 'add' || (reply.action === 'edit' && link)) {
       try {

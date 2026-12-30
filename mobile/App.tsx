@@ -1199,22 +1199,6 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                 />
                               )}
                               {prefs &&
-                                j.id === items.at(-1)?.id &&
-                                !j.output.tracking &&
-                                j.output.watchable && (
-                                  <Btn
-                                    label="پیگیری در پس‌زمینه"
-                                    icon="clock"
-                                    disabled={disabled || voice}
-                                    go={() =>
-                                      send({
-                                        kind: 'text',
-                                        text: 'همین مورد رو در پس‌زمینه پیگیری کن و نتیجه رو در همین گفتگو بهم خبر بده.',
-                                      })
-                                    }
-                                  />
-                                )}
-                              {prefs &&
                                 j.output.browserOpen &&
                                 (j.output.browserTarget || j === items.at(-1)) && (
                                   <Btn

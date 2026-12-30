@@ -54,6 +54,8 @@ function publicJob(ctx: Ctx, j: any) {
   const progress = stored?.progress
   if (stored) delete stored.progress
   const output = ['running', 'writing', 'approved', 'queued'].includes(j.status) ? null : stored
+  // Old receipts advertised every integration as an unfinished task.
+  if (output) delete output.watchable
   for (const b of output?.blocks ?? []) if (b.type === 'mcpReceipt') delete b.evidence
   // Upgrade old browser buttons at read time without changing the stored conversation.
   if (

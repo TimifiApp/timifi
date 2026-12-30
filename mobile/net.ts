@@ -83,7 +83,6 @@ export type Job = {
     text: string
     blocks: any[]
     tracking?: boolean
-    watchable?: boolean
     notification?: boolean
     openSettings?: boolean
     browserOpen?: boolean

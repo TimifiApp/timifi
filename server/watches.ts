@@ -19,7 +19,7 @@ type State = {
 }
 const minute = 60000,
   day = 1440 * minute,
-  lease = 6 * minute
+  lease = 7 * minute
 export function watchMode(t: WatchTool) {
   if (t.mode === 'off' || t.noRepeat) return 'off'
   return t.readOnly && t.mode === 'auto' ? 'auto' : 'ask'
@@ -93,10 +93,7 @@ export async function startWatch(ctx: Ctx, room: string, title: string, plan: St
   if (item)
     return {
       started: true,
-      text:
-        'پیگیری «' +
-        link.name +
-        '» روی سرور شروع شد. هر دقیقه تا ۲۴ ساعت بررسی می‌کنم و نتیجه را همین‌جا می‌فرستم. از زنگ بالای گفتگو می‌توانی اعلان دستگاه را روشن کنی یا پیگیری را متوقف کنی.',
+      text: 'منتظر نتیجهٔ «' + link.name + '» هستم. تا ۲۴ ساعت پیگیری می‌کنم و همین‌جا خبر می‌دهم.',
       blocks: [],
       tracking: true,
     }
@@ -111,7 +108,7 @@ export async function startWatch(ctx: Ctx, room: string, title: string, plan: St
     started: false,
     text: existing ? 'این پیگیری از قبل فعال است.' : '۸ پیگیری فعال داری. برای شروع، یکی را متوقف کن.',
     blocks: [],
-    tracking: true,
+    tracking: !!existing,
   }
 }
 // Keep actionable turns and the context of older monitors available beyond the normal chat window.
@@ -241,7 +238,7 @@ export async function watchStep(
     else
       try {
         const { tool } = validate(await registry(ctx), body)
-        const signal = AbortSignal.timeout(320000)
+        const signal = AbortSignal.timeout(400000)
         const active = async () =>
           !!(await one(
             "SELECT 1 FROM watches WHERE id=? AND status='active' AND next_at=?",
@@ -271,7 +268,7 @@ export async function watchStep(
         "UPDATE watches SET body=?,changed=?,next_at=? WHERE id=? AND status='active' AND next_at=?",
         JSON.stringify(body),
         now,
-        now + minute,
+        Math.min(Math.max(now + minute, Date.now() + 1000), Number(w.until_at)),
         w.id,
         now + lease,
       )
@@ -288,6 +285,7 @@ export async function watchStep(
     if (!done) return true
   }
   const title = 'نتیجهٔ پیگیری · ' + w.service
+  const deliveredAt = Math.max(now, Date.now())
   await rows(
     "INSERT INTO jobs(id,account,room,generation,payload,created,changed,status,output) VALUES(?,?,?,?,?,?,?,'done',?) ON CONFLICT(id) DO NOTHING",
     w.id,
@@ -295,13 +293,13 @@ export async function watchStep(
     w.room,
     w.generation,
     JSON.stringify({ kind: 'text', text: title }),
-    now,
-    now,
+    deliveredAt,
+    deliveredAt,
     JSON.stringify({ text: message, blocks: [], notification: true }),
   )
   const sent = await one(
     "UPDATE watches SET status='sent',body='{}',changed=? WHERE id=? AND status='ready' RETURNING id",
-    now,
+    deliveredAt,
     w.id,
   )
   if (sent) await send(ctx, w.id).catch(() => {})
