@@ -1,0 +1,63 @@
+name: Refresh public Google identity keys
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '27 */2 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: google-identity-keys
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.repository == 'TimifiApp/timifi' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Read the public Google JWKS over HTTPS and sign a bounded snapshot
+        env:
+          SIGNING_KEY: ${{ secrets.TIMIFI_GOOGLE_JWKS_SIGNING_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import {sign,createPrivateKey} from 'node:crypto'
+          import {writeFileSync} from 'node:fs'
+          const url='https://www.googleapis.com/oauth2/v3/certs'
+          const res=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(15000)})
+          if(!res.ok)throw Error('Google JWKS HTTP '+res.status)
+          const now=Date.now(), date=Date.parse(res.headers.get('date'))
+          const age=Number(res.headers.get('age')||0)
+          const ttl=Number(/(?:^|[,\s])max-age=(\d+)/i.exec(res.headers.get('cache-control')||'')?.[1])
+          const expires=Math.min(date+ttl*1000,now+(ttl-age)*1000,now+86400000)
+          if(!(expires>now+60000&&date<=now+90000&&age>=0))throw Error('Invalid Google key lifetime')
+          const keys=(await res.json()).keys
+          if(!Array.isArray(keys)||!keys.length||keys.length>12||
+             !keys.every(k=>k.kty==='RSA'&&k.alg==='RS256'&&k.use==='sig'&&k.kid&&k.e&&k.n&&!k.d))
+             throw Error('Invalid Google JWKS')
+          const payload=JSON.stringify({source:url,fetched:now,expires,keys})
+          const key=createPrivateKey(process.env.SIGNING_KEY)
+          const signature=sign(null,Buffer.from(payload),key).toString('base64')
+          writeFileSync('google.json',JSON.stringify({payload,signature})+'\n')
+          console.log('Keys:',keys.length,'Valid until:',new Date(expires).toISOString())
+          JS
+      - name: Publish only the signed public snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q --initial-branch=google-jwks
+          git config --local credential.helper '!gh auth git-credential'
+          git config --local user.name 'Timifi public keys'
+          git config --local user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          previous=$(git ls-remote --heads origin refs/heads/google-jwks)
+          parents=()
+          if [[ -n "$previous" ]]; then
+            git fetch --quiet --depth=1 origin refs/heads/google-jwks
+            parents=(-p "$(git rev-parse FETCH_HEAD)")
+          fi
+          git add google.json
+          revision=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m 'Refresh signed Google identity keys')
+          git push origin "$revision:refs/heads/google-jwks"
