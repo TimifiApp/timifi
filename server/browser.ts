@@ -76,6 +76,8 @@ export function explanation(e: unknown) {
   return Object.hasOwn(hints, key) ? hints[key] : 'مرورگر در دسترس نیست. کمی بعد دوباره امتحان کن.'
 }
 type Control = {
+  role?: string
+  context?: string
   destination?: string
   browse?: boolean
   ref: string
@@ -155,9 +157,40 @@ export function requestedSites(prompt: string) {
   }
   return [...sites]
 }
-function wantsReport(prompt: string) {
-  return /بررسی|گزارش|ببین|بخون|بگو|پیدا کن|نشون بده|چقدر|وضعیت|کدام|کدوم|check|report|summarize/i.test(
-    prompt,
+// Tool descriptions are shared by all providers. They describe capabilities,
+// not a plan. No site, page labels or task-specific routes belong here.
+export function browserEntry(web: { state?: string; origin?: string }, prompt: string) {
+  const requested = requestedSites(prompt)
+  const tools: Record<string, string> = {}
+  if (web.state !== 'offline') {
+    if (web.state === 'connected')
+      tools.read =
+        '{} Inspect the page already shared with this chat. login=logout indicates a session; unknown is inconclusive.'
+    if (web.state === 'ready')
+      tools.open = '{"url":"https://…"} Read a public site. Prefer an explicit requestedSites address.'
+    tools.manage =
+      '{"resume":true} Private handoff for sign-in, CAPTCHA, or sharing. Set resume=false for manual use only. Optional url must come from requestedSites.'
+  }
+  return { ...web, requestedSites: requested, tools }
+}
+function pageTools(controls: Control[]) {
+  const tools: Record<string, string> = { manage: '{} Request private user interaction if required.' }
+  if (controls.some((c) => c.browse))
+    tools.browse =
+      '{"ref":"…"} Inspect a read-only view on this site using a current browse=true control. Returns the updated page.'
+  if (controls.some((c) => c.kind === 'click' && !c.browse))
+    tools.click = '{"ref":"…"} Request approval for a change or an uncertain click.'
+  if (controls.some((c) => c.kind === 'fill'))
+    tools.fill =
+      '{"ref":"…","value":"…"} Request approval to enter non-secret text supplied by the user.'
+  return tools
+}
+function wantsResume(reply: Result) {
+  if (reply.action !== 'browser') return false
+  if (reply.target === 'read' || reply.target === 'open') return true
+  return (
+    reply.target === 'manage' &&
+    z.object({ resume: z.literal(true) }).safeParse(parseArguments(reply.argumentsJson)).success
   )
 }
 const waitForPage = (text: string) => ({ ...show(text), browserWait: true })
@@ -165,14 +198,7 @@ export function siteHandoff(prompt: string, reply: Result, web?: { state?: strin
   const sites = requestedSites(prompt)
   if (!sites.length || web?.state === 'offline') return
   const wantsLogin = /لاگ[\s‌]*ین|وارد\s+(?:بشم|شو|حساب)|ورود|sign[\s-]*in|log[\s-]*in/i.test(prompt)
-  const wantsOpen = /باز\s*(?:کن|بکن|شه)|برو\s+(?:به|تو)|\bopen\b/i.test(prompt)
-  const explicit =
-    (wantsLogin || wantsOpen) && !/(?:نکن|نمی[\s‌]*خوا|نرو|نشه|نکنید|don't|do not)/i.test(prompt)
-  if (
-    reply.action !== 'browser' &&
-    !(['none', 'manage'].includes(reply.action) && reply.changes === null && explicit && wantsOpen)
-  )
-    return
+  if (reply.action !== 'browser') return
   let target = sites.length === 1 ? sites[0] : undefined
   if (!target && reply.action === 'browser') {
     try {
@@ -187,13 +213,7 @@ export function siteHandoff(prompt: string, reply: Result, web?: { state?: strin
       browserOpen: false,
     }
   const u = new URL(target)
-  if (
-    reply.action === 'browser' &&
-    reply.target === 'read' &&
-    web?.origin === u.origin &&
-    !wantsLogin &&
-    !wantsOpen
-  )
+  if (reply.action === 'browser' && reply.target === 'read' && web?.origin === u.origin && !wantsLogin)
     return
   if (
     reply.action === 'browser' &&
@@ -209,7 +229,7 @@ export function siteHandoff(prompt: string, reply: Result, web?: { state?: strin
         : 'این دکمه سایت درخواستی را باز می‌کند. برای ادامه با دستیار، «ادامه در چت» را بزن.',
     ),
     browserTarget: target,
-    ...(wantsReport(prompt) ? { browserWait: true } : {}),
+    ...(wantsResume(reply) ? { browserWait: true } : {}),
   }
 }
 function proposal(origin: string, title: string, args: Record<string, unknown>, opening = false) {
@@ -261,7 +281,7 @@ function signature(page: Page, structural = false) {
       page.origin,
       page.route,
       structural ? body.replace(/[\d۰-۹٠-٩,.٬٫]+/g, '#') : body,
-      page.controls.map((c) => [c.kind, c.label, c.destination]),
+      page.controls.map((c) => [c.kind, c.role, c.label, c.context, c.destination]),
     ]),
   )
 }
@@ -305,16 +325,13 @@ export async function browserAnswer(
         /(@|\\|[a-z0-9_-]{40,})/i.test(input.url)
       )
         throw Error('address')
-      const requested =
-        sites.length === 1 &&
-        sites[0] === u.href &&
-        /باز کن|برو به|بخون|بخوان|ببین|بررسی کن|\b(?:open|read|check|visit)\b/i.test(prompt)
+      const requested = sites.includes(u.href)
       if (!requested || /ورود|لاگین|نکن|نرو|نمی[‌ ]?خوا|sign.?in|log.?in|do not|don't/i.test(prompt))
         return proposal(u.origin, 'باز کردن سایت و خواندن متن صفحه', { url: u.href }, true)
       page = await call(ctx, { op: 'visit', room, url: u.href })
     } else if (step.target === 'read') page = await call(ctx, { room, op: 'read' })
     else
-      return (wantsReport(prompt) ? waitForPage : show)(
+      return (wantsResume(step) ? waitForPage : show)(
         'مرورگر را باز کن. بعد از ورود به سایت، «ادامه در چت» را بزن. رمز و کد ورود را در چت نفرست.',
       )
   } catch (e) {
@@ -350,8 +367,16 @@ export async function browserAnswer(
     // a confirmed action must not be repeated merely because a number changed.
     const layout = signature(page, true)
     const key = (item: Control) => {
-      const paginated = item.browse && /بعد|بیشتر|next|more/i.test(item.label)
-      return hash(JSON.stringify([paginated ? view : layout, item.kind, item.label, item.destination]))
+      return hash(
+        JSON.stringify([
+          item.destination || item.role === 'navigation' || !item.browse ? layout : view,
+          item.kind,
+          item.role,
+          item.label,
+          item.context,
+          item.destination,
+        ]),
+      )
     }
     const controls = page.controls.filter((c) => !tried.has(key(c)))
     const repeated = controls.length < page.controls.length
@@ -359,7 +384,14 @@ export async function browserAnswer(
     const { grant, route, ...visible } = page
     const out = await model(ctx, [], prompt, signal, preferences, {
       browser: {
-        page: { ...visible, controls: controls.map(({ destination, ...entry }) => entry) },
+        tools: final ? {} : pageTools(controls),
+        page: {
+          ...visible,
+          controls: controls.map(({ destination, ...entry }) => ({
+            ...entry,
+            kind: entry.browse ? 'browse' : entry.kind,
+          })),
+        },
         recentRequests: preferences.context ? recentRequests : [],
         visited: trail.path,
         notes: trail.note,
@@ -377,32 +409,20 @@ export async function browserAnswer(
       final,
     })
     signal.throwIfAborted()
-    if (out.action === 'none') {
-      // Give the model another look if it asks to open an explicitly available
-      // read-only view in prose. Only a validated ref can drive the browser.
-      if (
-        !trail.retry &&
-        !final &&
-        controls.some((c) => c.browse && out.text.includes(c.label)) &&
-        /(?:باز کنم|انجام بدهم|انتخاب کنم|کلیک کنم|ادامه بدهم|اجازه می[‌ ]?دهی|shall i|should i)/i.test(
-          out.text,
-        )
-      ) {
-        trail.retry = true
-        if (slice) return resume(trail)
-        continue
-      }
-      return show(out.text)
-    }
+    if (out.action === 'none') return show(out.text)
     if (final) return show('صفحه بعد از این انتخاب تغییر نکرد و مسیر تازه‌ای برای ادامه پیدا نشد.')
-    if (out.action !== 'browser' || !['click', 'fill'].includes(out.target))
+    if (out.action !== 'browser' || !['browse', 'click', 'fill'].includes(out.target))
       return waitForPage(
         'این بخش سایت به کنترل دستی نیاز دارد. بعد از انجام مرحله، «ادامه در چت» را بزن.',
       )
     const args = z
       .strictObject({ ref: id, value: z.string().min(1).max(500).optional() })
       .safeParse(parseArguments(out.argumentsJson)).data
-    const item = args && controls.find((c) => c.ref === args.ref && c.kind === out.target)
+    const item =
+      args &&
+      controls.find(
+        (c) => c.ref === args.ref && c.kind === (out.target === 'browse' ? 'click' : out.target),
+      )
     if (!item) {
       if (trail.retry)
         return show('گزینهٔ موردنظر در صفحهٔ فعلی در دسترس نیست. برای جلوگیری از انتخاب اشتباه متوقف شدم.')
@@ -425,7 +445,12 @@ export async function browserAnswer(
     trail.path = [...trail.path, item.label].slice(-8)
     const action = { id: page.id, ref: item.ref, trail }
     if (item.kind === 'click' && args.value === undefined) {
-      if (!item.browse) return proposal(page.origin, 'انتخاب «' + item.label + '»', action)
+      if (!item.browse || out.target !== 'browse')
+        return proposal(
+          page.origin,
+          'انتخاب «' + item.label + '»' + (item.context ? ' در «' + item.context + '»' : ''),
+          action,
+        )
       await slice?.check()
       signal.throwIfAborted()
       try {

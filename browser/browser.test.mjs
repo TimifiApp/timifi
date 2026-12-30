@@ -1,3 +1,4 @@
+import { readAddress, canBrowse } from './surface.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
@@ -80,6 +81,37 @@ test('first-party state isolated, encrypted, authenticated and removable', (t) =
   assert.throws(() => v.get(owner, digest(url)))
   v.forget(owner, url)
   assert.equal(v.list(owner).length, 0)
+})
+test('navigation policy is independent of site, language and subject', () => {
+  const origin = 'https://example.org'
+  for (const path of [
+    '/museum/collections/288?lang=de',
+    '/راهنما/فصل-اول',
+    '/events#/schedule?tab=week',
+    '/topics/planting?page=7',
+    '/people?q=Ali',
+  ]) {
+    assert.ok(readAddress(origin + path, origin), path)
+  }
+  for (const path of [
+    '/notes/%64elete/7',
+    '/x/confirm',
+    '/x?cmd=submit',
+    '/collections#/%D8%AD%D8%B0%D9%81',
+    '/go?url=https://other.example.org',
+    '/records?token=secret',
+    '/x/%2564elete',
+    '/forgot/password',
+    '/x/export.zip',
+  ]) {
+    assert.equal(readAddress(origin + path, origin), false, path)
+  }
+  assert.equal(readAddress('https://other.example.org/news', origin), false)
+  const entry = { kind: 'click', role: 'tab', label: 'Δρομολόγια' }
+  assert.equal(canBrowse(entry, origin), true)
+  assert.equal(canBrowse({ ...entry, role: 'button' }, origin), false)
+  assert.equal(canBrowse({ ...entry, signals: 'deleteItem' }, origin), false)
+  assert.equal(canBrowse({ ...entry, restricted: true }, origin), false)
 })
 test(
   'sandboxed Chrome: synthetic sign-in, handoff, approval, isolation, expiry and restore',
@@ -229,6 +261,26 @@ test(
     const link = section.controls.find((x) => x.label === 'سبد سهام')
     await run('browse', { id: next.id, ref: link.ref })
     assert.equal(new URL(restored.url()).pathname, '/portfolio')
+    await restored.setContent(`<article><h3>Rain</h3><a href="/collections/weather?id=123">Details</a></article>
+      <article><h3>Sun</h3><a href="/collections/weather?id=456">Details</a></article>
+      <details><summary>Opening hours</summary><p>Friday 07:30</p></details>
+      <form><button>Show all</button></form><a data-method="post" href="/topics">Topics</a>
+      <a href="/collections/%64elete/9">More</a>`)
+    const library = await run('read')
+    const entries = library.controls.filter((x) => x.browse)
+    assert.deepEqual(
+      entries.map((e) => e.role),
+      ['link', 'link', 'expand'],
+    )
+    assert.deepEqual(
+      entries.slice(0, 2).map((e) => e.context),
+      ['Rain', 'Sun'],
+    )
+    assert.notEqual(entries[0].destination, entries[1].destination)
+    const hours = await run('browse', { id: next.id, ref: entries[2].ref })
+    assert.match(hours.text, /Friday/)
+    await run('browse', { id: next.id, ref: hours.controls.find((c) => c.context === 'Sun').ref })
+    assert.equal(restored.url(), url + '/collections/weather?id=456')
     await run('forget', { origin: url })
     await run('stop', { id: next.id })
     const previous = await run('open', { url: 'https://www.example.com/' })

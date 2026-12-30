@@ -59,7 +59,7 @@ export function inspect() {
       .replace(/(https?:\/\/[^?\s#]+)[?#]\S*/gi, '$1')
       .replace(/[a-zA-Z0-9_\-]{34,}|\b\d{12,19}\b/g, '…')
   const selector =
-    'a[href],button,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[routerlink],[onclick],nav li,aside li,[role="navigation"] li,[class*="menu-item" i],[class*="menuitem" i],[class*="listitembutton" i],[tabindex="0"],input[type=search],input[type=text],input:not([type]),textarea'
+    'a[href],details > summary,button,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[routerlink],[onclick],nav li,aside li,[role="navigation"] li,[class*="menu-item" i],[class*="menuitem" i],[class*="listitembutton" i],[tabindex="0"],input[type=search],input[type=text],input:not([type]),textarea'
   const nodes = document.querySelectorAll(selector)
   for (let i = 0; i < Math.min(nodes.length, 800) && controls.length < 72; i++) {
     const el = nodes[i]
@@ -92,7 +92,7 @@ export function inspect() {
     )
       continue
     let link = ''
-    if (el.matches('a')) {
+    if (el.matches('a[href]')) {
       try {
         const target = new URL(el.href)
         if (
@@ -102,90 +102,147 @@ export function inspect() {
           target.password
         )
           continue
-        link = target.href
+        if (el.getAttribute('href') !== '#') link = target.href
       } catch {
         continue
       }
     }
-    const name = label
-      .replace(/[يى]/g, 'ی')
-      .replace(/ك/g, 'ک')
-      .replace(/[\u200c\u200d\s]+/g, ' ')
-      .trim()
-    const funds =
-      /^(?:(?:مشاهده|نمایش|لیست|فهرست|وضعیت|گزارش|جزئیات|سبد|ترکیب|دارایی) )?(?:صندوق(?: ?های?)?(?: (?:سرمایه گذاری|بورسی|درآمد ثابت|سهامی|دارایی|من|مفید)){0,2}|(?:my |mutual |investment )?funds?(?: overview| details)?)$/i.test(
-        name,
-      )
-    const paginate =
-      /^(?:[‹«›»←→] )?(?:بعدی|صفحه ?(?:ی )?بعدی?|نمایش بیشتر|مشاهده بیشتر|بیشتر|next(?: page| results)?|(?:show |view )?more)(?: [‹«›»←→])?$/i.test(
-        name,
-      )
-    const detail =
-      /^(?:(?:نمایش|مشاهده) )?(?:جزئیات|جزییات|خلاصه دارایی ها|ریز دارایی ها|گزارش عملکرد|بازدهی|اطلاعات بیشتر|(?:view )?details|performance)$/i.test(
-        name,
-      )
+    // Describe the control rather than inferring a task from a site's vocabulary.
+    // The host re-evaluates this evidence immediately before each interaction.
     const panel = document.getElementById(el.getAttribute('aria-controls') || '')
-    const localTab =
-      el.matches('[role="tab"]') &&
-      panel?.matches('[role="tabpanel"]') &&
-      !panel.closest('form,[contenteditable]') &&
-      !/تایید|تأیید|ارسال|ثبت|لغو|انصراف|تغییر|خروج|صدور|ابطال|حذف|ویرایش|save|submit|cancel|confirm|delete|logout|log out/i.test(
-        name,
-      )
-    const section =
-      localTab ||
-      funds ||
-      paginate ||
-      detail ||
-      /^(?:(?:مشاهده|نمایش|گزارش|ترکیب|جزئیات) )?(?:سبد(?: سهام| دارایی| سرمایه گذاری)?|دارایی(?: ها| های من| من)?|پرتفوی|پرتفو|پورتفوی|پورتفو|سود و زیان|گزارش(?: ها)?|صورت حساب|داشبورد|گردش حساب|وضعیت دارایی|سرمایه گذاری|منو|portfolio|holdings|assets|positions|reports|dashboard|overview|menu)(?: من| لحظه ای| سپرده گذاری| سهام)?$/i.test(
-        name,
-      )
-    // Auto-navigation is reserved for recognized view destinations on this origin.
-    // Exclude forms, scripted inline actions, toggles and downloads.
-    let browse = false
-    if (
-      section &&
-      !edit &&
-      !el.closest('form,[contenteditable]') &&
-      !el.hasAttribute('download') &&
-      !el.hasAttribute('onclick') &&
-      !el.hasAttribute('form') &&
-      !el.hasAttribute('formaction') &&
-      !el.matches('[role=switch],[role=checkbox],[aria-pressed],[aria-checked]') &&
-      label.length < 82
-    ) {
-      if (link) {
-        const u = new URL(link)
-        const route = (u.pathname + '/' + u.hash.slice(1)).replace(/^\/+|\/+$/g, '')
-        browse =
-          (!u.search || /^\?(?:page|offset|start|p)=\d{1,8}$/i.test(u.search)) &&
-          route.length > 0 &&
-          route
-            .split('/')
-            .filter(Boolean)
-            .every((segment) =>
-              /^(?:my|app|user|account|panel|home|main|reports?|investments?|portfolio|funds?|my-?funds?|mutual-?funds?|investment-?funds?|fund-?(?:list|portfolio|details|summary|overview|assets)|funds-?list|performance|list|page|\d{1,10}|news|articles?|docs|assets?|stocks?|holdings|positions|dashboard|overview|balance|details|portfolio-summary|my-portfolio|profit-loss|client|wealth|basket|summary|securities|orders-history|portfolio-composition)$/i.test(
-                segment,
-              ),
-            )
-      } else {
-        // Many dashboards render a view as a standalone React button.
-        // Accept only explicit view labels on buttons with no form action.
-        const viewButton =
-          el.matches('button,[role="button"]') &&
-          (funds ||
-            /^(مشاهده|نمایش|ترکیب|گزارش|جزئیات) /.test(name) ||
-            (paginate && !!el.closest('[aria-label*="pagination" i],[class*="pagination" i]')))
-        browse =
-          viewButton ||
-          el.matches(
-            '[role="tab"],[role="menuitem"],[role="link"],nav li,aside li,[role="navigation"] li,nav button,aside button,nav [role="button"],aside [role="button"],[role="navigation"] [role="button"],[class*="menu-item" i],[class*="menuitem" i],[class*="listitembutton" i],[routerlink]',
-          )
-      }
-    }
-    controls.push({ index: i, label, kind: edit ? 'fill' : 'click', link, browse })
+    const disclosure =
+      el.matches('details:not([open]) > summary') ||
+      (el.getAttribute('aria-expanded') === 'false' && (panel || el.hasAttribute('aria-haspopup')))
+    const role = edit
+      ? 'field'
+      : link
+        ? 'link'
+        : el.matches('[role=tab]')
+          ? 'tab'
+          : disclosure
+            ? 'expand'
+            : el.matches('[role=link],[routerlink]')
+              ? 'linkControl'
+              : el.closest(
+                    'nav,[role=navigation],[role=menu],[role=menubar],[role=menuitem],[class*="menu-item" i],[class*="menuitem" i]',
+                  )
+                ? 'navigation'
+                : el.matches('button,[role=button]')
+                  ? 'button'
+                  : 'control'
+    const restricted =
+      !!el.closest(
+        'form,[contenteditable],[download],[onclick],[onsubmit],[onmousedown],[form],[formaction],[data-method],[data-turbo-method],[data-confirm],[data-remote],[hx-post],[hx-put],[hx-delete],[role=switch],[role=checkbox],[role=radio],[aria-pressed],[aria-checked]',
+      ) ||
+      el.matches(
+        '[type=submit],[type=reset],[aria-disabled=true],[aria-selected=true],[aria-current=page]',
+      ) ||
+      !!panel?.closest('form,[contenteditable]') ||
+      label.length >= 82
+    const signals =
+      ['title', 'name', 'id', 'aria-label', 'data-action', 'routerlink', 'rel']
+        .map((k) => el.getAttribute(k) || '')
+        .join(' ') +
+      ' ' +
+      (edit ? '' : el.innerText || '')
+    // Identify repeated "details" controls by their nearest visible heading or row.
+    const group = el.closest('article,li,tr,[role=row],[role=listitem],[role=region],section')
+    const heading = group?.querySelector('h1,h2,h3,h4,h5,h6,[role=heading],th,[role=rowheader],td')
+    const context =
+      heading &&
+      visible(heading) &&
+      !heading.contains(el) &&
+      !heading.closest('form,[aria-hidden=true],[contenteditable]') &&
+      !heading.querySelector('input,textarea,select,[contenteditable]') &&
+      !signIn.test(heading.innerText || '')
+        ? clean((heading.innerText || '').trim().replace(/\s+/g, ' ')).slice(0, 90)
+        : ''
+    controls.push({
+      index: i,
+      label,
+      kind: edit ? 'fill' : 'click',
+      link,
+      role,
+      context,
+      restricted,
+      signals: signals.slice(0, 400),
+    })
   }
   return { selector, text: clean(text.join(' · ')).slice(0, 6600), controls }
+}
+
+// Host-side policy. Page text never grants permission to edit a form, cross
+// origins or bypass an unsafe destination. Unknown actions require review.
+function words(raw) {
+  return raw
+    .normalize('NFKC')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[يى]/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\s_./:#?=&-]+/g, ' ')
+    .trim()
+    .toLowerCase()
+}
+function hasEffect(raw) {
+  const text = words(raw)
+  return (
+    /\b(?:add|accept|activate|authorize|approve|buy|cancel|checkout|claim|clear|confirm|connect|create|delete|destroy|disable|download|edit|enable|execute|invite|login|logout|log out|pay|payment|placeorder|place order|purchase|publish|register|remove|reset|revoke|save|sell|send|share|sign in|sign out|signin|signout|submit|subscribe|trade|transfer|unsubscribe|update|upload|verify|withdraw)\b/i.test(
+      text,
+    ) ||
+    /(?:^| )(?:ثبت|تأیید|تایید|لغو|حذف|اعمال|خروج|ورود|پرداخت|خرید|فروش|انتقال|برداشت|واریز|ویرایش|تغییر|ارسال|ذخیره|دانلود|بارگذاری|افزودن|اشتراک|قبول|پذیرش|انصراف|امضا|صدور|ابطال|عضویت|اجرای?|رزرو|ایجاد|تسویه)(?: |$)/.test(
+      text,
+    )
+  )
+}
+export function readAddress(href, origin) {
+  try {
+    const u = new URL(href)
+    if (
+      u.protocol !== 'https:' ||
+      u.username ||
+      u.password ||
+      u.origin !== origin ||
+      u.href.length > 2000
+    )
+      return false
+    const path = decodeURIComponent(u.pathname + '/' + u.hash.slice(1))
+    if (
+      /%[a-f\d]{2}|[\\\x00-\x1f]|:\/\/|(?:^|\/)(?:sso|oauth|auth|mfa|otp|callback|captcha|redirect|password)(?:\/|$)|\.(?:pdf|zip|exe|apk|dmg|csv|xlsx?|docx?)($|\/)/i.test(
+        path,
+      ) ||
+      hasEffect(path)
+    )
+      return false
+    // Support pagination, tabs, listing filters and onsite search links. A
+    // signed URL, an action parameter or an opaque redirect requires review.
+    const params = [u.searchParams, new URLSearchParams(u.hash.split('?')[1] || '')]
+    return params.every((p) =>
+      [...p].every(
+        ([k, v]) =>
+          /^(?:page|p|pg|offset|start|limit|size|pageSize|q|query|search|sort|direction|order|lang|locale|view|tab|id|category|filter|section|date|year|month|from|to|type|tag|group|index)$/i.test(
+            k,
+          ) &&
+          /^[\p{L}\p{N} _.,:+-]{0,100}$/u.test(v) &&
+          !/[0-9A-Za-z_-]{34,}/.test(v) &&
+          !hasEffect(v),
+      ),
+    )
+  } catch {
+    return false
+  }
+}
+export function canBrowse(control, origin) {
+  const { kind, restricted, role, label, signals = '', link } = control
+  if (kind !== 'click' || restricted || hasEffect(label + ' ' + signals)) return false
+  if (link) return readAddress(link, origin)
+  if (['tab', 'expand', 'navigation', 'linkControl'].includes(role)) return true
+  // A button outside a navigation widget needs a clear display affordance.
+  return (
+    role === 'button' &&
+    /^(?:مشاهده|نمایش|جزئیات|جزییات|بیشتر|view|show|read|details|more|expand|preview|voir|afficher|mostrar)(?: |$)/i.test(
+      words(label),
+    )
+  )
 }
 
 export async function focusKind(page) {

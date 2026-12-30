@@ -164,7 +164,7 @@ test('personal browser access, step-scoped decision and agent isolation', async 
       assert.deepEqual(mcp?.servers, [])
       assert.equal(mcp?.canCall, false)
       return route.length < 3
-        ? output('click', { ref })
+        ? output('browse', { ref })
         : { ...output('', {}), action: 'none', text: 'profit 405' }
     },
     defaults,
@@ -179,7 +179,7 @@ test('personal browser access, step-scoped decision and agent isolation', async 
     'بررسی کن',
     output('read', {}),
     signal,
-    async () => output('click', { ref }),
+    async () => output('browse', { ref }),
     defaults,
     async () => ({ ...page, controls: [{ kind: 'click', ref, label: 'تغییر اطلاعات', browse: false }] }),
   )
@@ -311,6 +311,7 @@ test('personal browser access, step-scoped decision and agent isolation', async 
           controls: labels.map((label, i) => ({
             kind: 'click' as const,
             label,
+            role: 'navigation',
             browse: true,
             ref: String(10 + clicks * 2 + i).padStart(32, '0'),
           })),
@@ -337,7 +338,7 @@ test('personal browser access, step-scoped decision and agent isolation', async 
             assert.equal(b.page.controls.length, 0)
             return { ...output('', {}), action: 'none', text: 'گزارش خالی است' }
           }
-          return output('click', { ref: b.page.controls[0].ref })
+          return output('browse', { ref: b.page.controls[0].ref })
         },
         defaults,
         stuck,
@@ -348,38 +349,62 @@ test('personal browser access, step-scoped decision and agent isolation', async 
   )
 
   await t.test(
-    'a redundant prose permission question is retried with the actual read-only control',
+    'model selects between duplicate labels on an unrelated site, without a scripted route',
     async () => {
-      let requests = 0,
-        moves = 0
-      const answer = await browserAnswer(
+      const target = randomUUID(),
+        other = randomUUID(),
+        otherRef = 'e'.repeat(32)
+      let chosen: unknown
+      const result = await browserAnswer(
         ctx,
         room,
-        'صندوق‌ها رو بررسی کن',
+        'Which days is ' + target + ' open?',
         output('read', {}),
         signal,
-        async () => {
-          requests++
-          if (requests === 1)
-            return { ...output('', {}), action: 'none', text: 'انتخاب «مشاهده صندوق‌ها» را انجام بدهم؟' }
-          return moves
-            ? { ...output('', {}), action: 'none', text: 'دو صندوق' }
-            : output('click', { ref })
+        async (_c, _h, _prompt, _signal, _prefs, data) => {
+          const b = data?.browser as {
+            tools: Record<string, string>
+            page: { text: string; controls: { kind: string; context: string; ref: string }[] }
+          }
+          if (b.page.controls.length) {
+            assert.ok(b.tools.browse)
+            const selection = b.page.controls.find((x) => x.context === target)!
+            return output(selection.kind, { ref: selection.ref })
+          }
+          return { ...output('', {}), action: 'none', text: b.page.text }
         },
         defaults,
         async (_, data) => {
-          if (data.op === 'browse') moves++
+          if (data.op === 'browse') chosen = data.ref
           return {
             ...page,
-            text: moves ? 'دو صندوق' : 'صفحهٔ اصلی',
-            controls: moves ? [] : [{ kind: 'click', ref, label: 'مشاهده صندوق‌ها', browse: true }],
+            text: chosen ? 'Fridays' : 'Venues',
+            controls: chosen
+              ? []
+              : [other, target].map((context, i) => ({
+                  kind: 'click' as const,
+                  ref: i ? otherRef : ref,
+                  role: 'link',
+                  context,
+                  label: 'Horaires',
+                  browse: true,
+                })),
           }
         },
       )
-      assert.equal(moves, 1)
-      assert.equal(answer.text, 'دو صندوق')
+      assert.equal(chosen, otherRef)
+      assert.equal(result.text, 'Fridays')
     },
   )
+  await t.test('only an explicit handoff to continue a task sets auto-resume', () => {
+    for (const resume of [true, false]) {
+      const task = siteHandoff('bibliotheque.example.org', output('manage', { resume }), {
+        state: 'manual',
+      })
+      assert.ok(task && 'browserTarget' in task)
+      assert.equal(!!task.browserWait, resume)
+    }
+  })
   const { step: tick } = await import('../worker.ts')
   type Runner = typeof import('../agent.ts').run
   const enqueue = async () => {
@@ -453,7 +478,7 @@ test('personal browser access, step-scoped decision and agent isolation', async 
             assert.ok(!('grant' in b.page))
             return index === 11
               ? { ...output('', {}), action: 'none', text: 'پاسخ نهایی' }
-              : { ...output('click', { ref }), text: 'note ' + (index + 1) }
+              : { ...output('browse', { ref }), text: 'note ' + (index + 1) }
           },
           defaults,
           navigate,
@@ -495,7 +520,7 @@ test('personal browser access, step-scoped decision and agent isolation', async 
           sig,
           async () => {
             assert.equal((await request.stop()).statusCode, 200)
-            return output('click', { ref })
+            return output('browse', { ref })
           },
           defaults,
           async (_, data) => {

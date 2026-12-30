@@ -1,7 +1,7 @@
 import type { Ctx } from './config.ts'
 import { rows } from './db.ts'
 import { isPersonal, personalChat } from './personal.ts'
-import { browser, browserAnswer, enabled, requestedSites, siteHandoff } from './browser.ts'
+import { browser, browserAnswer, enabled, browserEntry, siteHandoff } from './browser.ts'
 import { settingsFor, applySuggestion } from './preferences.ts'
 import {
   registry,
@@ -328,7 +328,7 @@ export async function runPersonal(
           : servers,
         priorReceipts: prior.map(({ service, tool, taskRefs }) => ({ service, tool, taskRefs })),
         activeWatches,
-        browser: web ? { ...web, requestedSites: requestedSites(prompt) } : undefined,
+        browser: web && !final && step === 0 ? browserEntry(web, prompt) : undefined,
         canCall: !final,
         detail,
         results: receipts,

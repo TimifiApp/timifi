@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { address } from './egress.mjs'
 import { digest } from './vault.mjs'
-import { inspect, focusKind } from './surface.mjs'
+import { inspect, focusKind, canBrowse, readAddress } from './surface.mjs'
 const nonce = () => randomBytes(16).toString('hex')
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const mobileUA = (browser) =>
@@ -22,8 +22,10 @@ const fail = (code) => {
 // Stable, opaque navigation identity. Never put URL tokens in the model or job.
 function routeDigest(href) {
   const u = new URL(href)
-  const params = ['page', 'p', 'offset', 'start'].map((k) => u.searchParams.get(k))
-  return digest(JSON.stringify([u.pathname, u.hash.split('?')[0], params]))
+  const params = [...u.searchParams]
+    .filter(([key]) => !/^(_|ts|timestamp|nonce|token|session|sig|cache)/i.test(key))
+    .sort()
+  return digest(JSON.stringify([u.pathname, u.hash, params]))
 }
 function revision(s) {
   s.rev = nonce()
@@ -136,11 +138,7 @@ export class Engine {
           if (
             s.browsing &&
             (!['GET', 'HEAD', 'OPTIONS'].includes(req.method()) ||
-              (req.isNavigationRequest() &&
-                (target.origin !== s.allowed ||
-                  /(?:logout|signout|delete|submit|checkout|payment|placeorder|trade|withdraw|transfer|cancel|confirm|buy|sell)(?:\b|_)/i.test(
-                    target.href,
-                  ))))
+              (req.isNavigationRequest() && !readAddress(target.href, s.allowed)))
           )
             return route.abort()
           if (req.resourceType() === 'media') return route.abort()
@@ -263,12 +261,15 @@ export class Engine {
     s.controls = new Map()
     const controls = view.controls.map((item) => {
       const ref = nonce()
-      s.controls.set(ref, { ...item, href: p.url(), at: Date.now() })
+      const browse = canBrowse(item, s.allowed)
+      s.controls.set(ref, { ...item, browse, href: p.url(), at: Date.now() })
       return {
         ref,
         kind: item.kind,
         label: item.label,
-        browse: item.browse,
+        browse,
+        role: item.role,
+        context: item.context || undefined,
         destination: item.link ? routeDigest(item.link) : undefined,
       }
     })
@@ -388,7 +389,9 @@ export class Engine {
         !target ||
         target.kind !== item.kind ||
         target.label !== item.label ||
-        (op === 'browse' && (!target.browse || !item.browse || item.kind !== 'click')) ||
+        target.context !== item.context ||
+        target.role !== item.role ||
+        (op === 'browse' && (!canBrowse(target, s.allowed) || !item.browse || item.kind !== 'click')) ||
         target.link !== item.link ||
         p.url() !== item.href ||
         current(s) !== p ||
