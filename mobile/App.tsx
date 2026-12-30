@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  ActivityIndicator,
   Animated,
   AppState,
   Keyboard,
@@ -16,7 +15,24 @@ import {
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
 import { useFonts, Vazirmatn_400Regular, Vazirmatn_700Bold } from '@expo-google-fonts/vazirmatn'
-import { T, Hero, Icon, Btn, Sheet, Backdrop, green, ink, dim, s, shadow, paper } from './kit'
+import {
+  T,
+  Hero,
+  Icon,
+  Btn,
+  Busy,
+  Notice,
+  Sheet,
+  Wide,
+  Backdrop,
+  green,
+  ink,
+  dim,
+  red,
+  s,
+  shadow,
+  paper,
+} from './kit'
 import {
   api,
   storage,
@@ -25,11 +41,12 @@ import {
   digits,
   fa,
   live,
+  stoppable,
   type Job,
   type User,
   type Turn,
 } from './net'
-import { Cards } from './Cards'
+import { Bubble, Message, Progress } from './Messages'
 import { Voice } from './Voice'
 const palette: Record<string, string> = {
   stock: '#09735f',
@@ -38,14 +55,30 @@ const palette: Record<string, string> = {
   bag: '#b27621',
 }
 type Account = { token: string; user: User }
+type Draft = { id: string; room: string; input: Turn }
 type Dialog = 'voice' | 'history' | 'account' | ''
 const errorText = (e: unknown) =>
   e instanceof NetworkError ? e.message : 'ارتباط با برنامه برقرار نشد. دوباره امتحان کن.'
+// One line per conversation, the latest first.
+function talks(jobs: Job[]) {
+  const rooms = new Map<string, Job[]>()
+  for (const j of jobs) rooms.set(j.room, [...(rooms.get(j.room) || []), j])
+  return [...rooms.values()]
+    .map((x) => ({ first: x[0], last: x.at(-1)!, count: x.length }))
+    .sort((a, b) => b.last.created - a.last.created)
+}
+function when(at: number) {
+  const d = new Date(at)
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString('fa-IR', { month: 'long', day: 'numeric' })
+}
 export default function App() {
   const [loaded, fontError] = useFonts({ Regular: Vazirmatn_400Regular, Bold: Vazirmatn_700Bold })
   const [auth, setAuth] = useState<Account | null>(null),
     [pin, setPin] = useState(''),
     [busy, setBusy] = useState(true),
+    [ready, open] = useState(false),
     [error, fail] = useState(''),
     [retry, again] = useState(false)
   async function enter(auto: boolean) {
@@ -68,6 +101,7 @@ export default function App() {
       fail(errorText(e))
     } finally {
       setBusy(false)
+      open(true)
     }
   }
   async function logout() {
@@ -88,6 +122,14 @@ export default function App() {
       <View style={{ flex: 1, direction: 'ltr', backgroundColor: paper }}>
         {auth ? (
           <Home session={auth} logout={logout} />
+        ) : !ready ? (
+          <>
+            <Backdrop />
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18 }}>
+              <Hero size={84} />
+              <Busy />
+            </View>
+          </>
         ) : (
           <>
             <Backdrop />
@@ -104,26 +146,34 @@ export default function App() {
                   padding: 25,
                 }}
               >
-                <View style={{ width: '100%', maxWidth: 360, alignItems: 'center', gap: 16 }}>
-                  <Hero size={121} />
-                  <T bold style={{ fontSize: 26 }}>
+                <View style={{ width: '100%', maxWidth: 320, alignItems: 'center', gap: 12 }}>
+                  <Hero size={84} />
+                  <T bold style={{ fontSize: 20 }}>
                     ورود به تی می فی
                   </T>
-                  <T style={s.sub}>کد یک‌بارمصرف حساب را وارد کن.</T>
+                  <T style={[s.sub, { marginBottom: 6 }]}>کد هشت‌رقمی حساب را وارد کن.</T>
                   <TextInput
                     accessibilityLabel="کد ورود"
                     autoComplete="one-time-code"
                     value={fa(pin)}
-                    maxLength={8}
+                    maxLength={16}
                     keyboardType="number-pad"
-                    onChangeText={(v) => setPin(digits(v).replace(/\D/g, ''))}
-                    placeholder="— — — — — — — —"
+                    editable={!busy}
+                    onChangeText={(v) => {
+                      setPin(digits(v).replace(/\D/g, '').slice(0, 8))
+                      fail('')
+                    }}
+                    returnKeyType="go"
+                    onSubmitEditing={() => {
+                      if (pin.length === 8 && !busy) void enter(false)
+                    }}
+                    placeholder="––––––––"
                     placeholderTextColor="#7b9187"
                     style={[
                       s.field,
                       {
                         width: '100%',
-                        fontSize: 22,
+                        fontSize: 20,
                         backgroundColor: 'white',
                         textAlign: 'center',
                         letterSpacing: 4,
@@ -131,19 +181,20 @@ export default function App() {
                       },
                     ]}
                   />
-                  {busy ? (
-                    <ActivityIndicator color={green} />
-                  ) : (
-                    <Btn
-                      label="ورود"
-                      primary
-                      style={{ width: '100%' }}
-                      disabled={pin.length !== 8}
-                      go={() => enter(false)}
+                  <Btn
+                    label={busy ? 'در حال ورود…' : 'ورود'}
+                    primary
+                    style={{ width: '100%' }}
+                    disabled={busy || pin.length !== 8}
+                    go={() => enter(false)}
+                  />
+                  {!!error && (
+                    <Notice
+                      tone="error"
+                      text={error}
+                      {...(retry ? { action: 'تلاش دوباره', go: () => void enter(true) } : {})}
                     />
                   )}
-                  {!!error && <T style={{ color: '#934835' }}>{error}</T>}
-                  {retry && <Btn label="تلاش دوباره" icon="retry" go={() => enter(true)} />}
                 </View>
               </ScrollView>
             </KeyboardAvoidingView>
@@ -163,13 +214,17 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     [dialog, show] = useState<Dialog>(''),
     [voiceTitle, setVoiceTitle] = useState(''),
     [error, fail] = useState(''),
+    [offline, cut] = useState(false),
+    [leaving, leave] = useState(false),
     [busy, working] = useState(false),
+    [sending, preview] = useState(''),
     [kbd, key] = useState(false)
   const lock = useRef(false),
     active = useRef(true),
     log = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const position = useRef({ height: 0, y: 0, view: 0 })
   const scope = useRef(me.scope)
+  const unsent = useRef<Draft | null>(null)
   const { width, height } = useWindowDimensions(),
     wide = width >= 720 && height >= 630,
     small = height < 670 || width <= 350,
@@ -178,21 +233,30 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     front = !items.length && !busy
   const apiCall = <T,>(path: string, body?: unknown) => api<T>(path, token, body)
   const update = (j: Job) =>
-    save((old) => [...old.filter((x) => x.id !== j.id), j].sort((a, b) => a.created - b.created))
-  const dismiss = () => show('')
+    save((old) => {
+      const known = old.find((x) => x.id === j.id)
+      if (known && JSON.stringify(known) === JSON.stringify(j)) return old
+      return [...old.filter((x) => x.id !== j.id), j].sort((a, b) => a.created - b.created)
+    })
+  const dismiss = () => {
+    show('')
+    leave(false)
+  }
   async function problem(e: unknown) {
     if (e instanceof NetworkError && e.status === 401) {
       logout()
       return
     }
-    fail(errorText(e))
+    // A lost connection is a state of the screen, not a message for one request.
+    if (e instanceof NetworkError && !e.status) cut(true)
+    else fail(errorText(e))
   }
   async function refresh(initial = false) {
     if (lock.current) return
     try {
-      const info = await apiCall<User>('me')
-      const list = await apiCall<Job[]>('jobs')
+      const [info, list] = await Promise.all([apiCall<User>('me'), apiCall<Job[]>('jobs')])
       if (!active.current || lock.current) return
+      cut(false)
       if (info.scope !== scope.current) {
         scope.current = info.scope
         setRoom(uuid())
@@ -202,7 +266,6 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       }
       user(info)
       save(list.reverse())
-      fail('')
       if (initial) {
         const id = await storage.get('.pending')
         const j = list.find((x) => x.id === id)
@@ -245,24 +308,25 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   useEffect(() => {
     if (!awaiting) return
     let stopped = false,
+      misses = 0,
       t: ReturnType<typeof setTimeout>
     async function poll() {
       try {
-        for (const id of awaiting.split(',')) {
-          const j = await apiCall<Job>('jobs/' + id)
-          if (!stopped) {
-            update(j)
-            fail('')
-          }
+        const list = await Promise.all(awaiting.split(',').map((id) => apiCall<Job>('jobs/' + id)))
+        if (!stopped) {
+          list.forEach(update)
+          cut(false)
+          misses = 0
         }
       } catch (e) {
         if (e instanceof NetworkError && e.status === 404) {
           await refresh()
           return
         }
+        misses++
         if (!stopped) await problem(e)
       }
-      if (!stopped) t = setTimeout(poll, 1250)
+      if (!stopped) t = setTimeout(poll, Math.min(8000, 1000 * 2 ** misses))
     }
     t = setTimeout(poll, 500)
     return () => {
@@ -281,7 +345,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     if (items.length) bottom()
   }, [room, items.length, items.at(-1)?.status, kbd])
   const voice = dialog === 'voice'
-  const disabled = busy || items.some(live)
+  const pending = items.findLast(live),
+    disabled = busy || !!pending
   function dictate() {
     if (disabled) return
     fail('')
@@ -289,16 +354,28 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     setVoiceTitle('میکروفون')
     show('voice')
   }
-  async function send(input: Turn) {
-    if (lock.current || disabled) return
+  async function send(input: Turn, typed = false) {
+    if (lock.current || disabled) return false
     lock.current = true
     working(true)
     fail('')
     Keyboard.dismiss()
-    const id = uuid(),
-      body = { id, room, input }
+    // The same request keeps its id, so sending it again can never run it twice.
+    const before = unsent.current
+    const body: Draft =
+      before?.room === room && JSON.stringify(before.input) === JSON.stringify(input)
+        ? before
+        : { id: uuid(), room, input }
+    preview(
+      input.kind === 'text'
+        ? input.text
+        : input.kind === 'order'
+          ? 'سفارش کد ' + input.sku
+          : me.shortcuts.find((x) => x.id === input.key)?.title || '',
+    )
+    if (typed) type('')
     try {
-      await storage.set('.pending', id)
+      await storage.set('.pending', body.id)
       let job: Job
       try {
         job = await apiCall<Job>('jobs', body)
@@ -306,13 +383,38 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         if (!(e instanceof NetworkError) || e.status) throw e
         job = await apiCall<Job>('jobs', body)
       }
-      if (input.kind === 'text') type('')
+      unsent.current = null
+      cut(false)
       update(job)
+      return true
     } catch (e) {
-      await problem(e)
+      const lost = e instanceof NetworkError && (!e.status || e.status >= 500)
+      unsent.current = lost ? body : null
+      if (typed && input.kind === 'text') type((now) => now || input.text)
+      if (lost && !e.status) fail('فرستاده نشد. ' + e.message)
+      else await problem(e)
+      return false
     } finally {
       lock.current = false
       working(false)
+      preview('')
+    }
+  }
+  const resend = (input: Turn) => void send(input, input.kind === 'text' && input.text === text.trim())
+  async function halt(j: Job) {
+    try {
+      update(await apiCall<Job>('jobs/' + j.id + '/cancel', {}))
+    } catch (e) {
+      // It may have finished a moment earlier, then the answer is what matters.
+      if (e instanceof NetworkError && e.status === 409) await reload(j.id)
+      else await problem(e)
+    }
+  }
+  async function reload(id: string) {
+    try {
+      update(await apiCall<Job>('jobs/' + id))
+    } catch (e) {
+      await problem(e)
     }
   }
   async function decide(j: Job, approve: boolean) {
@@ -332,45 +434,42 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       working(false)
     }
   }
-  const shortcuts = (
-    <View
-      style={[
+  const latest = useRef({ send, decide, reload })
+  latest.current = { send, decide, reload }
+  const act = useRef({
+    send: (i: Turn) => latest.current.send(i),
+    decide: (j: Job, yes: boolean) => void latest.current.decide(j, yes),
+    reload: (id: string) => void latest.current.reload(id),
+  }).current
+  const chips = me.shortcuts.map((x) => (
+    <Pressable
+      key={x.id}
+      accessibilityRole="button"
+      accessibilityLabel={x.title}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      hitSlop={{ top: 5, bottom: 5 }}
+      onPress={() => void send({ kind: 'shortcut', key: x.id })}
+      style={({ pressed }) => [
         s.row,
-        {
-          gap: small ? 5 : 9,
-          justifyContent: 'center',
-          flexWrap: 'wrap',
-          width: '100%',
-          maxWidth: 680,
-          alignSelf: 'center',
-        },
+        styles.chip,
+        front && styles.tile,
+        { opacity: pressed || disabled ? 0.5 : 1 },
       ]}
     >
-      {me.shortcuts.map((x) => (
-        <Pressable
-          key={x.id}
-          accessibilityRole="button"
-          accessibilityLabel={x.title}
-          disabled={disabled}
-          onPress={() => send({ kind: 'shortcut', key: x.id })}
-          style={({ pressed }) => [
-            front ? styles.tile : styles.tool,
-            front && shadow,
-            front && { minHeight: wide ? 106 : small ? 77 : 90, maxWidth: wide ? 118 : 106 },
-            !front && wide && { maxWidth: 125 },
-            { opacity: pressed || disabled ? 0.55 : 1 },
-          ]}
-        >
-          <Icon name={x.icon} size={front ? (wide ? 34 : 27) : 19} color={palette[x.icon] || green} />
-          <T
-            bold
-            style={{ fontSize: front ? (wide ? 15 : 13) : small ? 11 : 12, textAlign: 'center' }}
-            numberOfLines={2}
-          >
-            {x.title}
-          </T>
-        </Pressable>
-      ))}
+      <Icon name={x.icon} size={front ? 19 : 16} color={palette[x.icon] || green} />
+      <T bold numberOfLines={1} style={{ fontSize: front ? 13.5 : 12.5, flexShrink: 1 }}>
+        {x.title}
+      </T>
+    </Pressable>
+  ))
+  const shortcuts = !chips.length ? null : front ? (
+    <View style={styles.tiles}>{chips}</View>
+  ) : (
+    <View style={{ width: '100%', maxWidth: 680 }}>
+      <Wide>
+        <View style={[s.row, { gap: 6 }]}>{chips}</View>
+      </Wide>
     </View>
   )
   const composer = voice ? (
@@ -386,7 +485,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       send={(v) => {
         type(v)
         dismiss()
-        void send({ kind: 'text', text: v.trim() })
+        void send({ kind: 'text', text: v.trim() }, true)
       }}
     />
   ) : (
@@ -402,39 +501,32 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         style={styles.input}
       />
       {!!text.trim() && (
+        <Btn round icon="mic" disabled={disabled} label="ضبط صدا" style={s.ghost} go={dictate} />
+      )}
+      {pending && stoppable(pending) ? (
+        <Btn round icon="stop" label="توقف پاسخ" color={red} go={() => void halt(pending)} />
+      ) : (
         <Btn
           round
-          icon="mic"
+          primary
           disabled={disabled}
-          label="ضبط صدا"
-          style={{ borderWidth: 0 }}
-          go={dictate}
+          icon={text.trim() ? 'send' : 'mic'}
+          label={text.trim() ? 'ارسال' : 'پیام صوتی'}
+          go={() => (text.trim() ? void send({ kind: 'text', text: text.trim() }, true) : dictate())}
         />
       )}
-      <Btn
-        round
-        primary
-        disabled={disabled}
-        style={{ height: 49, width: 49 }}
-        icon={text.trim() ? 'send' : 'mic'}
-        label={text.trim() ? 'ارسال' : 'پیام صوتی'}
-        go={() => (text.trim() ? send({ kind: 'text', text: text.trim() }) : dictate())}
-      />
     </View>
   )
   return (
     <>
       {front && <Backdrop />}
       <SafeAreaView style={{ flex: 1 }}>
-        <KeyboardAvoidingView
-          behavior="padding"
-          style={{ flex: 1 }}
-        >
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
           <View
             style={[
               s.row,
               styles.head,
-              { paddingHorizontal: wide ? 38 : 14, paddingVertical: small ? 8 : 13 },
+              { paddingHorizontal: wide ? 38 : 14, paddingVertical: small ? 5 : 8 },
             ]}
           >
             <Pressable
@@ -445,13 +537,13 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               onPress={() => show('account')}
             >
               <View style={styles.mark}>
-                <Icon name="gem" size={25} color="#ffe2ab" />
+                <Icon name="gem" size={20} color="#ffe2ab" />
               </View>
               <View style={{ flex: 1 }}>
-                <T bold numberOfLines={1} style={{ fontSize: 16 }}>
+                <T bold numberOfLines={1} style={{ fontSize: 14.5 }}>
                   {me.store}
                 </T>
-                <T numberOfLines={1} style={{ color: dim, fontSize: 12 }}>
+                <T numberOfLines={1} style={{ color: dim, fontSize: 11.5 }}>
                   {me.assistant}
                 </T>
               </View>
@@ -459,8 +551,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             <Btn
               round
               disabled={voice}
-              label="درخواست‌های اخیر"
+              label="گفتگوهای اخیر"
               icon="history"
+              style={s.ghost}
               go={() => show('history')}
             />
             <Btn
@@ -468,6 +561,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               label="گفتگوی تازه"
               disabled={busy || voice}
               icon="edit"
+              style={s.ghost}
               go={() => {
                 setRoom(uuid())
                 type('')
@@ -529,13 +623,13 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                         />
                       </>
                     )}
-                    <Hero size={wide ? 178 : small ? 106 : 147} />
+                    <Hero size={wide ? 124 : small ? 76 : 96} />
                   </View>
                   <T
                     bold
                     style={{
-                      fontSize: voice ? (small ? 21 : 24) : wide ? 36 : small ? 23 : 28,
-                      marginTop: voice ? (small ? 34 : 50) : small ? 6 : 16,
+                      fontSize: voice ? 18 : wide ? 26 : 21,
+                      marginTop: voice ? (small ? 28 : 36) : 12,
                     }}
                   >
                     {voice ? voiceTitle : 'چطور کمکت کنم؟'}
@@ -568,43 +662,59 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                       bottom()
                     }
                   }}
-                  style={{ gap: 12 }}
+                  style={{ gap: 10 }}
                 >
-                  <View style={styles.bubble}>
-                    <T style={{ color: 'white' }} selectable>
-                      {fa(j.input)}
-                    </T>
-                  </View>
-                  <View style={s.row}>
-                    <Hero size={24} />
-                    {live(j) ? (
-                      <ActivityIndicator color={green} />
-                    ) : (
-                      <T bold selectable style={{ flex: 1, lineHeight: 26, fontSize: 15 }}>
-                        {j.output?.text}
-                      </T>
-                    )}
-                  </View>
-                  <Cards job={j} disabled={disabled || voice} send={send} decide={decide} />
+                  <Message
+                    job={j}
+                    last={j === items.at(-1)}
+                    disabled={disabled || voice}
+                    send={act.send}
+                    decide={act.decide}
+                    reload={act.reload}
+                  />
                 </View>
               ))}
-              {busy && <ActivityIndicator color={green} />}
+              {!!sending && (
+                <View style={{ gap: 10 }}>
+                  <Bubble text={sending} />
+                  <View style={styles.pending}>
+                    <Hero size={22} />
+                    <Progress title="در حال فرستادن" />
+                  </View>
+                </View>
+              )}
             </ScrollView>
           )}
           <View
             style={{
               alignItems: 'center',
               paddingHorizontal: 14,
-              paddingBottom: landscape ? 5 : 15,
+              paddingBottom: landscape || kbd ? 6 : 12,
               paddingTop: 6,
-              gap: front && !kbd && !landscape && !voice ? (wide ? 24 : small ? 20 : 38) : 6,
+              gap: front && !kbd && !landscape && !voice ? (wide ? 24 : 16) : 8,
             }}
           >
-            {!!error && (
-              <Pressable onPress={() => refresh()} style={s.row}>
-                <Icon name="retry" size={18} />
-                <T style={[s.sub, { flexShrink: 1, color: '#964330' }]}>{error}</T>
-              </Pressable>
+            {(!!error || offline) && (
+              <View style={{ width: '100%', maxWidth: 680 }}>
+                {error ? (
+                  <Notice
+                    tone="error"
+                    text={error}
+                    disabled={disabled}
+                    close={() => fail('')}
+                    {...(unsent.current?.room === room
+                      ? { action: 'دوباره بفرست', go: () => resend(unsent.current!.input) }
+                      : {})}
+                  />
+                ) : (
+                  <Notice
+                    tone="info"
+                    text="ارتباط با سرور قطع است."
+                    action="تلاش دوباره"
+                    go={() => void refresh()}
+                  />
+                )}
+              </View>
             )}
             {!voice && !(wide && front) && !kbd && (!landscape || front) && shortcuts}
             {composer}
@@ -615,9 +725,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       </SafeAreaView>
       {dialog === 'account' && (
         <Sheet title={me.store} close={dismiss}>
-          <T>{me.assistant}</T>
           <T style={s.sub}>
-            {me.chat ? 'گفتگو فعال است' : 'فعلاً میان‌برها فعال‌اند'} ·{' '}
+            {me.assistant} · {me.chat ? 'گفتگو فعال است' : 'فعلاً میان‌برها فعال‌اند'} ·{' '}
             {me.voice ? 'گفتار فعال است' : 'گفتار غیرفعال است'}
           </T>
           <Btn
@@ -628,35 +737,62 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               void refresh()
             }}
           />
-          <Btn label="خروج از حساب" icon="logout" go={logout} />
+          {leaving ? (
+            <View style={{ gap: 8 }}>
+              <T style={s.sub}>برای ورود دوباره کد تازه لازم است. خارج می‌شوی؟</T>
+              <View style={s.row}>
+                <Btn label="بله، خارج شو" color={red} style={{ flex: 1 }} go={logout} />
+                <Btn label="انصراف" style={{ flex: 1 }} go={() => leave(false)} />
+              </View>
+            </View>
+          ) : (
+            <Btn label="خروج از حساب" icon="logout" color={red} go={() => leave(true)} />
+          )}
         </Sheet>
       )}
       {dialog === 'history' && (
-        <Sheet title="درخواست‌های اخیر" close={dismiss}>
-          {!jobs.length && <T style={s.sub}>هنوز درخواستی نداری.</T>}
-          {[...jobs].reverse().map((j) => (
-            <Pressable
-              accessibilityRole="button"
-              key={j.id}
-              onPress={() => {
-                setRoom(j.room)
-                dismiss()
-                type('')
-              }}
-              style={[s.row, s.sep]}
-            >
-              <View style={{ flex: 1 }}>
-                <T bold numberOfLines={1}>
-                  {fa(j.input)}
+        <Sheet title="گفتگوهای اخیر" close={dismiss}>
+          {!jobs.length && <T style={s.sub}>هنوز گفتگویی نداری.</T>}
+          <View>
+            {talks(jobs).map(({ first, last, count }) => (
+              <Pressable
+                accessibilityRole="button"
+                key={first.room}
+                onPress={() => {
+                  setRoom(first.room)
+                  dismiss()
+                  type('')
+                  fail('')
+                }}
+                style={({ pressed }) => [
+                  s.row,
+                  s.sep,
+                  { opacity: pressed ? 0.6 : 1 },
+                  first.room === room && styles.current,
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <T bold numberOfLines={1} style={{ fontSize: 14 }}>
+                    {fa(first.input)}
+                  </T>
+                  <T
+                    numberOfLines={1}
+                    style={[s.sub, { fontSize: 12.5 }, last.status === 'failed' && { color: red }]}
+                  >
+                    {live(last)
+                      ? 'در حال انجام'
+                      : last.status === 'review'
+                        ? 'منتظر تأیید'
+                        : fa(last.output?.text || '')}
+                  </T>
+                </View>
+                <T style={[s.sub, { fontSize: 11.5 }]}>
+                  {when(last.created)}
+                  {count > 1 ? ' · ' + fa(count) + ' پیام' : ''}
                 </T>
-                <T numberOfLines={1} style={s.sub}>
-                  {live(j) ? 'در حال انجام' : j.status === 'review' ? 'منتظر تأیید' : j.output?.text}
-                </T>
-              </View>
-              <T style={s.sub}>{new Date(j.created).toLocaleDateString('fa-IR')}</T>
-              <Icon name="back" size={18} />
-            </Pressable>
-          ))}
+              </Pressable>
+            ))}
+          </View>
         </Sheet>
       )}
     </>
@@ -665,34 +801,40 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
 const styles = StyleSheet.create({
   head: { justifyContent: 'space-between', gap: 8 },
   mark: {
-    width: 42,
-    height: 42,
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: green,
-    borderRadius: 15,
+    borderRadius: 12,
   },
-  tile: {
-    flexGrow: 1,
-    flexBasis: '21%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 9,
-    padding: 6,
-    backgroundColor: '#ffffffde',
-    borderRadius: 21,
-    borderColor: 'white',
+  chip: {
+    gap: 5,
+    minHeight: 34,
+    paddingHorizontal: 10,
+    borderRadius: 17,
+    backgroundColor: 'white',
+    borderColor: '#e7eee9',
     borderWidth: 1,
   },
-  tool: {
-    flexBasis: '21%',
-    flexGrow: 1,
-    minHeight: 45,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
+  tiles: {
     flexDirection: 'row-reverse',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+    width: '100%',
+    maxWidth: 520,
   },
+  tile: {
+    minHeight: 46,
+    borderRadius: 14,
+    flexGrow: 1,
+    flexBasis: '40%',
+    gap: 9,
+    paddingHorizontal: 14,
+  },
+  pending: { flexDirection: 'row-reverse', alignItems: 'flex-start', gap: 8 },
+  current: { backgroundColor: '#f3f8f5', borderRadius: 10, paddingHorizontal: 8 },
   halo: {
     position: 'absolute',
     borderRadius: 200,
@@ -703,32 +845,24 @@ const styles = StyleSheet.create({
   composer: {
     maxWidth: 680,
     width: '100%',
-    padding: 7,
+    padding: 5,
     backgroundColor: 'white',
-    borderRadius: 33,
+    borderRadius: 26,
     borderWidth: 1,
     borderColor: '#e5efe8',
     gap: 4,
   },
   input: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 40,
     maxHeight: 125,
     textAlign: 'right',
-    fontSize: 16,
+    writingDirection: 'rtl',
+    fontSize: 15,
     color: ink,
     fontFamily: 'Regular',
     paddingHorizontal: 12,
     paddingVertical: 9,
-    ...Platform.select({ web: { height: 48, outlineColor: '#8abdad', borderRadius: 21 } }),
-  },
-  bubble: {
-    alignSelf: 'flex-start',
-    backgroundColor: green,
-    paddingHorizontal: 17,
-    paddingVertical: 11,
-    maxWidth: '90%',
-    borderRadius: 21,
-    borderBottomLeftRadius: 5,
+    ...Platform.select({ web: { height: 42, outlineColor: '#8abdad', borderRadius: 21 } }),
   },
 })

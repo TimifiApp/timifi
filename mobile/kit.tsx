@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useRef } from 'react'
 import {
   Image,
   Pressable,
@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  ActivityIndicator,
   type TextProps,
 } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
@@ -18,7 +19,9 @@ export const green = '#0a5a4b',
   ink = '#143632',
   dim = '#62766d',
   edge = '#e2ebe5',
-  paper = '#fafbf8'
+  paper = '#fafbf8',
+  red = '#a4432f',
+  amber = '#94631d'
 export const logo = require('./mark.png')
 const paths: Record<string, string> = {
   gem: 'M7 4h10l5 6-10 11L2 10z M2 10h20 M7 4l2 6 3 11 3-11 2-6 M9 10l3-6 3 6',
@@ -28,6 +31,10 @@ const paths: Record<string, string> = {
   bag: 'M5 8h14l2 12H3L5 8zM8 10V7a4 4 0 0 1 8 0v3M12 12v5M9.5 14.5h5',
   sales: 'M3 21v-7h4v7zM10 21V10h4v11zM17 21V7h4v14zM3 9l6-3 3 1 6-5',
   clients: 'M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20c0-7 14-7 14 0ZM16 5a3 3 0 0 1 0 6M18 15q4 1 4 5',
+  alert: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7.5v5.5M12 16.4v.1',
+  info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v5.5M12 7.6v.1',
+  done: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12.3l2.8 2.8L16 9.6',
+  globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3.5 12h17M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18',
   report: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16',
   mic: 'M9 5a3 3 0 1 1 6 0v6a3 3 0 1 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1 M12 18v4M9 22h6',
   send: 'M12 20V4m-7 7 7-7 7 7',
@@ -108,7 +115,9 @@ export function Btn({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
+      hitSlop={round ? 5 : 3}
       onPress={go}
       style={({ pressed }) => [
         s.btn,
@@ -118,9 +127,9 @@ export function Btn({
         { opacity: disabled ? 0.45 : pressed ? 0.66 : 1 },
       ]}
     >
-      {icon && <Icon name={icon} size={round ? 22 : 19} color={tint} />}
+      {icon && <Icon name={icon} size={round ? 20 : 17} color={tint} />}
       {!round && (
-        <T bold style={{ color: tint, fontSize: 14, textAlign: 'center' }}>
+        <T bold style={{ color: tint, fontSize: 13.5, textAlign: 'center' }}>
           {label}
         </T>
       )}
@@ -145,11 +154,11 @@ export function Sheet({
       >
         <Pressable accessibilityLabel="بستن" style={StyleSheet.absoluteFill} onPress={close} />
         <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 18) }]}>
-          <View style={[s.row, { justifyContent: 'space-between', marginBottom: 12 }]}>
-            <T bold style={{ fontSize: 19 }}>
+          <View style={[s.row, { justifyContent: 'space-between', marginBottom: 8 }]}>
+            <T bold style={{ fontSize: 16, flex: 1 }} numberOfLines={1}>
               {title}
             </T>
-            <Btn round icon="close" label="بستن" go={close} />
+            <Btn round icon="close" label="بستن" go={close} style={s.ghost} />
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12 }}>
             {children}
@@ -157,6 +166,92 @@ export function Sheet({
         </View>
       </KeyboardAvoidingView>
     </Modal>
+  )
+}
+const tones = {
+  error: { icon: 'alert', color: red, back: '#fbf1ee' },
+  ok: { icon: 'done', color: green, back: '#eaf4ef' },
+  info: { icon: 'info', color: dim, back: '#f0f4f1' },
+}
+// One quiet line for every result: what happened and, when it helps, what to do next.
+export function Notice({
+  tone,
+  text,
+  action,
+  go,
+  close,
+  disabled,
+}: {
+  tone: keyof typeof tones
+  text: string
+  action?: string
+  go?: () => void
+  close?: () => void
+  disabled?: boolean
+}) {
+  const { icon, color, back } = tones[tone]
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      accessibilityRole={tone === 'error' ? 'alert' : undefined}
+      style={[s.row, s.notice, { backgroundColor: back }]}
+    >
+      <Icon name={icon} size={17} color={color} />
+      <T selectable style={{ color, fontSize: 13, lineHeight: 21, flexShrink: 1, flexGrow: 1 }}>
+        {text}
+      </T>
+      {action && go && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={action}
+          hitSlop={12}
+          disabled={disabled}
+          onPress={go}
+          style={({ pressed }) => ({ opacity: pressed || disabled ? 0.5 : 1 })}
+        >
+          <T bold style={{ color, fontSize: 13 }}>
+            {action}
+          </T>
+        </Pressable>
+      )}
+      {close && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="بستن پیام"
+          hitSlop={12}
+          onPress={close}
+        >
+          <Icon name="close" size={15} color={color} />
+        </Pressable>
+      )}
+    </View>
+  )
+}
+export const Busy = ({ size = 16 }: { size?: number }) => (
+  <ActivityIndicator
+    size="small"
+    color={green}
+    style={{ width: size, height: size, transform: [{ scale: size / 20 }] }}
+  />
+)
+// Rows run from right to left, so a wide one has to open at its right end.
+export function Wide({ children }: { children: React.ReactNode }) {
+  const view = useRef<React.ComponentRef<typeof ScrollView>>(null),
+    placed = useRef(false)
+  return (
+    <ScrollView
+      ref={view}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}
+      onContentSizeChange={() => {
+        if (!placed.current) view.current?.scrollToEnd({ animated: false })
+        placed.current = true
+      }}
+    >
+      {children}
+    </ScrollView>
   )
 }
 export const Hero = ({ size }: { size: number }) => (
@@ -184,42 +279,54 @@ export const s = StyleSheet.create({
   btn: {
     flexDirection: 'row-reverse',
     gap: 7,
-    minHeight: 46,
+    minHeight: 42,
     alignItems: 'center',
     justifyContent: 'center',
     borderColor: edge,
     borderWidth: 1,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 15,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 13,
     backgroundColor: '#fff',
   },
   round: {
-    borderRadius: 30,
-    width: 45,
-    height: 45,
-    minHeight: 44,
+    borderRadius: 20,
+    width: 40,
+    height: 40,
+    minHeight: 40,
     paddingHorizontal: 0,
     paddingVertical: 0,
+  },
+  ghost: { borderWidth: 0, backgroundColor: 'transparent' },
+  notice: { gap: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 13 },
+  search: {
+    borderWidth: 1,
+    borderColor: edge,
+    backgroundColor: '#f7faf7',
+    borderRadius: 13,
+    paddingHorizontal: 12,
+    marginBottom: 4,
   },
   field: {
     borderWidth: 1,
     borderColor: edge,
     backgroundColor: '#f7faf7',
-    borderRadius: 15,
-    padding: 12,
+    borderRadius: 13,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
     textAlign: 'right',
+    writingDirection: 'rtl',
     fontFamily: 'Regular',
-    fontSize: 16,
+    fontSize: 15,
     color: ink,
-    minHeight: 48,
+    minHeight: 44,
   },
   card: {
     backgroundColor: '#fff',
-    borderRadius: 23,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: '#edf2ee',
-    padding: 15,
+    padding: 14,
     gap: 12,
   },
   sub: { color: dim, fontSize: 13 },
@@ -230,8 +337,9 @@ export const s = StyleSheet.create({
     width: '100%',
     maxHeight: '87%',
     backgroundColor: 'white',
-    padding: 20,
-    borderTopRightRadius: 27,
-    borderTopLeftRadius: 27,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    borderTopRightRadius: 22,
+    borderTopLeftRadius: 22,
   },
 })

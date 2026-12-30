@@ -79,7 +79,7 @@ function Wave({ data, progress, live }: { data: number[]; progress: number; live
         return (
           <View
             key={i}
-            style={{ height: 3 + level * 27, width: 3, borderRadius: 3, backgroundColor: color }}
+            style={{ height: 3 + level * 24, width: 3, borderRadius: 3, backgroundColor: color }}
           />
         )
       })}
@@ -489,13 +489,13 @@ const styles = StyleSheet.create({
     backgroundColor: 'white',
     borderColor: '#d9ebe2',
     borderWidth: 1,
-    padding: 7,
-    borderRadius: 32,
+    padding: 6,
+    borderRadius: 26,
     gap: 6,
   },
-  strip: { minHeight: 49, gap: 4 },
-  action: { height: 49, width: 49, justifyContent: 'center', alignItems: 'center' },
-  bare: { borderWidth: 0, backgroundColor: 'transparent', width: 44 },
+  strip: { minHeight: 42, gap: 4 },
+  action: { height: 40, width: 40, justifyContent: 'center', alignItems: 'center' },
+  bare: { borderWidth: 0, backgroundColor: 'transparent', width: 40 },
   clock: { flexDirection: 'row', alignItems: 'center', gap: 5, marginHorizontal: 3 },
   time: {
     writingDirection: 'ltr',
@@ -510,26 +510,27 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    height: 36,
+    height: 32,
     justifyContent: 'space-around',
     overflow: 'hidden',
     marginHorizontal: 4,
   },
-  listen: { backgroundColor: '#edf6f1', borderRadius: 27, paddingHorizontal: 3 },
-  wait: { minHeight: 49, paddingHorizontal: 10 },
+  listen: { backgroundColor: '#edf6f1', borderRadius: 21, paddingHorizontal: 3 },
+  wait: { minHeight: 42, paddingHorizontal: 10 },
   notice: { color: dim, fontSize: 13, flex: 1 },
   warning: { color: '#ac513d', fontSize: 13, paddingHorizontal: 12, paddingBottom: 5 },
   input: {
-    minHeight: 49,
+    minHeight: 42,
     maxHeight: 125,
     flex: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
     color: ink,
     textAlign: 'right',
+    writingDirection: 'rtl',
     fontFamily: 'Regular',
-    fontSize: 16,
-    lineHeight: 26,
+    fontSize: 15,
+    lineHeight: 25,
     ...Platform.select({ web: { height: 76, outlineColor: '#8abdad', borderRadius: 18 } }),
   },
 })

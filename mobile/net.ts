@@ -16,6 +16,7 @@ export type Turn =
   | { kind: 'text'; text: string }
   | { kind: 'shortcut'; key: string }
   | { kind: 'order'; sku: number; customer: string; qty: number }
+export type Step = { title: string; state: 'run' | 'ok' | 'fail' }
 export type Job = {
   id: string
   room: string
@@ -23,10 +24,14 @@ export type Job = {
   input: string
   created: number
   until: number | null
+  left?: number
+  steps?: Step[]
+  retry?: Turn
   version: number
   output: { text: string; blocks: any[] } | null
 }
 export const live = (j: Job) => ['queued', 'running', 'approved', 'writing'].includes(j.status)
+export const stoppable = (j: Job) => ['queued', 'running'].includes(j.status)
 export const digits = (s: string) => s.replace(/[۰-۹٠-٩]/g, (d) => String(d.charCodeAt(0) % 16))
 export const fa = (s: unknown) => String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d])
 const web = Platform.OS === 'web'
@@ -85,7 +90,9 @@ export async function api<T>(
     return json
   } catch (e) {
     if (e instanceof NetworkError) throw e
-    throw new NetworkError('اتصال برقرار نشد. شبکه و روشن بودن سرور را بررسی کن.')
+    throw new NetworkError(
+      control.signal.aborted ? 'سرور دیر جواب داد. دوباره امتحان کن.' : 'اتصال اینترنت را بررسی کن.',
+    )
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', cancel)
