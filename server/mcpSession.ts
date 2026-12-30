@@ -22,6 +22,15 @@ export type Operation = {
   invoke?: { recurring?: boolean; name: string; digest: string; args: Record<string, unknown> }
 }
 export type SessionResult = { tools: RemoteTool[]; result?: string }
+// The reason is a fixed code. The detail explains a rejected call to the model,
+// is redacted, and is treated as untrusted data like any other tool output.
+export class Rejected extends Error {
+  detail: string
+  constructor(code: 'MCP_ARGS' | 'MCP_EXECUTION', detail: string) {
+    super(code)
+    this.detail = detail.replace(/\s+/g, ' ').trim().slice(0, 400)
+  }
+}
 const fail = (name: string): never => {
   throw Error(name)
 }
@@ -97,17 +106,17 @@ export async function exchange(op: Operation, fetcher: typeof fetch): Promise<Se
     if (call.recurring && tool.noRepeat) throw Error('MCP_OFF')
     const ajv = new Ajv({ strict: false, addUsedSchema: false, logger: false, ownProperties: true })
     const validate = ajv.compile(tool.input)
-    if ('$async' in validate || !validate(call.args)) throw Error('MCP_ARGS')
+    if ('$async' in validate || !validate(call.args))
+      throw new Rejected('MCP_ARGS', ajv.errorsText(validate.errors, { dataVar: 'input' }))
     const response = await client.callTool({ name: tool.name, arguments: call.args }, undefined, {
       timeout: toolTimeout,
     })
-    if (response.isError) throw Error('MCP_EXECUTION')
-    const data =
-      response.structuredContent ??
-      (response.content as { type: string; text?: string }[])
-        .filter((c) => c.type === 'text')
-        .map((c) => c.text)
-        .join('\n')
+    const text = ((response.content || []) as { type: string; text?: string }[])
+      .filter((c) => c.type === 'text')
+      .map((c) => c.text)
+      .join('\n')
+    if (response.isError) throw new Rejected('MCP_EXECUTION', redact(text, op.secret))
+    const data = response.structuredContent ?? text
     const result = redact(typeof data === 'string' ? data : JSON.stringify(data), op.secret)
     return {
       tools: [],
@@ -128,13 +137,14 @@ if (!isMainThread && parentPort && workerData?.type === 'personal-mcp') {
     parentPort.postMessage({ value })
   } catch (err) {
     const e = err as { message?: string; code?: number }
-    const reason = e.code === -32001 || (err instanceof Error && err.name === 'TimeoutError')
-      ? 'MCP_TIMEOUT'
-      : [401, 403].includes(e.code || 0)
-      ? 'MCP_AUTH'
-      : /^MCP_(LIMIT|ADDRESS|REDIRECT|EXECUTION|ARGS|CHANGED|SCHEMA|OFF)$/.test(e.message || '')
-        ? e.message
-        : 'MCP_CONNECTION'
-    parentPort.postMessage({ reason })
+    const reason =
+      e.code === -32001 || (err instanceof Error && err.name === 'TimeoutError')
+        ? 'MCP_TIMEOUT'
+        : [401, 403].includes(e.code || 0)
+          ? 'MCP_AUTH'
+          : /^MCP_(LIMIT|ADDRESS|REDIRECT|EXECUTION|ARGS|CHANGED|SCHEMA|OFF)$/.test(e.message || '')
+            ? e.message
+            : 'MCP_CONNECTION'
+    parentPort.postMessage({ reason, detail: err instanceof Rejected ? err.detail : undefined })
   }
 }

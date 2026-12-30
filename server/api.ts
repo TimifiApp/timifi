@@ -40,6 +40,8 @@ function decisionVersion(j: any) {
     ? Number(j.until_at)
     : 1
 }
+// Nothing has been handed to a tool or a page yet, only the model is answering.
+const thinking = (j: any) => (j.status === 'running' || j.status === 'queued') && !j.pending
 function runningTool(j: any, kind = 'web.resume') {
   return (
     (j.status === 'running' || j.status === 'queued') && j.pending && JSON.parse(j.pending).key === kind
@@ -80,6 +82,9 @@ function publicJob(ctx: Ctx, j: any) {
     status: j.status,
     ...(runningTool(j) ? { browsing: true } : {}),
     ...(runningTool(j, 'mcp.resume') ? { usingTools: true } : {}),
+    ...(thinking(j) ? { answering: true } : {}),
+    // Not offered when a change may already have happened.
+    ...(j.status === 'failed' && output?.retry !== false && !payload.files ? { retry: payload } : {}),
     created: Number(j.created),
     ...(['done', 'failed', 'expired', 'cancelled'].includes(j.status)
       ? { completedAt: Number(j.changed) }
@@ -495,29 +500,32 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     app.post('/v1/jobs/:id/' + (web ? 'stop-browser' : 'stop-tools'), async (req, r) => {
       const ctx = sessions.get(req)!,
         id = idOf(req.params)
-      if (!isPersonal(ctx)) return r.code(403).send()
+      if (web && !isPersonal(ctx)) return r.code(403).send()
       const prior = await one(
         'SELECT status,pending,output FROM jobs WHERE account=? AND generation=? AND id=?',
         ctx.name,
         ctx.generation,
         id,
       )
-      if (!prior || !runningTool(prior, web ? 'web.resume' : 'mcp.resume'))
+      const early = !web && !!prior && thinking(prior)
+      if (!prior || !(early || runningTool(prior, web ? 'web.resume' : 'mcp.resume')))
         return r.code(409).send({ error: 'بررسی در حال اجرا نیست.' })
       const job = await one(
-        "UPDATE jobs SET status='cancelled',changed=?,output=?,pending=NULL,until_at=NULL WHERE id=? AND account=? AND generation=? AND status IN ('queued','running') AND pending=? RETURNING *",
+        "UPDATE jobs SET status='cancelled',changed=?,output=?,pending=NULL,until_at=NULL WHERE id=? AND account=? AND generation=? AND status IN ('queued','running') AND COALESCE(pending,'')=? RETURNING *",
         Date.now(),
         JSON.stringify({
           progress: previous(prior.output),
           text: web
             ? 'بررسی مرورگر متوقف شد.'
-            : 'ادامهٔ بررسی ابزارها متوقف شد. کارهای انجام‌شده لغو نمی‌شوند.',
+            : early && !previous(prior.output).length
+              ? 'پاسخ متوقف شد.'
+              : 'ادامهٔ بررسی ابزارها متوقف شد. کارهای انجام‌شده لغو نمی‌شوند.',
           blocks: [],
         }),
         id,
         ctx.name,
         ctx.generation,
-        prior.pending,
+        prior.pending || '',
       )
       if (!job) return r.code(409).send({ error: 'وضعیت بررسی تغییر کرد.' })
       return singleJob(ctx, job)

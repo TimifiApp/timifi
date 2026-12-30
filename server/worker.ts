@@ -6,8 +6,9 @@ import { run } from './agent.ts'
 import { isPersonal } from './personal.ts'
 import { runWatches } from './watches.ts'
 import { cleanFiles, loadParts } from './attachments.ts'
+import { ToolError } from './mcp.ts'
 
-const message = (text: string) => JSON.stringify({ text, blocks: [] })
+const message = (text: string, retry?: false) => JSON.stringify({ text, blocks: [], retry })
 export async function step(execute: typeof run = run) {
   const now = Date.now()
   const personal = process.env.TIMIFI_ENV === 'personal'
@@ -17,7 +18,7 @@ export async function step(execute: typeof run = run) {
       (personal ? ',unread=1' : '') +
       " WHERE status IN ('writing','running') AND changed<?",
     now,
-    message('نتیجه نامشخص است. پیش از تلاش دوباره، سوابق را بررسی کن.'),
+    message('نتیجه نامشخص است. پیش از تلاش دوباره، سوابق را بررسی کن.', false),
     now - (personal ? 420000 : 100000),
   )
   await rows(
@@ -43,6 +44,15 @@ export async function step(execute: typeof run = run) {
     if (!written) throw Error('CANCELLED')
   })
   const writing = job.status === 'writing'
+  // A cancelled answer frees the model at once. A tool that is already running
+  // is left to finish, because its outcome would otherwise be unknown.
+  const cancelled = new AbortController()
+  const watch = setInterval(async () => {
+    const step = progress.snapshot().progress?.at(-1)
+    if (step && !step.result) return
+    const row = await one('SELECT status FROM jobs WHERE id=?', job.id).catch(() => undefined)
+    if (row?.status === 'cancelled') cancelled.abort()
+  }, 1000)
   try {
     const ctx = context(job.account)
     if (ctx.generation !== job.generation || (writing && Number(job.until_at) < Date.now()))
@@ -53,7 +63,10 @@ export async function step(execute: typeof run = run) {
     if (writing && continuation(saved?.key)) throw Error('DENIED')
     // This deadline protects one provider call and the tool calls in its slice,
     // not the lifetime of the user's task.
-    const signal = AbortSignal.timeout(isPersonal(ctx) ? 400000 : 45000)
+    const signal = AbortSignal.any([
+      cancelled.signal,
+      AbortSignal.timeout(isPersonal(ctx) ? 400000 : 45000),
+    ])
     const check = async () => {
       const live = await one(
         'SELECT 1 FROM jobs WHERE id=? AND status=? AND changed=?',
@@ -110,7 +123,7 @@ export async function step(execute: typeof run = run) {
     )
   } catch (e) {
     const reason = e instanceof Error ? e.message : ''
-    if (reason === 'CANCELLED') return true
+    if (reason === 'CANCELLED' || cancelled.signal.aborted) return true
     console.warn(
       'Job',
       job.id,
@@ -135,17 +148,26 @@ export async function step(execute: typeof run = run) {
       : reason === 'DENIED'
         ? 'دسترسی یا ابزار تغییر کرده است. درخواست را دوباره بررسی کن.'
         : writing
-          ? 'رسید قطعی دریافت نشد. پیش از اقدام دوباره سوابق را بررسی کن.'
-          : 'سرویس در دسترس نیست. اتصال و تنظیمات سرور را بررسی کن.'
+          ? e instanceof ToolError && reason === 'TOOL_ERROR' && e.detail
+            ? 'ثبت پذیرفته نشد: ' + e.detail
+            : 'رسید قطعی دریافت نشد. پیش از اقدام دوباره سوابق را بررسی کن.'
+          : 'سرویس پاسخ نداد. کمی بعد دوباره تلاش کن.'
     await rows(
       "UPDATE jobs SET status='failed',changed=?,output=?,pending=NULL" +
         (personal ? ',unread=1' : '') +
         ' WHERE id=? AND status=?',
       Date.now(),
-      JSON.stringify({ text: hint, blocks: [], ...progress.snapshot() }),
+      JSON.stringify({
+        text: hint,
+        blocks: [],
+        ...(writing ? { retry: false } : {}),
+        ...progress.snapshot(),
+      }),
       job.id,
       job.status,
     )
+  } finally {
+    clearInterval(watch)
   }
   if (process.env.TIMIFI_ENV === 'personal' && job.payload.includes('"digest"'))
     await rows('DELETE FROM personal_files WHERE account=? AND job=?', job.account, job.id)

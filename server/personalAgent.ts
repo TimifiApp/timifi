@@ -1,4 +1,5 @@
 import { titleRequest } from './rooms.ts'
+import { today } from './clock.ts'
 import { publicLine } from './progress.ts'
 import { z } from 'zod'
 import { fingerprint } from './toolData.ts'
@@ -139,6 +140,15 @@ function form(prompt: string, raw: string, link?: Registry['links'][number]): Pa
   return { page: link ? 'edit' : 'new', id: link?.id, name: name || link?.name, url: url || link?.url }
 }
 type ModelDecision = Awaited<ReturnType<typeof personalChat>>
+type Failure = {
+  service: string
+  tool: string
+  reason: 'input' | 'refused'
+  detail: string
+  readOnly: boolean
+}
+// A model may correct a rejected request, but it must not guess forever.
+const corrections = 3
 type Trace = {
   revision: number
   seen: string[]
@@ -146,6 +156,7 @@ type Trace = {
   source?: string
   uncertain?: { service: string; tool: string; outcome: 'unknown' }
   detail?: unknown
+  failures?: Failure[]
   searches?: { query: string; result: string }[]
   lookup?: { query: string; label?: string }
   fromPage?: boolean
@@ -265,7 +276,14 @@ export async function runPersonal(
   const finish = (text?: string) =>
     summary(receipts, text || (trace.uncertain && !receipts.length
       ? 'از سرویس رسید قطعی نگرفتم. برای جلوگیری از اجرای دوباره، درخواست را تکرار نکردم.'
-      : undefined))
+      : trace.failures?.length && !receipts.length
+        ? problem(Error(trace.failures.at(-1)!.reason === 'input' ? 'MCP_ARGS' : 'MCP_EXECUTION'))
+        : undefined))
+  const reject = (failure: Failure) => {
+    if ((trace.failures?.length || 0) >= corrections) return false
+    trace.failures = [...(trace.failures || []), failure]
+    return true
+  }
 
   const activity = slice?.progress
   const topic = confirmed
@@ -327,8 +345,31 @@ export async function runPersonal(
       }
     } catch (e) {
       if (e instanceof Error && e.message === 'CANCELLED') throw e
-      await activity?.end('نتیجهٔ قطعی دریافت نشد.')
+      const code = e instanceof Error ? e.message : ''
+      const rejected = code === 'MCP_ARGS' || code === 'MCP_EXECUTION'
+      await activity?.end(
+        code === 'MCP_ARGS'
+          ? 'ورودی پذیرفته نشد.'
+          : rejected
+            ? 'ابزار درخواست را نپذیرفت.'
+            : 'نتیجهٔ قطعی دریافت نشد.',
+      )
       signal.throwIfAborted()
+      if (rejected) {
+        const link = state.links.find((l) => l.id === request.id)
+        const detail = String((e as { detail?: string }).detail || '')
+        // The service answered with a refusal, so there is evidence to act on.
+        if (
+          reject({
+            service: link?.name || '',
+            tool: request.tool,
+            reason: code === 'MCP_ARGS' ? 'input' : 'refused',
+            detail: hasCredential(detail) ? '' : detail,
+            readOnly: !!link?.tools.find((t) => t.name === request.tool)?.readOnly,
+          })
+        )
+          return
+      }
       if (e instanceof Error && ['MCP_CONNECTION', 'MCP_TIMEOUT'].includes(e.message)) {
         console.warn('MCP invocation', e.message)
         if (trace.uncertain) return finish()
@@ -353,6 +394,8 @@ export async function runPersonal(
   }
   const canSearch = ctx.name === 'owner' && !ctx.member
   const catalogNow = () => ({
+    now: today(),
+    failures: trace.failures,
     servers,
     priorReceipts: prior.map(({ service, tool, evidence, taskRefs }) => ({
       service,
@@ -629,7 +672,21 @@ export async function runPersonal(
       try {
         values = args(reply.argumentsJson)
       } catch (e) {
-        return panel(problem(e))
+        const { link, tool } = entry
+        const detail = 'argumentsJson must be one JSON object without credentials.'
+        if (
+          !reject({
+            service: link.name,
+            tool: tool.name,
+            reason: 'input',
+            detail,
+            readOnly: tool.readOnly,
+          })
+        )
+          return panel(problem(e))
+        record('rejected:' + trace.failures!.length)
+        if (slice) return checkpoint(trace)
+        continue
       }
       const { link, tool } = entry
       if (trace.uncertain?.service === link.name && trace.uncertain.tool === tool.name)
@@ -652,6 +709,8 @@ export async function runPersonal(
         tool.mode === 'ask' ||
         trace.fromPage ||
         (!!trace.searches?.length && !tool.readOnly) ||
+        // A refused write may have changed something. The next one needs the user.
+        (!tool.readOnly && !!trace.failures?.some((f) => f.reason === 'refused' && !f.readOnly)) ||
         (last && (!tool.readOnly || trace.source !== link.id))
       if (reviewRequired)
         return review(tool.name, link.name, link.url, values, {

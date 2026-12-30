@@ -147,6 +147,36 @@ test('pairing, durable jobs, real MCP, role checks, chat tool loop, speech and r
       name = body.tools.find((e: any) => e.function.name.startsWith('sample__order')).function.name
       args = { sku: 214, qty: 1, customer: '71' }
     }
+    if (body.messages.findLast((m: any) => m.role === 'user').content === 'اصلاح') {
+      const replies = body.messages.filter((m: any) => m.role === 'tool')
+      const call = (id: string, start: string, args: string) => ({
+        id,
+        type: 'function',
+        function: {
+          name: body.tools.find((e: any) => e.function.name.startsWith(start)).function.name,
+          arguments: args,
+        },
+      })
+      const turn = !replies.length
+        ? {
+            role: 'assistant',
+            content: null,
+            tool_calls: [
+              call('a', 'sample__order', '{"sku":"x"}'),
+              call('b', 'sample__sales', '{}'),
+              call('c', 'sample__inventory', '{bad'),
+            ],
+          }
+        : { role: 'assistant', content: 'اصلاح شد' }
+      if (replies.length) {
+        assert.match(replies[0].content, /input/)
+        assert.equal(JSON.parse(replies[1].content).source, 1)
+        assert.match(replies[2].content, /JSON/)
+        assert.match(body.messages[0].content, /Tehran/)
+      }
+      res.end(JSON.stringify({ choices: [{ message: turn }] }))
+      return
+    }
     const message = {
       role: 'assistant',
       content: null,
@@ -171,6 +201,8 @@ test('pairing, durable jobs, real MCP, role checks, chat tool loop, speech and r
   const result = await job({ kind: 'text', text: 'گزارش فروش' })
   assert.equal(result.output.blocks[0].type, 'chart')
   assert.equal(chatCalls, 2)
+  const fixed = await job({ kind: 'text', text: 'اصلاح' })
+  assert.equal(fixed.output.text, 'اصلاح شد')
   const form = await job({ kind: 'text', text: 'فرم' })
   assert.equal(form.output.blocks[0].type, 'form')
   const proposal = await job({ kind: 'text', text: 'ثبت' })
