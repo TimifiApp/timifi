@@ -1,3 +1,5 @@
+import { MessageField } from './Composer'
+import { Accent } from './identity'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
@@ -9,7 +11,6 @@ import {
   Platform,
   Keyboard,
   StyleSheet,
-  TextInput,
   View,
 } from 'react-native'
 import {
@@ -20,7 +21,7 @@ import {
   setAudioModeAsync,
   requestRecordingPermissionsAsync,
 } from 'expo-audio'
-import { Btn, T, s, green, dim, ink, shadow } from './kit'
+import { Btn, T, s, dim, edge, shadow } from './kit'
 import { discard, fa, NetworkError, transcribe } from './net'
 
 const LIMIT = 45000
@@ -36,6 +37,7 @@ const caption = {
 }
 type Stage = keyof typeof caption
 type Props = {
+  enter: boolean
   token: string
   active: boolean
   draft: string
@@ -65,6 +67,7 @@ const resetAudio = () =>
 
 // Keep a rolling window while recording and show the entire clip when listening back.
 function Wave({ data, progress, live }: { data: number[]; progress: number; live: boolean }) {
+  const green = React.useContext(Accent)
   const [width, resize] = useState(100)
   const count = Math.max(1, Math.floor(width / 5))
   const step = data.length / count
@@ -75,7 +78,7 @@ function Wave({ data, progress, live }: { data: number[]; progress: number; live
         const level = live
           ? data[n] || 0
           : Math.max(0, ...data.slice(Math.floor(i * step), Math.ceil((i + 1) * step)))
-        const color = live ? (n < 0 ? '#cfdfd8' : green) : i < count * progress ? green : '#95b9ac'
+        const color = live ? (n < 0 ? green + '25' : green) : i < count * progress ? green : green + '55'
         return (
           <View
             key={i}
@@ -87,7 +90,19 @@ function Wave({ data, progress, live }: { data: number[]; progress: number; live
   )
 }
 
-export function Voice({ token, active, draft, disabled, title, close, send, energy, saveDraft }: Props) {
+export function Voice({
+  enter,
+  token,
+  active,
+  draft,
+  disabled,
+  title,
+  close,
+  send,
+  energy,
+  saveDraft,
+}: Props) {
+  const green = React.useContext(Accent)
   const motion = useRef(false)
   useEffect(() => {
     void AccessibilityInfo.isReduceMotionEnabled()
@@ -358,7 +373,7 @@ export function Voice({ token, active, draft, disabled, title, close, send, ener
           {trash}
           <View style={styles.clock}>
             <View style={[styles.dot, paused && { backgroundColor: '#c08a36' }]} />
-            <T bold style={[styles.time, ms >= 40000 && { color: '#a54b36' }]}>
+            <T bold style={[styles.time, { color: green }, ms >= 40000 && { color: '#a54b36' }]}>
               {time(ms)}
             </T>
           </View>
@@ -403,9 +418,9 @@ export function Voice({ token, active, draft, disabled, title, close, send, ener
         </View>
       ) : (
         <>
-          <View style={[s.row, styles.strip, styles.listen]}>
+          <View style={[s.row, styles.strip, styles.listen, { backgroundColor: green + '12' }]}>
             {trash}
-            <T bold style={styles.time}>
+            <T bold style={[styles.time, { color: green }]}>
               {time(playback.playing || (played > 0 && played < ms) ? played : ms)}
             </T>
             <Wave live={false} progress={ms ? played / ms : 0} data={levels} />
@@ -438,14 +453,15 @@ export function Voice({ token, active, draft, disabled, title, close, send, ener
           ) : (
             <>
               <View style={[s.row, styles.strip, { alignItems: 'flex-end' }]}>
-                <TextInput
-                  multiline
-                  accessibilityLabel="متن درخواست"
+                <MessageField
                   value={value}
-                  onChangeText={edit}
-                  placeholder="پیامت رو بنویس…"
-                  placeholderTextColor={dim}
-                  style={styles.input}
+                  change={edit}
+                  enter={enter}
+                  disabled={disabled || over}
+                  send={() => {
+                    drop()
+                    send(value)
+                  }}
                 />
                 <Btn
                   round
@@ -485,9 +501,9 @@ export function Voice({ token, active, draft, disabled, title, close, send, ener
 const styles = StyleSheet.create({
   base: {
     width: '100%',
-    maxWidth: 680,
+    maxWidth: 750,
     backgroundColor: 'white',
-    borderColor: '#d9ebe2',
+    borderColor: edge,
     borderWidth: 1,
     padding: 7,
     borderRadius: 32,
@@ -501,7 +517,6 @@ const styles = StyleSheet.create({
     writingDirection: 'ltr',
     fontVariant: ['tabular-nums'],
     fontSize: 14,
-    color: green,
     textAlign: 'center',
     minWidth: 39,
   },
@@ -519,17 +534,4 @@ const styles = StyleSheet.create({
   wait: { minHeight: 49, paddingHorizontal: 10 },
   notice: { color: dim, fontSize: 13, flex: 1 },
   warning: { color: '#ac513d', fontSize: 13, paddingHorizontal: 12, paddingBottom: 5 },
-  input: {
-    minHeight: 49,
-    maxHeight: 125,
-    flex: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: ink,
-    textAlign: 'right',
-    fontFamily: 'Regular',
-    fontSize: 16,
-    lineHeight: 26,
-    ...Platform.select({ web: { height: 76, outlineColor: '#8abdad', borderRadius: 18 } }),
-  },
 })

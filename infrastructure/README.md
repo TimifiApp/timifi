@@ -3,7 +3,10 @@
 | محیط | وب | بررسی سلامت | حساب سیستم و پایگاه PostgreSQL |
 | --- | --- | --- | --- |
 | آزمایشی | [staging.timifi.ir](https://staging.timifi.ir) | [همان دامنه](https://staging.timifi.ir/health) | `timifi_staging` |
-| اصلی | [timifi.ir](https://timifi.ir) | [api.timifi.ir](https://api.timifi.ir/health) | `timifi_production` |
+| سایت و سرویس اصلی | [timifi.ir](https://timifi.ir) | [api.timifi.ir](https://api.timifi.ir/health) | `timifi_production` |
+| شخصی | [ورود](https://timifi.ir/personal/) | [راهنمای سرویس](personal/README.md) | `timifi_personal` |
+
+میزبان اصلی، [سایت معرفی و فرم درخواست](../site/README.md) را نمایش می‌دهد. سرویس سفارش‌ها پایگاه جدا دارد.
 
 ## ورود آزمایشی
 

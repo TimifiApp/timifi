@@ -47,6 +47,8 @@ export async function init() {
     'CREATE INDEX IF NOT EXISTS history_idx ON jobs(account,room,created)',
   ])
     await rows(sql)
+  if (process.env.TIMIFI_ENV === 'personal')
+    await rows('CREATE TABLE IF NOT EXISTS personal_preferences (account TEXT PRIMARY KEY,revision INTEGER NOT NULL,body TEXT NOT NULL)')
 }
 export async function closeDb() {
   local?.close()

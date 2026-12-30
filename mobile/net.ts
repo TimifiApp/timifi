@@ -4,7 +4,18 @@ import { Platform } from 'react-native'
 import * as Crypto from 'expo-crypto'
 import { File } from 'expo-file-system'
 export const uuid = () => Crypto.randomUUID()
+export type Options = {
+  accent: 'iris' | 'blue' | 'jade' | 'rose' | 'graphite'
+  fontSize: 'small' | 'medium' | 'large'
+  enterToSend: boolean
+  replyStyle: 'concise' | 'balanced' | 'detailed'
+  tone: 'friendly' | 'formal'
+  language: 'auto' | 'fa' | 'en'
+  context: boolean
+}
+export type Preferences = { revision: number; values: Options }
 export type User = {
+  preferences?: Preferences
   store: string
   assistant: string
   scope: string
@@ -24,7 +35,12 @@ export type Job = {
   created: number
   until: number | null
   version: number
-  output: { text: string; blocks: any[] } | null
+  output: {
+    text: string
+    blocks: any[]
+    openSettings?: boolean
+    settingsChange?: { revision: number; undo: Partial<Options> }
+  } | null
 }
 export const live = (j: Job) => ['queued', 'running', 'approved', 'writing'].includes(j.status)
 export const digits = (s: string) => s.replace(/[۰-۹٠-٩]/g, (d) => String(d.charCodeAt(0) % 16))
@@ -32,7 +48,11 @@ export const fa = (s: unknown) => String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵�
 const web = Platform.OS === 'web'
 const host = web ? location.hostname : Constants.expoConfig?.hostUri?.split(':')[0]
 const url = (
-  process.env.EXPO_PUBLIC_API_URL || (__DEV__ && host ? 'http://' + host + ':4390' : '')
+  web &&
+  process.env.EXPO_PUBLIC_PERSONAL === '1' &&
+  ['timifi.ir', 'staging.timifi.ir'].includes(host || '')
+    ? location.origin + '/personal'
+    : process.env.EXPO_PUBLIC_API_URL || (__DEV__ && host ? 'http://' + host + ':4390' : '')
 ).replace(/\/$/, '')
 const storageKey = 'timifi.' + url.replace(/[^a-zA-Z0-9_-]/g, '_')
 export const storage = {

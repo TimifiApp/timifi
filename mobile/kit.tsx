@@ -1,6 +1,5 @@
 import React from 'react'
 import {
-  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -14,13 +13,17 @@ import {
 import Svg, { Path } from 'react-native-svg'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-export const green = '#0a5a4b',
-  ink = '#143632',
-  dim = '#62766d',
-  edge = '#e2ebe5',
-  paper = '#fafbf8'
-export const logo = require('./mark.png')
+import { Accent, Brand, primary, personal } from './identity'
+export const green = primary,
+  ink = personal ? '#222332' : '#143632',
+  dim = personal ? '#666779' : '#62766d',
+  edge = personal ? '#E6E6EE' : '#e2ebe5',
+  paper = personal ? '#FCFCFE' : '#fafbf8'
 const paths: Record<string, string> = {
+  settings:
+    'M10 3.5 10.6 2h2.8l.6 1.5 1.9.8 1.6-.7 2 2-.7 1.6.9 2 1.7.6v3.1l-1.7.7-.9 2 .7 1.7-2 2-1.6-.7-1.9.8-.6 1.8h-2.8L10 19.4l-2-.8-1.6.7-2-2 .7-1.7-.8-2-1.7-.7V9.8l1.7-.6.8-2-.7-1.6 2-2 1.6.7Z M15.4 11.6a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 0 1 6.8 0',
+  copy: 'M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1',
+  undo: 'M9 5l-6 6 6 6M4 11h10a7 7 0 0 1 7 7',
   gem: 'M7 4h10l5 6-10 11L2 10z M2 10h20 M7 4l2 6 3 11 3-11 2-6 M9 10l3-6 3 6',
   history: 'M3 11a9 9 0 1 1 2.2 7M3 5v6h6 M12 7v5l3 2',
   edit: 'M20 13.5v4A3.5 3.5 0 0 1 16.5 21h-10A3.5 3.5 0 0 1 3 17.5v-10A3.5 3.5 0 0 1 6.5 4H11m4.5 1.5 3 3M9 15l.7-3.7 8.4-8.4a2.12 2.12 0 0 1 3 3l-8.4 8.4z',
@@ -49,12 +52,14 @@ const paths: Record<string, string> = {
 export function Icon({
   name,
   size = 22,
-  color = green,
+  color: override,
 }: {
   name: string
   size?: number
   color?: string
 }) {
+  const accent = React.useContext(Accent)
+  const color = override || accent
   return (
     <Svg viewBox="0 0 24 24" width={size} height={size}>
       <Path
@@ -72,6 +77,7 @@ export function Icon({
 export const T = ({ style, bold, ...props }: TextProps & { bold?: boolean }) => (
   <Text
     {...props}
+    {...(Platform.OS === 'web' ? { dir: StyleSheet.flatten(style)?.writingDirection || 'rtl' } : {})}
     style={[
       {
         fontFamily: bold ? 'Bold' : 'Regular',
@@ -103,6 +109,7 @@ export function Btn({
   color?: string
   style?: any
 }) {
+  const green = React.useContext(Accent)
   const tint = color || (primary ? 'white' : green)
   return (
     <Pressable
@@ -159,21 +166,22 @@ export function Sheet({
     </Modal>
   )
 }
-export const Hero = ({ size }: { size: number }) => (
-  <Image source={logo} style={{ height: size, width: size }} resizeMode="contain" />
-)
+export const Hero = Brand
 export function Backdrop() {
+  const accent = React.useContext(Accent)
   return (
     <LinearGradient
       style={StyleSheet.absoluteFill}
-      colors={['#fcfbf8', '#f1f6eb', '#f1f8f3', '#fafaf6']}
+      colors={
+        personal ? ['#ffffff', accent + '0B', '#FCFCFF'] : ['#fcfbf8', '#f1f6eb', '#f1f8f3', '#fafaf6']
+      }
       start={{ x: 0.2, y: 0 }}
       end={{ x: 0.76, y: 1 }}
     />
   )
 }
 export const shadow = {
-  shadowColor: '#143729',
+  shadowColor: ink,
   shadowOpacity: 0.065,
   shadowRadius: 14,
   shadowOffset: { width: 0, height: 4 },

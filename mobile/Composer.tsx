@@ -1,0 +1,148 @@
+import React, { useContext, useLayoutEffect, useRef, useState } from 'react'
+import { Platform, TextInput, View } from 'react-native'
+import { Accent } from './identity'
+import { Btn, dim, edge, ink, s, shadow } from './kit'
+import { fieldHeight, rtl, submitKey } from './chatRules'
+
+const web = Platform.OS === 'web'
+type InputProps = {
+  value: string
+  change: (v: string) => void
+  send: () => void
+  enter: boolean
+  disabled: boolean
+  limit?: number
+  focus?: (value: boolean) => void
+}
+export function MessageField({ value, change, send, enter, disabled, focus, limit }: InputProps) {
+  const accent = useContext(Accent)
+  const ref = useRef<React.ComponentRef<typeof TextInput>>(null)
+  const [height, resize] = useState(46)
+  const dir = rtl(value) ? 'rtl' : 'ltr'
+  const submit = () => {
+    if (!disabled && value.trim()) send()
+  }
+  useLayoutEffect(() => {
+    if (!web || !ref.current) return
+    const el = ref.current as unknown as HTMLTextAreaElement
+    const onKey = (e: KeyboardEvent) => {
+      if (!submitKey(e, enter)) return
+      e.preventDefault()
+      if (!e.repeat) submit()
+    }
+    el.addEventListener('keydown', onKey)
+    return () => el.removeEventListener('keydown', onKey)
+  })
+  useLayoutEffect(() => {
+    if (!web || !ref.current) return
+    const el = ref.current as unknown as HTMLTextAreaElement
+    el.dir = dir
+    el.style.direction = dir
+    el.style.resize = 'none'
+    el.style.outline = 'none'
+    const fit = () => {
+      el.style.height = 'auto'
+      const h = el.scrollHeight
+      el.style.height = fieldHeight(h) + 'px'
+      el.style.overflowY = h > 154 ? 'auto' : 'hidden'
+    }
+    fit()
+    if (typeof ResizeObserver === 'undefined') return
+    let width = el.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (width !== el.clientWidth) {
+        width = el.clientWidth
+        fit()
+      }
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [value, dir])
+  return (
+    <TextInput
+      ref={ref}
+      value={value}
+      accessibilityLabel="متن پیام"
+      multiline
+      numberOfLines={web ? 1 : undefined}
+      maxLength={limit}
+      onChangeText={change}
+      placeholder="پیامت رو بنویس…"
+      placeholderTextColor={dim}
+      onFocus={() => focus?.(true)}
+      onBlur={() => focus?.(false)}
+      selectionColor={accent}
+      textAlignVertical="top"
+      submitBehavior={web || !enter ? 'newline' : 'submit'}
+      onSubmitEditing={web || !enter ? undefined : submit}
+      onContentSizeChange={
+        web ? undefined : (e) => resize(fieldHeight(e.nativeEvent.contentSize.height))
+      }
+      scrollEnabled={web || height >= 154}
+      style={{
+        flex: 1,
+        minWidth: 0,
+        minHeight: 46,
+        maxHeight: 154,
+        height: web ? undefined : height,
+        writingDirection: dir,
+        textAlign: dir === 'rtl' ? 'right' : 'left',
+        color: ink,
+        fontFamily: 'Regular',
+        fontSize: 16,
+        lineHeight: 26,
+        paddingVertical: 10,
+        paddingHorizontal: 11,
+        borderWidth: 0,
+      }}
+    />
+  )
+}
+export function Composer(props: InputProps & { dictate: () => void }) {
+  const [focus, setFocus] = useState(false)
+  const accent = useContext(Accent)
+  const hasText = !!props.value.trim()
+  return (
+    <View
+      style={[
+        s.row,
+        shadow,
+        {
+          alignItems: 'flex-end',
+          width: '100%',
+          maxWidth: 750,
+          backgroundColor: 'white',
+          padding: 7,
+          gap: 2,
+          borderRadius: 27,
+          borderWidth: 1,
+          borderColor: focus ? accent + '90' : edge,
+          shadowColor: focus ? accent : ink,
+          shadowOpacity: focus ? 0.14 : 0.07,
+        },
+      ]}
+    >
+      <MessageField {...props} focus={setFocus} limit={3500} />
+      {hasText && (
+        <Btn
+          round
+          label="ادامه با صدا"
+          icon="mic"
+          style={{ borderWidth: 0 }}
+          color={dim}
+          disabled={props.disabled}
+          go={props.dictate}
+        />
+      )}
+      <Btn
+        round
+        primary
+        label={hasText ? 'ارسال' : 'پیام صوتی'}
+        icon={hasText ? 'send' : 'mic'}
+        disabled={props.disabled}
+        go={hasText ? props.send : props.dictate}
+        style={{ width: 46, height: 46 }}
+      />
+    </View>
+  )
+}

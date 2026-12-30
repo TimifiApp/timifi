@@ -1,0 +1,25 @@
+[Unit]
+Description=Timifi organization order inbox
+After=local-fs.target
+[Service]
+User=timifi_orders
+Group=www-data
+ExecStart=/opt/timifi/node/bin/node /usr/local/lib/timifi/requests.mjs
+RuntimeDirectory=timifi-orders
+RuntimeDirectoryMode=0750
+StateDirectory=timifi-orders
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+Restart=on-failure
+MemoryMax=180M
+TasksMax=32
+[Install]
+WantedBy=multi-user.target

@@ -1,3 +1,10 @@
+import { Accent, heading, colors, personal, primary, customer } from './identity'
+import { RichText, Copy } from './RichText'
+import { Composer } from './Composer'
+import { rtl } from './chatRules'
+import { languageOf } from './markdown'
+import { Settings } from './Settings'
+import type { Options, Preferences } from './net'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
@@ -38,7 +45,7 @@ const palette: Record<string, string> = {
   bag: '#b27621',
 }
 type Account = { token: string; user: User }
-type Dialog = 'voice' | 'history' | 'account' | ''
+type Dialog = 'voice' | 'history' | 'account' | 'settings' | ''
 const errorText = (e: unknown) =>
   e instanceof NetworkError ? e.message : 'ارتباط با برنامه برقرار نشد. دوباره امتحان کن.'
 export default function App() {
@@ -105,9 +112,9 @@ export default function App() {
                 }}
               >
                 <View style={{ width: '100%', maxWidth: 360, alignItems: 'center', gap: 16 }}>
-                  <Hero size={121} />
+                  <Hero size={76} />
                   <T bold style={{ fontSize: 26 }}>
-                    {process.env.EXPO_PUBLIC_PERSONAL === '1' ? 'تیمیفی شخصی' : 'ورود به تی می فی'}
+                    {personal ? 'تیمیفی شخصی' : 'ورود به ' + (customer?.name || 'تیمیفی')}
                   </T>
                   <T style={s.sub}>کد یک‌بارمصرف حساب را وارد کن.</T>
                   <TextInput
@@ -116,9 +123,13 @@ export default function App() {
                     value={fa(pin)}
                     maxLength={8}
                     keyboardType="number-pad"
+                    returnKeyType="go"
+                    onSubmitEditing={() => {
+                      if (!busy && pin.length === 8) void enter(false)
+                    }}
                     onChangeText={(v) => setPin(digits(v).replace(/\D/g, ''))}
                     placeholder="— — — — — — — —"
-                    placeholderTextColor="#7b9187"
+                    placeholderTextColor={dim}
                     style={[
                       s.field,
                       {
@@ -165,6 +176,62 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     [error, fail] = useState(''),
     [busy, working] = useState(false),
     [kbd, key] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [settingsError, setSettingsError] = useState('')
+  const prefs = me.preferences
+  const options = prefs?.values
+  const green = options ? colors[options.accent] : primary
+  const size = heading[options?.fontSize || 'medium']
+  const enter = options?.enterToSend ?? true
+  const savingLock = useRef(false)
+  const retryRequest = useRef<{ room: string; value: string; id: string } | null>(null)
+  const drafts = useRef(new Map<string, string>())
+  function switchRoom(next: string) {
+    if (next !== room) {
+      if (text) drafts.current.set(room, text)
+      else drafts.current.delete(room)
+      setRoom(next)
+      type(drafts.current.get(next) || '')
+      void storage.del('.pending').catch(() => {})
+    }
+    fail('')
+    Keyboard.dismiss()
+    dismiss()
+  }
+  function mergePreferences(next: Preferences) {
+    user((prev) =>
+      (prev.preferences?.revision ?? -1) > next.revision ? prev : { ...prev, preferences: next },
+    )
+  }
+  async function syncPreferences() {
+    const info = await apiCall<User>('me')
+    if (active.current && info.preferences) mergePreferences(info.preferences)
+  }
+  async function apply(patch: Partial<Options>, revision = prefs?.revision) {
+    if (savingLock.current || revision === undefined) return
+    savingLock.current = true
+    setSaving(true)
+    setSettingsError('')
+    try {
+      mergePreferences(await apiCall<Preferences>('preferences', { patch, revision }))
+      fail('')
+    } catch (e) {
+      if (e instanceof NetworkError && e.status === 401) logout()
+      else {
+        setSettingsError(errorText(e))
+        if (dialog !== 'settings') fail(errorText(e))
+        await syncPreferences().catch(() => {})
+      }
+    } finally {
+      savingLock.current = false
+      setSaving(false)
+    }
+  }
+  function openSettings() {
+    setSettingsError('')
+    show('settings')
+    void syncPreferences().catch((e) => setSettingsError(errorText(e)))
+  }
   const lock = useRef(false),
     active = useRef(true),
     log = useRef<React.ComponentRef<typeof ScrollView>>(null)
@@ -195,12 +262,18 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       if (!active.current || lock.current) return
       if (info.scope !== scope.current) {
         scope.current = info.scope
+        drafts.current.clear()
         setRoom(uuid())
         type('')
         dismiss()
         await storage.del('.pending')
       }
-      user(info)
+      user((prev) =>
+        info.scope === prev.scope &&
+        (prev.preferences?.revision ?? 0) > (info.preferences?.revision ?? 0)
+          ? { ...info, preferences: prev.preferences }
+          : info,
+      )
       save(list.reverse())
       fail('')
       if (initial) {
@@ -228,10 +301,16 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     const app = AppState.addEventListener('change', (a) => {
       if (a === 'active') void refresh()
     })
+    const viewport = Platform.OS === 'web' ? window.visualViewport : null
+    const resize = () => {
+      if (viewport) key(window.innerHeight - viewport.height > 120 && viewport.scale === 1)
+    }
+    viewport?.addEventListener('resize', resize)
     const up = Keyboard.addListener('keyboardDidShow', () => key(true)),
       down = Keyboard.addListener('keyboardDidHide', () => key(false))
     return () => {
       active.current = false
+      viewport?.removeEventListener('resize', resize)
       app.remove()
       up.remove()
       down.remove()
@@ -251,6 +330,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         for (const id of awaiting.split(',')) {
           const j = await apiCall<Job>('jobs/' + id)
           if (!stopped) {
+            if (j.output?.openSettings || j.output?.settingsChange) await syncPreferences()
+            if (stopped) return
             update(j)
             fail('')
           }
@@ -294,9 +375,26 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     lock.current = true
     working(true)
     fail('')
-    Keyboard.dismiss()
-    const id = uuid(),
-      body = { id, room, input }
+    if (Platform.OS !== 'web') Keyboard.dismiss()
+    const retry = retryRequest.current
+    const id =
+      retry && retry.room === room && input.kind === 'text' && retry.value === input.text
+        ? retry.id
+        : uuid()
+    const body = { id, room, input }
+    if (input.kind === 'text') {
+      type('')
+      update({
+        id,
+        room,
+        input: input.text,
+        status: 'sending',
+        created: Date.now(),
+        until: null,
+        version: 1,
+        output: null,
+      })
+    }
     try {
       await storage.set('.pending', id)
       let job: Job
@@ -306,9 +404,16 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         if (!(e instanceof NetworkError) || e.status) throw e
         job = await apiCall<Job>('jobs', body)
       }
-      if (input.kind === 'text') type('')
+      retryRequest.current = null
+      drafts.current.delete(room)
       update(job)
     } catch (e) {
+      if (input.kind === 'text') {
+        if (e instanceof NetworkError && !e.status)
+          retryRequest.current = { room, value: input.text, id }
+        type((draft) => draft || input.text)
+        save((old) => old.filter((x) => x.id !== id))
+      }
       await problem(e)
     } finally {
       lock.current = false
@@ -332,7 +437,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       working(false)
     }
   }
-  const shortcuts = (
+  const shortcuts = !!me.shortcuts.length && (
     <View
       style={[
         s.row,
@@ -375,6 +480,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   )
   const composer = voice ? (
     <Voice
+      enter={enter}
       token={token}
       active={me.voice}
       draft={text}
@@ -390,40 +496,20 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       }}
     />
   ) : (
-    <View style={[s.row, styles.composer, shadow]}>
-      <TextInput
-        accessibilityLabel="متن درخواست"
-        value={text}
-        placeholder="پیامت رو بنویس…"
-        placeholderTextColor="#718279"
-        onChangeText={type}
-        multiline
-        maxLength={3500}
-        style={styles.input}
-      />
-      {!!text.trim() && (
-        <Btn
-          round
-          icon="mic"
-          disabled={disabled}
-          label="ضبط صدا"
-          style={{ borderWidth: 0 }}
-          go={dictate}
-        />
-      )}
-      <Btn
-        round
-        primary
-        disabled={disabled}
-        style={{ height: 49, width: 49 }}
-        icon={text.trim() ? 'send' : 'mic'}
-        label={text.trim() ? 'ارسال' : 'پیام صوتی'}
-        go={() => (text.trim() ? send({ kind: 'text', text: text.trim() }) : dictate())}
-      />
-    </View>
+    <Composer
+      value={text}
+      change={type}
+      enter={enter}
+      disabled={disabled}
+      dictate={dictate}
+      send={() => {
+        if (text.trim()) void send({ kind: 'text', text: text.trim() })
+      }}
+    />
   )
+  const rooms = [...new Map(jobs.map((j) => [j.room, j])).values()].sort((a, b) => b.created - a.created)
   return (
-    <>
+    <Accent.Provider value={green}>
       {front && <Backdrop />}
       <SafeAreaView style={{ flex: 1 }}>
         <KeyboardAvoidingView
@@ -441,25 +527,35 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               accessibilityRole="button"
               accessibilityLabel="حساب من"
               disabled={voice}
-              style={[s.row, { flex: 1 }]}
+              style={[s.row, { flex: 1, minWidth: 0, gap: small ? 4 : 9 }]}
               onPress={() => show('account')}
             >
-              <View style={styles.mark}>
-                <Icon name="gem" size={25} color="#ffe2ab" />
+              <View style={[styles.mark, { backgroundColor: green + '0D' }]}>
+                <Hero size={29} />
               </View>
               <View style={{ flex: 1 }}>
                 <T bold numberOfLines={1} style={{ fontSize: 16 }}>
-                  {me.store}
+                  {customer?.name || me.store}
                 </T>
                 <T numberOfLines={1} style={{ color: dim, fontSize: 12 }}>
                   {me.assistant}
                 </T>
               </View>
             </Pressable>
+            {prefs && (
+              <Btn
+                round
+                label="تنظیمات"
+                icon="settings"
+                disabled={voice}
+                go={openSettings}
+                style={{ borderWidth: 0, backgroundColor: green + '0D' }}
+              />
+            )}
             <Btn
               round
-              disabled={voice}
-              label="درخواست‌های اخیر"
+              disabled={voice || busy}
+              label="گفتگوهای اخیر"
               icon="history"
               go={() => show('history')}
             />
@@ -468,12 +564,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               label="گفتگوی تازه"
               disabled={busy || voice}
               icon="edit"
-              go={() => {
-                setRoom(uuid())
-                type('')
-                fail('')
-                Keyboard.dismiss()
-              }}
+              go={() => switchRoom(uuid())}
             />
           </View>
           {wide && front && <View style={{ flex: 1 }} />}
@@ -529,12 +620,12 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                         />
                       </>
                     )}
-                    <Hero size={wide ? 178 : small ? 106 : 147} />
+                    <Hero size={wide ? 88 : small ? 58 : 74} />
                   </View>
                   <T
                     bold
                     style={{
-                      fontSize: voice ? (small ? 21 : 24) : wide ? 36 : small ? 23 : 28,
+                      fontSize: voice ? (small ? 21 : 24) : wide ? 32 : small ? 22 : 27,
                       marginTop: voice ? (small ? 34 : 50) : small ? 6 : 16,
                     }}
                   >
@@ -552,9 +643,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={{
                 padding: 14,
-                gap: 22,
+                gap: 26,
                 width: '100%',
-                maxWidth: 708,
+                maxWidth: 774,
                 alignSelf: 'center',
               }}
             >
@@ -570,25 +661,81 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   }}
                   style={{ gap: 12 }}
                 >
-                  <View style={styles.bubble}>
-                    <T style={{ color: 'white' }} selectable>
-                      {fa(j.input)}
-                    </T>
-                  </View>
-                  <View style={s.row}>
-                    <Hero size={24} />
-                    {live(j) ? (
-                      <ActivityIndicator color={green} />
+                  <View style={[styles.bubble, { backgroundColor: green + '12' }]}>
+                    {/^(?:\x60{3}|~~~)/m.test(j.input) || languageOf(j.input) === 'json' ? (
+                      <RichText body={j.input} size={size} />
                     ) : (
-                      <T bold selectable style={{ flex: 1, lineHeight: 26, fontSize: 15 }}>
-                        {j.output?.text}
+                      <T
+                        style={{
+                          color: ink,
+                          fontSize: size,
+                          lineHeight: Math.round(size * 1.82),
+                          textAlign: rtl(j.input) ? 'right' : 'left',
+                          writingDirection: rtl(j.input) ? 'rtl' : 'ltr',
+                          direction: rtl(j.input) ? 'rtl' : 'ltr',
+                        }}
+                        selectable
+                      >
+                        {j.input}
                       </T>
+                    )}
+                  </View>
+                  <View style={{ gap: 8 }}>
+                    <View style={s.row}>
+                      <Hero size={23} />
+                      <T bold style={{ fontSize: 14, color: green }}>
+                        {personal ? 'تیمیفی' : customer?.name || me.assistant}
+                      </T>
+                      {(live(j) || j.status === 'sending') && (
+                        <>
+                          <ActivityIndicator color={green} size="small" />
+                          <T accessibilityLiveRegion="polite" style={s.sub}>
+                            {j.status === 'sending' ? 'در حال ارسال…' : 'در حال پاسخ…'}
+                          </T>
+                        </>
+                      )}
+                    </View>
+                    {!!j.output?.text && (
+                      <>
+                        <RichText body={j.output.text} size={size} />
+                        <View style={[s.row, { flexWrap: 'wrap', gap: 5 }]}>
+                          <Copy value={j.output.text} />
+                          {prefs && j.output.openSettings && (
+                            <Btn
+                              icon="settings"
+                              label="تنظیمات"
+                              go={openSettings}
+                              style={{ minHeight: 38, borderWidth: 0, backgroundColor: green + '0D' }}
+                            />
+                          )}
+                          {prefs && j.output.settingsChange?.revision === prefs.revision && (
+                            <Btn
+                              icon="undo"
+                              label="برگردان"
+                              disabled={saving}
+                              go={() => {
+                                const change = j.output?.settingsChange
+                                if (change) void apply(change.undo, change.revision)
+                              }}
+                              style={{ minHeight: 38, backgroundColor: 'transparent' }}
+                            />
+                          )}
+                          {j.status === 'failed' && personal && (
+                            <Btn
+                              icon="retry"
+                              label="تلاش دوباره"
+                              disabled={disabled || voice}
+                              go={() => send({ kind: 'text', text: j.input })}
+                            />
+                          )}
+                        </View>
+                      </>
                     )}
                   </View>
                   <Cards job={j} disabled={disabled || voice} send={send} decide={decide} />
                 </View>
               ))}
-              {busy && <ActivityIndicator color={green} />}
+              {busy && !items.some((j) => j.status === 'sending') && <ActivityIndicator color={green} />}
             </ScrollView>
           )}
           <View
@@ -613,9 +760,20 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
           {wide && front && <View style={{ flex: 1 }} />}
         </KeyboardAvoidingView>
       </SafeAreaView>
+      {dialog === 'settings' && prefs && (
+        <Settings
+          values={prefs.values}
+          close={dismiss}
+          save={apply}
+          saving={saving}
+          error={settingsError}
+        />
+      )}
       {dialog === 'account' && (
-        <Sheet title={me.store} close={dismiss}>
+        <Sheet title={customer?.name || me.store} close={dismiss}>
           <T>{me.assistant}</T>
+          {prefs && <Btn label="تنظیمات شخصی" icon="settings" go={openSettings} />}
+          {prefs && <T style={s.sub}>اتصال به سرویس‌های خارجی (MCP) در این نسخه فعال نیست.</T>}
           <T style={s.sub}>
             {me.chat ? 'گفتگو فعال است' : 'فعلاً میان‌برها فعال‌اند'} ·{' '}
             {me.voice ? 'گفتار فعال است' : 'گفتار غیرفعال است'}
@@ -632,25 +790,25 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         </Sheet>
       )}
       {dialog === 'history' && (
-        <Sheet title="درخواست‌های اخیر" close={dismiss}>
+        <Sheet title="گفتگوهای اخیر" close={dismiss}>
           {!jobs.length && <T style={s.sub}>هنوز درخواستی نداری.</T>}
-          {[...jobs].reverse().map((j) => (
+          {rooms.map((j) => (
             <Pressable
               accessibilityRole="button"
               key={j.id}
-              onPress={() => {
-                setRoom(j.room)
-                dismiss()
-                type('')
-              }}
+              onPress={() => switchRoom(j.room)}
               style={[s.row, s.sep]}
             >
               <View style={{ flex: 1 }}>
                 <T bold numberOfLines={1}>
-                  {fa(j.input)}
+                  {j.input}
                 </T>
                 <T numberOfLines={1} style={s.sub}>
-                  {live(j) ? 'در حال انجام' : j.status === 'review' ? 'منتظر تأیید' : j.output?.text}
+                  {live(j)
+                    ? 'در حال انجام'
+                    : j.status === 'review'
+                      ? 'منتظر تأیید'
+                      : j.output?.text.replace(/[\x60*_#]/g, '')}
                 </T>
               </View>
               <T style={s.sub}>{new Date(j.created).toLocaleDateString('fa-IR')}</T>
@@ -659,11 +817,11 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
           ))}
         </Sheet>
       )}
-    </>
+    </Accent.Provider>
   )
 }
 const styles = StyleSheet.create({
-  head: { justifyContent: 'space-between', gap: 8 },
+  head: { justifyContent: 'space-between', gap: 6, width: '100%', maxWidth: 1320, alignSelf: 'center' },
   mark: {
     width: 42,
     height: 42,
@@ -700,35 +858,12 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(21,122,89,.10)',
     backgroundColor: 'rgba(21,122,89,.035)',
   },
-  composer: {
-    maxWidth: 680,
-    width: '100%',
-    padding: 7,
-    backgroundColor: 'white',
-    borderRadius: 33,
-    borderWidth: 1,
-    borderColor: '#e5efe8',
-    gap: 4,
-  },
-  input: {
-    flex: 1,
-    minHeight: 46,
-    maxHeight: 125,
-    textAlign: 'right',
-    fontSize: 16,
-    color: ink,
-    fontFamily: 'Regular',
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    ...Platform.select({ web: { height: 48, outlineColor: '#8abdad', borderRadius: 21 } }),
-  },
   bubble: {
-    alignSelf: 'flex-start',
-    backgroundColor: green,
+    alignSelf: 'flex-end',
     paddingHorizontal: 17,
-    paddingVertical: 11,
-    maxWidth: '90%',
+    paddingVertical: 10,
+    maxWidth: '89%',
     borderRadius: 21,
-    borderBottomLeftRadius: 5,
+    borderBottomRightRadius: 6,
   },
 })

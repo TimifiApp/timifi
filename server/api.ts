@@ -6,6 +6,11 @@ import { context, load, type Ctx } from './config.ts'
 import { input, label, transcribe } from './agent.ts'
 import { admin } from './admin.ts'
 import { warmSpeech, shutdownSpeech } from './localSpeech.ts'
+import { isPersonal } from './personal.ts'
+import { settingsFor, update, change } from './preferences.ts'
+async function meFor(ctx: Ctx) {
+  return isPersonal(ctx) ? { ...ctx.me, preferences: await settingsFor(ctx.name) } : ctx.me
+}
 const turn = z.object({ id: z.uuid(), room: z.uuid(), input })
 const idOf = (o: unknown) => z.object({ id: z.uuid() }).parse(o).id
 const ttl = 86400000 * 7
@@ -54,10 +59,13 @@ export function api() {
   app.addHook('onRequest', async (req, r) => {
     r.header('cache-control', 'no-store')
     const path = req.url.split('?')[0]
-    // Only the development web app is allowed to use browser CORS.
+    // The isolated personal service is mounted under both first-party hosts.
     const origin = req.headers.origin
     if (origin) {
-      const allowed = ['http://localhost:8081', 'http://127.0.0.1:8081', process.env.WEB_ORIGIN]
+      const allowed = [process.env.WEB_ORIGIN]
+      if (process.env.NODE_ENV !== 'production')
+        allowed.push('http://localhost:8081', 'http://127.0.0.1:8081')
+      if (process.env.TIMIFI_ENV === 'personal') allowed.push('https://timifi.ir')
       if (!allowed.includes(origin)) return r.code(403).send()
       r.header('Access-Control-Allow-Origin', origin)
         .header('Access-Control-Allow-Headers', 'Authorization, Content-Type')
@@ -106,7 +114,7 @@ export function api() {
       ctx.name,
       Date.now() + ttl,
     )
-    return { token: secret, me: ctx.me }
+    return { token: secret, me: await meFor(ctx) }
   })
   app.post('/v1/logout', async (req) => {
     await rows('DELETE FROM sessions WHERE digest=?', hash(req.headers.authorization!.slice(7)))
@@ -116,7 +124,14 @@ export function api() {
   app.get('/v1/me', (req) => {
     const ctx = sessions.get(req)!
     if (ctx.speech?.baseUrl === 'local:nava') warmSpeech()
-    return ctx.me
+    return meFor(ctx)
+  })
+  app.post('/v1/preferences', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send({ error: 'دسترسی به تنظیمات شخصی فعال نیست.' })
+    const saved = await change(ctx.name, update.parse(req.body))
+    if (!saved) return r.code(409).send({ error: 'تنظیمات تغییر کرده. دوباره انتخاب کن.' })
+    return saved
   })
   app.post('/v1/transcribe', { bodyLimit: 8000000 }, async (req, r) => {
     const ctx = sessions.get(req)!
