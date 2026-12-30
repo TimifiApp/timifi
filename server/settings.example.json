@@ -1,118 +1,326 @@
 {
+  "organizations": {
+    "clinic": {
+      "name": "درمانگاه مهر",
+      "color": "#1F6F8B",
+      "welcome": "امروز برای کدام بیمار کمک لازم داری؟",
+      "placeholder": "دربارهٔ نوبت یا بیمار بپرس…",
+      "web": true,
+      "defaults": {
+        "tone": "formal"
+      },
+      "personalize": [
+        "fontSize",
+        "tone",
+        "replyStyle"
+      ]
+    },
+    "facility": {
+      "name": "خدمات ساختمان آسمان",
+      "color": "#8A4B17",
+      "web": false,
+      "defaults": {
+        "replyStyle": "concise"
+      },
+      "personalize": []
+    }
+  },
   "models": {},
   "servers": {
-    "sample": {
-      "shop": "timifi",
-      "url": "http://127.0.0.1:4392/mcp",
+    "sample_clinic": {
+      "organization": "clinic",
+      "url": "http://127.0.0.1:4392/mcp/clinic",
       "tools": {
-        "inventory": {
+        "slots": {
           "mode": "read",
-          "capability": "inventory",
-          "title": "موجودی",
-          "digest": "356a356e3514accafc6efb7f7ea7e8ed05210481f52bd1a5f24a0c1ec13d8d3d"
+          "capability": "slots",
+          "title": "نوبت‌های آزاد",
+          "digest": "010cd38b8f5a8c2bb67c854943370a3754c4f8c46d735068d474f98a40ad5565"
         },
-        "sales": {
+        "visits": {
           "mode": "read",
-          "capability": "sales",
-          "title": "فروش روزانه",
-          "digest": "c628ddc261bafb6a129c8404f5a221abd81d7efff79ca2420ca22b32102affd8"
+          "capability": "reports",
+          "title": "مراجعه‌های هفته",
+          "digest": "fd4b716da7e4e5f8fa6b5773d0516d37e04a5516d0dd4c8aed4fb233efaeea19"
         },
-        "clients": {
+        "followups": {
           "mode": "read",
-          "capability": "clients",
-          "title": "مشتریان",
-          "digest": "13cdda29557326c28ab451f155da273731ad03ba53b6affe5024e82d5e6891c1"
+          "capability": "patients",
+          "title": "پیگیری بیماران",
+          "digest": "96680aa353abb29a9f430bf5f5aee4f558c3709a5ca6da9d38ebb88194aa0235"
         },
-        "order": {
+        "book": {
           "mode": "confirm",
-          "capability": "order",
-          "title": "ثبت سفارش آزمایشی",
-          "digest": "9c2b476a4db340cbcffd6e920fdb26b4eb755139e7068a21ba3d349b81cf9e2d"
+          "capability": "book",
+          "title": "رزرو آزمایشی نوبت",
+          "digest": "fa5a0afec8d66bb2719bd78b98d9fe11b13b04d9156a25e39ca1e978c9d0c931"
+        }
+      }
+    },
+    "sample_facility": {
+      "organization": "facility",
+      "url": "http://127.0.0.1:4392/mcp/facility",
+      "tools": {
+        "requests": {
+          "mode": "read",
+          "capability": "requests",
+          "title": "درخواست‌های تعمیر",
+          "digest": "2e4b76cc055d1afcaeda66ae519267b80d34dfa997fe505aa1bd7f0ec294b005"
+        },
+        "costs": {
+          "mode": "read",
+          "capability": "reports",
+          "title": "هزینهٔ تعمیرات",
+          "digest": "6d6e259bd5c76c0e367d85845e837c8b825b7ec7f13d89e8b4a09abe1b97b62c"
+        },
+        "assign": {
+          "mode": "confirm",
+          "capability": "assign",
+          "title": "سپردن آزمایشی درخواست",
+          "digest": "d67c4b7e698b38ee9f325e922400eff2f285dd2badb9e288ceabffd0fa171ccb"
         }
       }
     }
   },
   "profiles": {
-    "jeweler": {
-      "label": "دستیار طلافروش",
-      "instruction": "به فارسی، کوتاه و دقیق کمک کن. برای طلا واحد گرم و عیار را مشخص کن. ابهام در کد مشتری یا تعداد را بپرس.",
+    "clinic": {
+      "label": "دستیار پذیرش",
+      "instruction": "به پذیرش درمانگاه کمک کن. تشخیص و نسخه نده و برای سؤال درمانی به پزشک ارجاع بده. پیش از رزرو، ابهام در نوبت یا کد بیمار را بپرس.",
       "chat": null,
       "speech": null,
       "servers": [
-        "sample"
+        "sample_clinic"
       ],
       "shortcuts": [
         {
-          "id": "stock",
-          "icon": "stock",
-          "title": "موجودی",
-          "prompt": "موجودی کالاهای فروشگاه را نشان بده.",
-          "capability": "inventory",
-          "sample": "stock"
+          "id": "slots",
+          "icon": "calendar",
+          "title": "نوبت‌ها",
+          "prompt": "نوبت‌های آزاد را نشان بده.",
+          "capability": "slots",
+          "run": {
+            "server": "sample_clinic",
+            "tool": "slots",
+            "view": {
+              "type": "items",
+              "id": "id",
+              "title": "doctor",
+              "details": [
+                {
+                  "key": "field"
+                },
+                {
+                  "key": "time"
+                }
+              ],
+              "left": {
+                "key": "free",
+                "unit": "جای خالی",
+                "none": "تکمیل"
+              },
+              "search": "نام پزشک یا تخصص",
+              "empty": "نوبتی پیدا نشد.",
+              "action": {
+                "tool": "book",
+                "label": "رزرو نوبت",
+                "item": "slot",
+                "fields": [
+                  {
+                    "name": "patient",
+                    "label": "کد بیمار",
+                    "kind": "code"
+                  },
+                  {
+                    "name": "people",
+                    "label": "تعداد نفر",
+                    "kind": "count"
+                  }
+                ]
+              }
+            }
+          }
         },
         {
-          "id": "order",
-          "icon": "bag",
-          "title": "سفارش",
-          "prompt": "برای سفارش، فهرست کالاهای موجود را بیاور.",
-          "capability": "order",
-          "sample": "order"
+          "id": "visits",
+          "icon": "chart",
+          "title": "مراجعه‌ها",
+          "prompt": "گزارش مراجعه‌های هفته را با نمودار نشان بده.",
+          "capability": "reports",
+          "run": {
+            "server": "sample_clinic",
+            "tool": "visits",
+            "view": {
+              "type": "chart",
+              "x": "روز",
+              "y": "مراجعه",
+              "unit": "نفر",
+              "total": "کل هفته",
+              "top": "شلوغ‌ترین روز"
+            }
+          }
         },
         {
-          "id": "sales",
-          "icon": "sales",
-          "title": "فروش",
-          "prompt": "گزارش فروش هفتگی را با نمودار روزانه نشان بده.",
-          "capability": "sales",
-          "sample": "sales"
+          "id": "followups",
+          "icon": "people",
+          "title": "پیگیری‌ها",
+          "prompt": "بیمارانی را که باید پیگیری شوند نشان بده.",
+          "capability": "patients",
+          "run": {
+            "server": "sample_clinic",
+            "tool": "followups",
+            "view": {
+              "type": "table",
+              "columns": [
+                {
+                  "key": "name",
+                  "label": "بیمار"
+                },
+                {
+                  "key": "reason",
+                  "label": "موضوع"
+                },
+                {
+                  "key": "days",
+                  "label": "روز گذشته"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "facility": {
+      "label": "دستیار نگهداری",
+      "instruction": "به مسئول نگهداری ساختمان کمک کن. درخواست‌های فوری را اول بیاور و محل را همیشه بنویس.",
+      "chat": null,
+      "speech": null,
+      "servers": [
+        "sample_facility"
+      ],
+      "shortcuts": [
+        {
+          "id": "requests",
+          "icon": "tool",
+          "title": "درخواست‌ها",
+          "prompt": "درخواست‌های تعمیر باز را نشان بده.",
+          "capability": "requests",
+          "run": {
+            "server": "sample_facility",
+            "tool": "requests",
+            "view": {
+              "type": "items",
+              "id": "code",
+              "title": "title",
+              "details": [
+                {
+                  "key": "place"
+                },
+                {
+                  "key": "urgency",
+                  "label": "اولویت"
+                }
+              ],
+              "left": {
+                "key": "open",
+                "unit": "نیازمند تکنسین",
+                "none": "سپرده شد"
+              },
+              "action": {
+                "tool": "assign",
+                "label": "سپردن کار",
+                "item": "request",
+                "fields": [
+                  {
+                    "name": "technician",
+                    "label": "تکنسین",
+                    "kind": "choice",
+                    "options": [
+                      "تأسیسات",
+                      "برق",
+                      "عمومی"
+                    ]
+                  },
+                  {
+                    "name": "note",
+                    "label": "توضیح",
+                    "kind": "text",
+                    "optional": true
+                  }
+                ]
+              }
+            }
+          }
         },
         {
-          "id": "clients",
-          "icon": "clients",
-          "title": "مشتریان",
-          "prompt": "گزارش مشتریان و زمان آخرین مراجعه را نشان بده.",
-          "capability": "clients",
-          "sample": "clients"
+          "id": "costs",
+          "icon": "report",
+          "title": "هزینه‌ها",
+          "prompt": "هزینهٔ تعمیرات را ماه به ماه نشان بده.",
+          "capability": "reports",
+          "run": {
+            "server": "sample_facility",
+            "tool": "costs",
+            "view": {
+              "type": "chart",
+              "x": "month",
+              "y": "amount",
+              "unit": "میلیون تومان"
+            }
+          }
         }
       ]
     }
   },
   "plans": {
-    "pro": [
-      "inventory",
-      "order",
-      "sales",
-      "clients",
+    "full": [
+      "slots",
+      "book",
+      "reports",
+      "patients",
+      "requests",
+      "assign",
       "voice"
     ],
     "basic": [
-      "inventory",
-      "sales"
+      "slots",
+      "reports",
+      "requests"
     ]
   },
   "roles": {
-    "seller": [
-      "inventory",
-      "order",
-      "sales",
-      "clients",
+    "staff": [
+      "slots",
+      "book",
+      "reports",
+      "patients",
+      "requests",
+      "assign",
       "voice"
     ],
-    "reader": [
-      "inventory",
-      "sales",
-      "clients",
+    "viewer": [
+      "slots",
+      "reports",
+      "patients",
+      "requests",
       "voice"
     ]
   },
   "accounts": {
     "demo": {
-      "shop": "timifi",
-      "store": "گالری تی می فی",
-      "profile": "jeweler",
+      "organization": "clinic",
+      "name": "میز پذیرش",
+      "profile": "clinic",
       "enabled": true,
-      "plan": "pro",
-      "role": "seller"
+      "plan": "full",
+      "role": "staff"
+    },
+    "demo_facility": {
+      "organization": "facility",
+      "name": "مسئول نگهداری",
+      "profile": "facility",
+      "enabled": true,
+      "plan": "full",
+      "role": "staff"
     }
   }
 }

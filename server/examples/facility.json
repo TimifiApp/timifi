@@ -1,0 +1,44 @@
+{
+  "tools": [
+    {
+      "name": "requests",
+      "description": "درخواست‌های تعمیر ساختمان. code کد درخواست است. open برای درخواست بدون تکنسین ۱ است.",
+      "inputSchema": { "type": "object", "properties": {} },
+      "annotations": { "readOnlyHint": true },
+      "rows": [
+        { "code": "B-204", "title": "نشتی آب سرویس طبقهٔ دوم", "place": "ساختمان ب", "urgency": "فوری", "open": 1 },
+        { "code": "A-118", "title": "خرابی کولر اتاق جلسه", "place": "ساختمان الف", "urgency": "عادی", "open": 1 },
+        { "code": "C-031", "title": "تعویض چراغ راه‌پله", "place": "پارکینگ", "urgency": "عادی", "open": 1 }
+      ]
+    },
+    {
+      "name": "costs",
+      "description": "هزینهٔ تعمیرات هر ماه به میلیون تومان",
+      "inputSchema": { "type": "object", "properties": {} },
+      "annotations": { "readOnlyHint": true },
+      "rows": [
+        { "month": "مهر", "amount": 48 },
+        { "month": "آبان", "amount": 73.5 },
+        { "month": "آذر", "amount": 39 }
+      ]
+    },
+    {
+      "name": "assign",
+      "description": "سپردن یک درخواست تعمیر به تکنسین",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "request": { "type": "string", "title": "کد درخواست" },
+          "technician": { "type": "string", "title": "تکنسین", "enum": ["تأسیسات", "برق", "عمومی"] },
+          "note": { "type": "string", "title": "توضیح", "maxLength": 280 }
+        },
+        "required": ["request", "technician"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false },
+      "takes": { "from": "requests", "arg": "request", "id": "code", "left": "open" },
+      "receipt": { "درخواست": "title", "محل": "place", "تکنسین": "technician", "توضیح": "note" },
+      "refusal": "این درخواست قبلاً سپرده شده است."
+    }
+  ]
+}

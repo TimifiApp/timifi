@@ -10,7 +10,7 @@ export function isPersonal(ctx: Ctx) {
   if (ctx.member)
     return (
       isMemberId(ctx.name) &&
-      ctx.account.shop === ctx.name &&
+      ctx.account.organization === ctx.name &&
       ctx.account.profile === 'personal' &&
       ctx.chat?.baseUrl !== 'local:codex' &&
       !ctx.profile.servers.length
@@ -19,7 +19,7 @@ export function isPersonal(ctx: Ctx) {
     process.env.TIMIFI_ENV === 'personal' &&
     ctx.name === 'owner' &&
     ctx.account.profile === 'personal' &&
-    ctx.account.shop === 'personal' &&
+    ctx.account.organization === 'personal' &&
     ctx.chat?.baseUrl === 'local:codex' &&
     ctx.chat.model === 'chatgpt' &&
     !ctx.profile.servers.length

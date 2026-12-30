@@ -47,6 +47,10 @@ export async function init() {
     'CREATE INDEX IF NOT EXISTS history_idx ON jobs(account,room,created)',
   ])
     await rows(sql)
+  if (process.env.TIMIFI_ENV !== 'personal')
+    await rows(
+      'CREATE TABLE IF NOT EXISTS account_settings (account TEXT PRIMARY KEY,revision INTEGER NOT NULL,body TEXT NOT NULL)',
+    )
   if (process.env.TIMIFI_ENV === 'personal') {
     // Existing conversations are already seen. Only new completions enter the inbox.
     if (postgres)

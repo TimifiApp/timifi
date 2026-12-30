@@ -17,9 +17,19 @@ import { personalLogin } from './login.ts'
 import { listWatches, editWatch, personalHistory } from './watches.ts'
 import { pushPublicKey, setPush } from './push.ts'
 import { editLink, registry, visible, problem, hasCredential } from './personalLinks.ts'
-import { settingsFor, update, change } from './preferences.ts'
+import {
+  settingsFor,
+  update,
+  change,
+  organizationSettings,
+  changeOrganizationSettings,
+} from './preferences.ts'
+import { actionOf } from './views.ts'
 async function meFor(ctx: Ctx) {
-  return isPersonal(ctx) ? { ...ctx.me, preferences: await settingsFor(ctx.name) } : ctx.me
+  if (isPersonal(ctx)) return { ...ctx.me, preferences: await settingsFor(ctx.name) }
+  if (!ctx.organization) return ctx.me
+  const { own, ...settings } = await organizationSettings(ctx)
+  return { ...ctx.me, settings }
 }
 const turn = z.object({ id: z.uuid(), room: z.uuid(), input, attachments: uploads.optional() })
 const idOf = (o: unknown) => z.object({ id: z.uuid() }).parse(o).id
@@ -322,8 +332,16 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
   })
   app.post('/v1/preferences', async (req, r) => {
     const ctx = sessions.get(req)!
-    if (!isPersonal(ctx)) return r.code(403).send({ error: 'دسترسی به تنظیمات شخصی فعال نیست.' })
-    const saved = await change(ctx.name, update.parse(req.body))
+    let saved
+    if (isPersonal(ctx)) saved = await change(ctx.name, update.parse(req.body))
+    else
+      try {
+        if (!ctx.organization) throw Error('DENIED')
+        saved = await changeOrganizationSettings(ctx, req.body)
+      } catch (e) {
+        if (!(e instanceof Error) || e.message !== 'DENIED') throw e
+        return r.code(403).send({ error: 'سازمانت تغییر این گزینه را باز نکرده است.' })
+      }
     if (!saved) return r.code(409).send({ error: 'تنظیمات تغییر کرده. دوباره انتخاب کن.' })
     return saved
   })
@@ -377,7 +395,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       return r.code(400).send({ error: 'کلید را در پیام ننویس. از تنظیمات، اتصال‌های MCP را باز کن.' })
     if (
       (i.kind === 'shortcut' && !ctx.shortcuts.some((x) => x.id === i.key)) ||
-      (i.kind === 'order' && !ctx.caps.includes('order'))
+      (i.kind === 'action' && !actionOf(ctx, i.key))
     )
       return r.code(403).send({ error: 'این گزینه فعال نیست.' })
     const now = Date.now()

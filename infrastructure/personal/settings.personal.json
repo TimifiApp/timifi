@@ -13,12 +13,13 @@
       "shortcuts": []
     }
   },
+  "organizations": { "personal": { "name": "تیمیفی" } },
   "servers": {},
   "plans": { "private": ["voice"] },
   "roles": { "owner": ["voice"] },
   "accounts": {
     "owner": {
-      "enabled": true, "store": "تیمیفی", "shop": "personal",
+      "enabled": true, "name": "تیمیفی", "organization": "personal",
       "profile": "personal", "plan": "private", "role": "owner"
     }
   }

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { Ctx } from './config.ts'
 import { one } from './db.ts'
 
 // Chat and the settings panel share the same closed set of owner preferences.
@@ -35,6 +36,13 @@ const schema = z.strictObject({
   context: z.boolean(),
 })
 type Values = z.infer<typeof schema>
+// The part of the same choices that an organization can preset or open to its people.
+const shared = schema
+  .omit({ assistantIcon: true, browserDays: true, assistantName: true, assistantTitle: true })
+  .extend({ accent: z.enum(['brand', ...schema.shape.accent.options]) })
+export const personalizable = shared.keyof()
+export const organizationDefaults = shared.partial()
+type Shared = z.infer<typeof shared>
 export const defaults: Values = {
   browserDays: '7',
   ...identity,
@@ -106,4 +114,46 @@ export async function applySuggestion(
     return { text: 'تنظیمات در این فاصله تغییر کرد. درخواستت رو دوباره بفرست.', openSettings: true }
   const undo = Object.fromEntries(keys.map((k) => [k, before.values[k]]))
   return { text, openSettings: true, settingsChange: { revision: saved.revision, undo } }
+}
+
+// People of an organization start from its choices and can change only what it opened.
+// A saved choice stops applying as soon as the organization closes it.
+export async function organizationSettings(ctx: Ctx) {
+  const { defaults: preset, personalize } = ctx.organization!
+  const row = await one('SELECT revision,body FROM account_settings WHERE account=?', ctx.name)
+  const own = organizationDefaults.parse(row ? JSON.parse(row.body) : {})
+  const { accent, fontSize, enterToSend, replyStyle, tone, language, context } = defaults
+  const values: Shared = {
+    ...{ accent, fontSize, enterToSend, replyStyle, tone, language, context },
+    accent: 'brand',
+    ...preset,
+    ...Object.fromEntries(personalize.filter((k) => own[k] !== undefined).map((k) => [k, own[k]])),
+  }
+  return { revision: Number(row?.revision || 0), values, allowed: personalize, own }
+}
+export const organizationUpdate = z.strictObject({
+  revision: z.int().min(0).max(2147483646),
+  patch: z.strictObject(organizationDefaults.shape).refine((p) => Object.keys(p).length > 0),
+})
+export async function changeOrganizationSettings(ctx: Ctx, input: unknown) {
+  const { revision, patch } = organizationUpdate.parse(input)
+  const now = await organizationSettings(ctx)
+  if (Object.keys(patch).some((k) => !now.allowed.includes(k as keyof Shared))) throw Error('DENIED')
+  if (revision !== now.revision) return null
+  const body = JSON.stringify({ ...now.own, ...patch })
+  const saved = revision
+    ? await one(
+        'UPDATE account_settings SET body=?,revision=revision+1 WHERE account=? AND revision=? RETURNING revision',
+        body,
+        ctx.name,
+        revision,
+      )
+    : await one(
+        'INSERT INTO account_settings(account,revision,body) VALUES(?,1,?) ON CONFLICT(account) DO NOTHING RETURNING revision',
+        ctx.name,
+        body,
+      )
+  if (!saved) return null
+  const { own, ...rest } = await organizationSettings(ctx)
+  return rest
 }

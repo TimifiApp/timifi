@@ -9,7 +9,7 @@ function flat(x: any) {
 export function facts(data: Record<string, unknown>) {
   return Object.entries(data).map(([k, v]) => [k, flat(v)])
 }
-function dataRows(data: any): Record<string, unknown>[] {
+export function dataRows(data: any): Record<string, unknown>[] {
   const a = Array.isArray(data) ? data : (data?.rows ?? data?.items ?? data?.data)
   return Array.isArray(a)
     ? a.filter((x) => x && typeof x === 'object' && !Array.isArray(x)).slice(0, 60)

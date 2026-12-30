@@ -66,17 +66,15 @@ export async function discover(link: Connector) {
     await c.close()
   }
 }
+export type Entry = {
+  link: string
+  t: Tool
+  policy: Connector['tools'][string]
+  validate: ReturnType<typeof schema.compile>
+}
 export async function catalog(ctx: Ctx) {
   const links = new Map<string, Awaited<ReturnType<typeof connect>>>()
-  const entries = new Map<
-    string,
-    {
-      link: string
-      t: Tool
-      policy: Connector['tools'][string]
-      validate: ReturnType<typeof schema.compile>
-    }
-  >()
+  const entries = new Map<string, Entry>()
   const failures: string[] = []
   await Promise.all(
     ctx.allowed.map(async (name) => {

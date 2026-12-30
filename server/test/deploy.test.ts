@@ -19,10 +19,11 @@ test('missing config and demo connectors fail closed in production', async (t) =
   assert.throws(() => load(), /Missing deployed/)
   writeFileSync(process.env.TIMIFI_CONFIG!, JSON.stringify(demo))
   assert.throws(() => load(), /Sample configuration/)
-  demo.servers = {}
   demo.accounts = {}
-  demo.profiles.jeweler.servers = []
-  demo.profiles.jeweler.shortcuts = []
+  writeFileSync(process.env.TIMIFI_CONFIG!, JSON.stringify(demo))
+  assert.throws(() => load(), /Sample configuration/)
+  demo.servers = {}
+  for (const p of Object.values(demo.profiles)) Object.assign(p, { servers: [], shortcuts: [] })
   writeFileSync(process.env.TIMIFI_CONFIG!, JSON.stringify(demo))
   assert.deepEqual(load().accounts, {})
 })

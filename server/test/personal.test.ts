@@ -28,6 +28,17 @@ test('the ChatGPT connector only works in the isolated owner profile', async (t)
   const owner = context('owner')
   assert.equal(isPersonal(owner), true)
   assert.equal(owner.me.voice, true)
+  // These values were stored with existing conversations. A change here hides them all.
+  assert.equal(
+    context('g_' + 'a'.repeat(28)).generation,
+    '955093e865d8163f1f3aa8a3e2fd965f92927fb7df661ae068868a67451f6510',
+  )
+  const { organizations, accounts, ...rest } = obj
+  const { name, organization, ...account } = accounts.owner
+  // The deployed file still has the names of the first release.
+  save({ ...rest, accounts: { owner: { ...account, store: name, shop: organization } } })
+  for (const { generation } of [owner, context('owner')])
+    assert.equal(generation, 'fcc283bbbab7c1367d66eb65723a181d40b52b2aa6557938e230947cc5a90f58')
   assert.throws(() => context('demo'), /DENIED/)
   assert.throws(
     () => personalChat({ ...owner, name: 'demo' }, [], 'test', new AbortController().signal),

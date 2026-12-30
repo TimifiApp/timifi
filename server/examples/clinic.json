@@ -1,0 +1,61 @@
+{
+  "tools": [
+    {
+      "name": "slots",
+      "description": "نوبت‌های آزاد. id شناسهٔ نوبت و free تعداد جای خالی است.",
+      "inputSchema": { "type": "object", "properties": {} },
+      "annotations": { "readOnlyHint": true },
+      "rows": [
+        { "id": 101, "doctor": "دکتر نیلوفر رستگار", "field": "قلب", "time": "شنبه ۹:۳۰", "free": 2 },
+        { "id": 102, "doctor": "دکتر نیلوفر رستگار", "field": "قلب", "time": "دوشنبه ۱۱:۰۰", "free": 3 },
+        { "id": 117, "doctor": "دکتر کاوه امینی", "field": "پوست", "time": "شنبه ۱۶:۰۰", "free": 1 },
+        { "id": 124, "doctor": "دکتر کاوه امینی", "field": "پوست", "time": "سه‌شنبه ۱۷:۳۰", "free": 4 },
+        { "id": 130, "doctor": "دکتر هاله صدر", "field": "کودکان", "time": "یکشنبه ۱۰:۱۵", "free": 0 },
+        { "id": 131, "doctor": "دکتر هاله صدر", "field": "کودکان", "time": "چهارشنبه ۹:۰۰", "free": 5 }
+      ]
+    },
+    {
+      "name": "visits",
+      "description": "تعداد مراجعهٔ هر روز در هفتهٔ گذشته",
+      "inputSchema": { "type": "object", "properties": {} },
+      "annotations": { "readOnlyHint": true },
+      "rows": [
+        { "روز": "شنبه", "مراجعه": 34 },
+        { "روز": "یکشنبه", "مراجعه": 28 },
+        { "روز": "دوشنبه", "مراجعه": 41 },
+        { "روز": "سه‌شنبه", "مراجعه": 37 },
+        { "روز": "چهارشنبه", "مراجعه": 30 },
+        { "روز": "پنجشنبه", "مراجعه": 19 }
+      ]
+    },
+    {
+      "name": "followups",
+      "description": "بیمارانی که زمان پیگیری آن‌ها رسیده است",
+      "inputSchema": { "type": "object", "properties": {} },
+      "annotations": { "readOnlyHint": true },
+      "rows": [
+        { "name": "سارا اسدی", "reason": "کنترل فشار خون", "days": 43 },
+        { "name": "آرش بهرامی", "reason": "جواب آزمایش", "days": 12 },
+        { "name": "لاله مرادی", "reason": "معاینهٔ دوره‌ای", "days": 180 }
+      ]
+    },
+    {
+      "name": "book",
+      "description": "رزرو نوبت با شناسهٔ نوبت، کد بیمار و تعداد نفر",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "slot": { "type": "integer", "title": "شناسهٔ نوبت" },
+          "patient": { "type": "string", "title": "کد بیمار", "pattern": "^[1-9][0-9]{0,7}$" },
+          "people": { "type": "integer", "title": "تعداد نفر", "minimum": 1, "maximum": 9 }
+        },
+        "required": ["slot", "patient", "people"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false },
+      "takes": { "from": "slots", "arg": "slot", "id": "id", "left": "free", "count": "people" },
+      "receipt": { "پزشک": "doctor", "زمان": "time", "کد بیمار": "patient", "تعداد نفر": "people" },
+      "refusal": "این نوبت پر شده است."
+    }
+  ]
+}
