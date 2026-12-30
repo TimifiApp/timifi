@@ -70,6 +70,9 @@ export type Job = {
   titleManual?: boolean
   browsing?: boolean
   usingTools?: boolean
+  answering?: boolean
+  // Present on a failed request that changed nothing, so it is safe to send again.
+  retry?: Turn
   files?: FileLabel[]
   id: string
   room: string
@@ -170,7 +173,9 @@ export async function api<T>(
     return json
   } catch (e) {
     if (e instanceof NetworkError) throw e
-    throw new NetworkError('اتصال برقرار نشد. شبکه و روشن بودن سرور را بررسی کن.')
+    throw new NetworkError(
+      control.signal.aborted ? 'سرور دیر جواب داد. دوباره امتحان کن.' : 'اتصال اینترنت را بررسی کن.',
+    )
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', cancel)

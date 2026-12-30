@@ -203,8 +203,11 @@ test('owner registry, real SDK protocol, account isolation, approvals, credentia
   assert.equal(receipt.text, 'ok')
   assert.equal(calls, 1)
   const badArgs = await chat([decide('call', 's1.t2', { q: 1 })])
-  const invalid = await chat([], badArgs.pending)
-  assert.ok(invalid.mcpOpen)
+  // The rejection reaches the model, and the corrected call still needs its own approval.
+  const corrected = await chat([decide('call', 's1.t2', { q: 'fixed' })], badArgs.pending)
+  assert.equal(corrected.pending.key, 'mcp.call')
+  assert.deepEqual(corrected.pending.args.args, { q: 'fixed' })
+  assert.match(corrected.pending.args.trace.failures[0].detail, /input\/q must be string/)
   assert.equal(calls, 1)
   const request = await chat([decide('auto', 's1.t1')])
   assert.equal(request.pending.key, 'mcp.mode')

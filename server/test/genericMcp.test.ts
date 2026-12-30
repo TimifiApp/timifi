@@ -31,6 +31,11 @@ const { listWatches, editWatch, watchStep, planWatch, startWatch } = await impor
 const { runPersonal } = await import('../personalAgent.ts')
 const { api, pairCode } = await import('../api.ts')
 const { step } = await import('../worker.ts')
+const { Rejected } = await import('../mcpSession.ts')
+const { today } = await import('../clock.ts')
+test('the model gets the date in Tehran time and both calendars', () => {
+  assert.match(today(new Date('2026-12-30T21:00:00Z')), /1405.*2026-12-31, 00:30 Tehran/)
+})
 const decide = (action: Result['action'], target = '', params: object = {}, text = 'ok'): Result => ({
   action,
   target,
@@ -376,6 +381,114 @@ test('generic tool lifecycle', async (t) => {
       assert.equal(done.output.text, 'گزارش نهایی')
     },
   )
+  await t.test(
+    'a rejected call is corrected from its reason and never guessed without end',
+    async () => {
+      const job = await enqueue(randomUUID())
+      const sent: unknown[] = []
+      const execute = runner(
+        async (_c, _h, _p, _s, _prefs, data) => {
+          const failures = (data!.failures || []) as any[]
+          assert.match(String(data!.now), /Tehran/)
+          if (!sent.length) return decide('call', 's1.t1', { day: 'tomorrow' })
+          if (sent.length === 1) {
+            assert.deepEqual(failures, [
+              {
+                service: name,
+                tool: toolName,
+                reason: 'input',
+                detail: 'input/day must match format "date"',
+                readOnly: true,
+              },
+            ])
+            return decide('call', 's1.t1', { day: '2027-01-01' })
+          }
+          return decide('none', '', {}, 'فهرست فردا آماده است')
+        },
+        async (_c, req) => {
+          sent.push(req.args.day)
+          if (sent.length === 1) throw new Rejected('MCP_ARGS', 'input/day must match format "date"')
+          return { service: name, tool: req.tool, result: 'rows' }
+        },
+      )
+      for (let i = 0; i < 3; i++) await step(execute)
+      const done = await job.read()
+      assert.equal(done.output.text, 'فهرست فردا آماده است')
+      assert.deepEqual(sent, ['tomorrow', '2027-01-01'])
+      assert.equal(done.progress[0].result, 'ورودی پذیرفته نشد.')
+      assert.doesNotMatch(JSON.stringify(done), /must match format/)
+
+      const endless = await enqueue(randomUUID())
+      let tries = 0
+      const stubborn = runner(
+        async () => decide('call', 's1.t1', { n: tries }),
+        async () => {
+          tries++
+          throw new Rejected('MCP_EXECUTION', 'no')
+        },
+      )
+      for (let i = 0; i < 8 && (await endless.read()).status !== 'done'; i++) await step(stubborn)
+      assert.equal((await endless.read()).status, 'done')
+      assert.equal(tries, 4)
+    },
+  )
+  await t.test('after a refused write the next write waits for the user', async () => {
+    const job = await enqueue(randomUUID())
+    let calls = 0
+    const execute = runner(
+      async () => decide('call', 's1.t4', { amount: calls }),
+      async () => {
+        calls++
+        throw new Rejected('MCP_EXECUTION', 'limit reached')
+      },
+    )
+    await step(execute)
+    await step(execute)
+    const item = await job.read()
+    assert.equal(calls, 1)
+    assert.equal(item.status, 'review')
+    assert.equal(item.output.blocks[0].params.amount, 1)
+  })
+  await t.test('a plain answer can be stopped and frees the model at once', async () => {
+    const job = await enqueue(randomUUID())
+    let asked = () => {}
+    const waiting = new Promise<void>((ok) => (asked = ok))
+    const running = step(
+      runner(
+        async (_c, _h, _p, sig) => {
+          asked()
+          return new Promise((_ok, no) =>
+            sig.addEventListener('abort', () => no(Error('CODEX_TIMEOUT'))),
+          )
+        },
+        async () => {
+          throw Error('unexpected')
+        },
+      ),
+    )
+    await waiting
+    assert.equal((await job.read()).answering, true)
+    assert.equal((await job.stop()).statusCode, 200)
+    assert.ok(await running)
+    const done = await job.read()
+    assert.equal(done.status, 'cancelled')
+    assert.equal(done.output.text, 'پاسخ متوقف شد.')
+    assert.equal((await job.stop()).statusCode, 409)
+  })
+  await t.test('retry is offered only when nothing can have changed', async () => {
+    const job = await enqueue(randomUUID())
+    await step(async () => {
+      throw Error('CODEX_FAILED')
+    })
+    assert.deepEqual((await job.read()).retry, { kind: 'text', text: 'فهرست نمایشگاه‌ها را بررسی کن' })
+    const lost = await enqueue(randomUUID())
+    await one("UPDATE jobs SET status='writing',changed=1 WHERE id=? RETURNING id", lost.id)
+    await step(async () => {
+      throw Error('unexpected')
+    })
+    assert.equal((await lost.read()).status, 'failed')
+    assert.equal((await lost.read()).retry, undefined)
+  })
   await t.test('stop while a model is choosing prevents further calls', async () => {
     const job = await enqueue()
     let count = 0

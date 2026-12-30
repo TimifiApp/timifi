@@ -39,7 +39,7 @@ import {
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
 import { useFonts, Vazirmatn_400Regular, Vazirmatn_700Bold } from '@expo-google-fonts/vazirmatn'
-import { T, Hero, Icon, Btn, Sheet, Backdrop, green, ink, dim, s, shadow, paper } from './kit'
+import { T, Hero, Icon, Btn, Notice, Sheet, Backdrop, green, ink, dim, edge, s, paper } from './kit'
 import {
   api,
   storage,
@@ -71,6 +71,7 @@ export default function App() {
   const [auth, setAuth] = useState<Account | null>(null),
     [pin, setPin] = useState(''),
     [busy, setBusy] = useState(true),
+    [ready, open] = useState(false),
     [error, fail] = useState(''),
     [retry, again] = useState(false)
   const [recovery, setRecovery] = useState(false)
@@ -108,6 +109,7 @@ export default function App() {
       )
     } finally {
       setBusy(false)
+      open(true)
     }
   }
   async function logout() {
@@ -144,6 +146,14 @@ export default function App() {
       <View style={{ flex: 1, direction: 'ltr', backgroundColor: paper }}>
         {auth ? (
           <Home session={auth} logout={logout} />
+        ) : !ready ? (
+          // A saved session is still being checked. The sign-in form would only flash.
+          <>
+            <Backdrop />
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+              <Hero size={56} />
+            </View>
+          </>
         ) : (
           <>
             <Backdrop />
@@ -160,9 +170,9 @@ export default function App() {
                   padding: 25,
                 }}
               >
-                <View style={{ width: '100%', maxWidth: 360, alignItems: 'center', gap: 16 }}>
-                  <Hero size={76} />
-                  <T bold style={{ fontSize: 26 }}>
+                <View style={{ width: '100%', maxWidth: 340, alignItems: 'center', gap: 14 }}>
+                  <Hero size={60} />
+                  <T bold style={{ fontSize: 21 }}>
                     {personal ? 'تیمیفی شخصی' : 'ورود به ' + (customer?.name || 'تیمیفی')}
                   </T>
                   {personal && !busy && !recovery && (
@@ -173,7 +183,7 @@ export default function App() {
                       primary
                       label="ورود با Passkey"
                       icon="fingerprint"
-                      style={{ width: '100%', minHeight: 52 }}
+                      style={{ width: '100%' }}
                       disabled={busy}
                       go={() => enter(false, true)}
                     />
@@ -234,7 +244,12 @@ export default function App() {
                       go={() => enter(false)}
                     />
                   )}
-                  {!!error && <T style={{ color: '#934835' }}>{error}</T>}
+                  {!!error && (
+                    <Notice
+                      text={error}
+                      {...(retry ? { action: 'تلاش دوباره', go: () => void enter(true) } : {})}
+                    />
+                  )}
                   {personal && !busy && (
                     <Pressable
                       accessibilityRole="button"
@@ -250,7 +265,6 @@ export default function App() {
                       </T>
                     </Pressable>
                   )}
-                  {retry && <Btn label="تلاش دوباره" icon="retry" go={() => enter(true)} />}
                 </View>
               </ScrollView>
             </KeyboardAvoidingView>
@@ -272,6 +286,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     ),
     [voiceTitle, setVoiceTitle] = useState(''),
     [error, fail] = useState(''),
+    // A lost connection is a state of the screen, not the result of one request.
+    [offline, cut] = useState(false),
     [busy, working] = useState(false),
     [kbd, key] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -315,7 +331,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const size = heading[options?.fontSize || 'medium']
   const enter = options?.enterToSend ?? true
   const savingLock = useRef(false)
-  const retryRequest = useRef<{ room: string; value: string; id: string } | null>(null)
+  const retryRequest = useRef<{ room: string; input: Turn; media: Upload[]; id: string } | null>(null)
   const [uploads, setUploads] = useState<Record<string, Upload[]>>({})
   const files = uploads[room] || []
   const attach = (value: Upload[]) => setUploads((old) => ({ ...old, [room]: value }))
@@ -440,7 +456,11 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   }, [front, !!prefs])
   const apiCall = <T,>(path: string, body?: unknown) => api<T>(path, token, body)
   const update = (j: Job) =>
-    save((old) => [...old.filter((x) => x.id !== j.id), j].sort((a, b) => a.created - b.created))
+    save((old) => {
+      const known = old.find((x) => x.id === j.id)
+      if (known && JSON.stringify(known) === JSON.stringify(j)) return old
+      return [...old.filter((x) => x.id !== j.id), j].sort((a, b) => a.created - b.created)
+    })
   async function organize(id: string, folder: import('./net').Folder) {
     const change = await apiCall<{ folder: import('./net').Folder }>('rooms/' + id + '/folder', {
       folder,
@@ -463,14 +483,15 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       logout()
       return
     }
-    fail(errorText(e))
+    if (e instanceof NetworkError && !e.status) cut(true)
+    else fail(errorText(e))
   }
   async function refresh(initial = false) {
     if (lock.current) return
     try {
-      const info = await apiCall<User>('me')
-      const list = await apiCall<Job[]>('jobs')
+      const [info, list] = await Promise.all([apiCall<User>('me'), apiCall<Job[]>('jobs')])
       if (!active.current || lock.current) return
+      cut(false)
       if (info.scope !== scope.current) {
         scope.current = info.scope
         report([])
@@ -489,7 +510,6 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
           : info,
       )
       save(list.reverse())
-      fail('')
       if (initial) {
         const id = await storage.get('.pending')
         const j = list.find((x) => x.id === id)
@@ -538,26 +558,26 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   useEffect(() => {
     if (!awaiting) return
     let stopped = false,
+      misses = 0,
       t: ReturnType<typeof setTimeout>
     async function poll() {
       try {
-        for (const id of awaiting.split(',')) {
-          const j = await apiCall<Job>('jobs/' + id)
-          if (!stopped) {
-            if (j.output?.openSettings || j.output?.settingsChange) await syncPreferences()
-            if (stopped) return
-            update(j)
-            fail('')
-          }
-        }
+        const list = await Promise.all(awaiting.split(',').map((id) => apiCall<Job>('jobs/' + id)))
+        if (stopped) return
+        if (list.some((j) => j.output?.openSettings || j.output?.settingsChange)) await syncPreferences()
+        if (stopped) return
+        list.forEach(update)
+        cut(false)
+        misses = 0
       } catch (e) {
         if (e instanceof NetworkError && e.status === 404) {
           await refresh()
           return
         }
+        misses++
         if (!stopped) await problem(e)
       }
-      if (!stopped) t = setTimeout(poll, 1250)
+      if (!stopped) t = setTimeout(poll, Math.min(8000, 1000 * 2 ** misses))
     }
     t = setTimeout(poll, 500)
     return () => {
@@ -595,8 +615,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     setVoiceTitle('میکروفون')
     show('voice')
   }
-  async function send(input: Turn, media: Upload[] = []) {
-    if (lock.current || disabled) return
+  // Typed text returns to the composer when it could not be sent. A form keeps its own answers.
+  async function send(input: Turn, media: Upload[] = [], typed = false): Promise<boolean> {
+    if (lock.current || disabled) return false
     const last = items.at(-1)
     if (
       last &&
@@ -614,7 +635,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       drafts.current.delete(room)
       log.current?.scrollToEnd({ animated: true })
       fail('برای همین درخواست، «تأیید و ادامه» را بزن.')
-      return
+      return false
     }
     if (
       me.preferences &&
@@ -627,7 +648,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       drafts.current.delete(room)
       fail('پیام فرستاده نشد. کلید رو فقط در فرم اتصال وارد کن.')
       connections({ page: 'new' })
-      return
+      return false
     }
     lock.current = true
     working(true)
@@ -635,24 +656,29 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     if (Platform.OS !== 'web') Keyboard.dismiss()
     const retry = retryRequest.current
     const id =
-      retry && retry.room === room && input.kind === 'text' && retry.value === input.text
+      retry?.room === room &&
+      JSON.stringify(retry.input) === JSON.stringify(input) &&
+      (retry.media === media || !(retry.media.length || media.length))
         ? retry.id
         : uuid()
     const body = { id, room, input, ...(media.length ? { attachments: media } : {}) }
-    if (input.kind === 'text') {
-      type('')
-      update({
-        id,
-        room,
-        input: input.text,
-        files: fileLabels(media),
-        status: 'sending',
-        created: Date.now(),
-        until: null,
-        version: 1,
-        output: null,
-      })
-    }
+    if (typed) type('')
+    update({
+      id,
+      room,
+      input:
+        input.kind === 'text'
+          ? input.text
+          : input.kind === 'order'
+            ? 'سفارش کد ' + input.sku
+            : me.shortcuts.find((x) => x.id === input.key)?.title || '',
+      files: fileLabels(media),
+      status: 'sending',
+      created: Date.now(),
+      until: null,
+      version: 1,
+      output: null,
+    })
     try {
       await storage.set('.pending', id)
       let job: Job
@@ -665,27 +691,33 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       retryRequest.current = null
       if (media.length) attach([])
       drafts.current.delete(room)
+      cut(false)
       update(job)
+      return true
     } catch (e) {
-      if (input.kind === 'text') {
-        if (e instanceof NetworkError && !e.status)
-          retryRequest.current = { room, value: input.text, id }
-        type((draft) => draft || input.text)
-        save((old) => old.filter((x) => x.id !== id))
-      }
-      await problem(e)
+      const lost = e instanceof NetworkError && (!e.status || e.status >= 500)
+      // The same request keeps its id, so sending it again can never run it twice.
+      retryRequest.current = lost ? { room, input, media, id } : null
+      if (typed && input.kind === 'text') type((draft) => draft || input.text)
+      save((old) => old.filter((x) => x.id !== id))
+      if (lost && !e.status) fail('فرستاده نشد. ' + e.message)
+      else await problem(e)
+      return false
     } finally {
       lock.current = false
       working(false)
     }
   }
+  function resend() {
+    const last = retryRequest.current
+    if (last)
+      void send(last.input, last.media, last.input.kind === 'text' && last.input.text === text.trim())
+  }
   async function stopWork(job: Job) {
-    if (lock.current || (!job.browsing && !job.usingTools)) return
+    if (lock.current || (!job.browsing && !job.usingTools && !job.answering)) return
     lock.current = true
     try {
-      update(
-        await apiCall<Job>('jobs/' + job.id + (job.usingTools ? '/stop-tools' : '/stop-browser'), {}),
-      )
+      update(await apiCall<Job>('jobs/' + job.id + (job.browsing ? '/stop-browser' : '/stop-tools'), {}))
     } catch (e) {
       if (!(e instanceof NetworkError && e.status === 409)) await problem(e)
     } finally {
@@ -717,40 +749,25 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     }
   }
   const shortcuts = !!me.shortcuts.length && (
-    <View
-      style={[
-        s.row,
-        {
-          gap: small ? 5 : 9,
-          justifyContent: 'center',
-          flexWrap: 'wrap',
-          width: '100%',
-          maxWidth: 680,
-          alignSelf: 'center',
-        },
-      ]}
-    >
+    <View style={[styles.chips, { maxWidth: front ? 520 : 680 }]}>
       {me.shortcuts.map((x) => (
         <Pressable
           key={x.id}
           accessibilityRole="button"
           accessibilityLabel={x.title}
+          accessibilityState={{ disabled }}
           disabled={disabled}
-          onPress={() => send({ kind: 'shortcut', key: x.id })}
+          hitSlop={front ? 0 : { top: 5, bottom: 5 }}
+          onPress={() => void send({ kind: 'shortcut', key: x.id })}
           style={({ pressed }) => [
-            front ? styles.tile : styles.tool,
-            front && shadow,
-            front && { minHeight: wide ? 106 : small ? 77 : 90, maxWidth: wide ? 118 : 106 },
-            !front && wide && { maxWidth: 125 },
+            s.row,
+            styles.chip,
+            front && styles.tile,
             { opacity: pressed || disabled ? 0.55 : 1 },
           ]}
         >
-          <Icon name={x.icon} size={front ? (wide ? 34 : 27) : 19} color={palette[x.icon] || green} />
-          <T
-            bold
-            style={{ fontSize: front ? (wide ? 15 : 13) : small ? 11 : 12, textAlign: 'center' }}
-            numberOfLines={2}
-          >
+          <Icon name={x.icon} size={front ? 18 : 16} color={palette[x.icon] || green} />
+          <T bold numberOfLines={1} style={{ fontSize: front ? 13.5 : 12.5, flexShrink: 1 }}>
             {x.title}
           </T>
         </Pressable>
@@ -779,7 +796,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         send={(v) => {
           type(v)
           dismiss()
-          void send({ kind: 'text', text: v.trim() }, files)
+          void send({ kind: 'text', text: v.trim() }, files, true)
         }}
       />
     ) : (
@@ -807,7 +824,11 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         dictate={dictate}
         send={() => {
           if (text.trim() || files.length)
-            void send({ kind: 'text', text: text.trim() || 'این پیوست‌ها رو بررسی کن.' }, files)
+            void send(
+              { kind: 'text', text: text.trim() || 'این پیوست‌ها رو بررسی کن.' },
+              files,
+              !!text.trim(),
+            )
         }}
       />
     )
@@ -853,10 +874,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         {front && <Backdrop />}
         <SafeAreaView style={{ flex: 1, flexDirection: 'row-reverse' }}>
           {docked && conversations(true)}
-          <KeyboardAvoidingView
-            behavior="padding"
-            style={{ flex: 1, minWidth: 0 }}
-          >
+          <KeyboardAvoidingView behavior="padding" style={{ flex: 1, minWidth: 0 }}>
             <View
               style={[
                 s.row,
@@ -1046,8 +1064,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                     <T
                       bold
                       style={{
-                        fontSize: voice ? (small ? 21 : 24) : wide ? 32 : small ? 22 : 27,
-                        marginTop: voice ? (small ? 34 : 50) : small ? 6 : 16,
+                        fontSize: voice ? 18 : wide ? 26 : 21,
+                        marginTop: voice ? (small ? 28 : 38) : small ? 6 : 12,
                       }}
                     >
                       {voice ? voiceTitle : 'چطور کمکت کنم؟'}
@@ -1258,7 +1276,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                   style={{ minHeight: 38, backgroundColor: 'transparent' }}
                                 />
                               )}
-                              {j.status === 'failed' && personal && (
+                              {(j.retry || (j.status === 'failed' && !!j.files?.length)) && (
                                 <Btn
                                   icon="retry"
                                   style={{
@@ -1270,11 +1288,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                   }}
                                   label={j.files?.length ? 'پیوست را دوباره انتخاب کن' : 'تلاش دوباره'}
                                   disabled={disabled || voice}
-                                  go={() =>
-                                    j.files?.length
-                                      ? type(j.input)
-                                      : send({ kind: 'text', text: j.input })
-                                  }
+                                  go={() => (j.files?.length ? type(j.input) : void send(j.retry!))}
                                 />
                               )}
                               <Copy
@@ -1295,9 +1309,6 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                     />
                   </View>
                 ))}
-                {busy && !items.some((j) => j.status === 'sending') && (
-                  <ActivityIndicator color={green} />
-                )}
               </ScrollView>
             )}
             <View
@@ -1306,27 +1317,27 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                 paddingHorizontal: 14,
                 paddingBottom: landscape ? 5 : 15,
                 paddingTop: 6,
-                gap: front && !kbd && !landscape && !voice ? (wide ? 24 : small ? 20 : 38) : 6,
+                gap: front && !kbd && !landscape && !voice ? (wide ? 22 : 16) : 7,
               }}
             >
-              {!!error && (
-                <Pressable
-                  accessibilityRole="alert"
-                  onPress={() => refresh()}
-                  style={[
-                    s.row,
-                    {
-                      backgroundColor: '#FFF3F2',
-                      borderRadius: 11,
-                      paddingHorizontal: 10,
-                      paddingVertical: 6,
-                      maxWidth: 740,
-                    },
-                  ]}
-                >
-                  <Icon name="alert" size={17} color="#BD4137" />
-                  <T style={[s.sub, { flexShrink: 1, color: '#964330' }]}>{error}</T>
-                </Pressable>
+              {error ? (
+                <Notice
+                  text={error}
+                  disabled={disabled}
+                  close={() => fail('')}
+                  {...(retryRequest.current?.room === room
+                    ? { action: 'دوباره بفرست', go: resend }
+                    : {})}
+                />
+              ) : (
+                offline && (
+                  <Notice
+                    tone="info"
+                    text="ارتباط با سرور قطع است."
+                    action="تلاش دوباره"
+                    go={() => void refresh()}
+                  />
+                )
               )}
               {!voice && !(wide && front) && !kbd && (!landscape || front) && shortcuts}
               {!voice && site?.room === room && (
@@ -1435,26 +1446,30 @@ const styles = StyleSheet.create({
     backgroundColor: green,
     borderRadius: 15,
   },
-  tile: {
-    flexGrow: 1,
-    flexBasis: '21%',
-    alignItems: 'center',
+  chips: {
+    flexDirection: 'row-reverse',
+    flexWrap: 'wrap',
     justifyContent: 'center',
-    gap: 9,
-    padding: 6,
-    backgroundColor: '#ffffffde',
-    borderRadius: 21,
-    borderColor: 'white',
+    gap: 7,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  chip: {
+    gap: 5,
+    minHeight: 34,
+    paddingHorizontal: 10,
+    borderRadius: 17,
+    backgroundColor: 'white',
+    borderColor: edge,
     borderWidth: 1,
   },
-  tool: {
-    flexBasis: '21%',
+  tile: {
+    minHeight: 44,
+    borderRadius: 14,
     flexGrow: 1,
-    minHeight: 45,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    flexDirection: 'row-reverse',
+    flexBasis: '40%',
+    gap: 9,
+    paddingHorizontal: 14,
   },
   halo: {
     position: 'absolute',

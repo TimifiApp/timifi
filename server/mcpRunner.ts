@@ -1,6 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import { toolTimeout } from './mcpNetwork.ts'
-import type { Operation, SessionResult } from './mcpSession.ts'
+import { Rejected, type Operation, type SessionResult } from './mcpSession.ts'
 // Bound SDK parsing, JSON Schema compilation and network calls independently of the API event loop.
 let active = 0
 export async function runSession(op: Operation, signal?: AbortSignal): Promise<SessionResult> {
@@ -25,7 +25,11 @@ export async function runSession(op: Operation, signal?: AbortSignal): Promise<S
       abort.addEventListener('abort', stop, { once: true })
       worker.once('error', stop)
       worker.once('exit', stop)
-      worker.once('message', (m) => (m.value ? resolve(m.value) : reject(Error(m.reason))))
+      worker.once('message', (m) =>
+        m.value
+          ? resolve(m.value)
+          : reject(m.detail ? new Rejected(m.reason, m.detail) : Error(m.reason)),
+      )
     })
   } finally {
     abort.removeEventListener('abort', stop)

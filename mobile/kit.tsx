@@ -212,7 +212,7 @@ export function Sheet({
           ]}
         >
           <View style={[s.row, { justifyContent: 'space-between', marginBottom: 12 }]}>
-            <T bold style={{ fontSize: 19 }}>
+            <T bold style={{ fontSize: 17 }}>
               {title}
             </T>
             <Btn round icon="close" label="بستن" go={close} />
@@ -223,6 +223,77 @@ export function Sheet({
         </View>
       </KeyboardAvoidingView>
     </Modal>
+  )
+}
+// One quiet line for a problem or a finished action, with the next step beside it.
+const tones = {
+  error: { icon: 'alert', color: '#A9362F', back: '#FFF3F2' },
+  ok: { icon: 'check', color: '#23694F', back: '#EDF6F1' },
+  info: { icon: 'clock', color: dim, back: '#F3F4F8' },
+}
+export function Notice({
+  tone = 'error',
+  text,
+  action,
+  go,
+  close,
+  disabled,
+}: {
+  tone?: keyof typeof tones
+  text: string
+  action?: string
+  go?: () => void
+  close?: () => void
+  disabled?: boolean
+}) {
+  const { icon, color, back } = tones[tone]
+  return (
+    <View
+      accessibilityRole={tone === 'error' ? 'alert' : undefined}
+      accessibilityLiveRegion="polite"
+      style={[
+        s.row,
+        {
+          alignSelf: 'center',
+          maxWidth: '100%',
+          gap: 8,
+          backgroundColor: back,
+          borderRadius: 12,
+          paddingHorizontal: 11,
+          paddingVertical: 7,
+        },
+      ]}
+    >
+      <Icon name={icon} size={16} color={color} />
+      <T selectable style={{ flexShrink: 1, fontSize: 13, lineHeight: 21, color }}>
+        {text}
+      </T>
+      {!!action && !!go && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={action}
+          disabled={disabled}
+          hitSlop={12}
+          onPress={go}
+          style={({ pressed }) => ({ opacity: pressed || disabled ? 0.5 : 1 })}
+        >
+          <T bold style={{ fontSize: 13, color }}>
+            {action}
+          </T>
+        </Pressable>
+      )}
+      {!!close && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="بستن پیام"
+          hitSlop={12}
+          onPress={close}
+          style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}
+        >
+          <Icon name="close" size={14} color={color} />
+        </Pressable>
+      )}
+    </View>
   )
 }
 export const Hero = Brand
@@ -251,14 +322,14 @@ export const s = StyleSheet.create({
   btn: {
     flexDirection: 'row-reverse',
     gap: 7,
-    minHeight: 46,
+    minHeight: 42,
     alignItems: 'center',
     justifyContent: 'center',
     borderColor: edge,
     borderWidth: 1,
     paddingHorizontal: 13,
     paddingVertical: 8,
-    borderRadius: 15,
+    borderRadius: 13,
     backgroundColor: '#fff',
   },
   round: {
@@ -285,11 +356,11 @@ export const s = StyleSheet.create({
   },
   card: {
     backgroundColor: '#fff',
-    borderRadius: 23,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#edf2ee',
-    padding: 15,
-    gap: 12,
+    borderColor: edge,
+    padding: 13,
+    gap: 11,
   },
   sub: { color: dim, fontSize: 13 },
   sep: { borderBottomWidth: 1, borderColor: '#edf1ed', paddingVertical: 9 },
