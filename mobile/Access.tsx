@@ -5,7 +5,14 @@ import { Pane, Surface, Glyph, Notice, ui, ltr, ok, red } from './SettingsUI'
 import { api, NetworkError, digits, fa } from './net'
 import { T, Btn, s, dim } from './kit'
 import { canUseKey, registerKey } from './loginKey'
-type Info = { otp: boolean; keys: { id: string; created: number }[]; recent: boolean }
+import { GoogleButton } from './GoogleButton'
+type Info = {
+  otp: boolean
+  keys: { id: string; created: number }[]
+  recent: boolean
+  member?: boolean
+  google?: { enabled: boolean; email: string | null }
+}
 type Setup = { image: string; secret: string }
 type Props = { token: string; back: () => void; logout: () => void }
 export function Access({ token, back, logout }: Props) {
@@ -178,27 +185,102 @@ export function Access({ token, back, logout }: Props) {
         )
       ) : (
         <>
-          <Surface>
-            <View style={ui.panel}>
-              <View style={s.row}>
-                <Glyph name="shield" color={info.otp ? ok : color} />
-                <T bold style={[ui.title, { flex: 1 }]}>
-                  Authenticator
+          {(info.google?.enabled || info.google?.email) && (
+            <Surface>
+              <View style={ui.panel}>
+                <T bold style={ui.title}>
+                  ورود با گوگل
                 </T>
-                <T style={{ color: info.otp ? ok : dim, fontSize: 14 }}>
-                  {info.otp ? 'فعال' : 'تنظیم نشده'}
-                </T>
+                {info.google.email ? (
+                  <T style={[ui.hint, ltr]}>{info.google.email}</T>
+                ) : (
+                  <T style={ui.hint}>
+                    حساب گوگل خودت را همین‌جا متصل کن تا موقع ورود دوباره به همین دستیار برگردی.
+                  </T>
+                )}
+                {!info.member && (
+                  <>
+                    {!info.recent &&
+                      (info.otp ? (
+                        <>
+                          <T style={ui.hint}>برای تغییر اتصال، کد Authenticator را وارد کن.</T>
+                          {pin}
+                        </>
+                      ) : (
+                        <T style={ui.hint}>برای تغییر اتصال، یک‌بار دیگر وارد شو.</T>
+                      ))}
+                    {info.google.email ? (
+                      remove === 'google' ? (
+                        <Notice
+                          title="اتصال گوگل قطع شود؟"
+                          body="برای ورود بعدی به کلید ورود یا کد نیاز داری."
+                          color={red}
+                          action={
+                            <View style={s.row}>
+                              <Btn
+                                color={red}
+                                label="قطع اتصال"
+                                disabled={protectedAction || (!info.recent && !info.otp)}
+                                go={() =>
+                                  run(async () => {
+                                    await api('access/google/remove', token, { code })
+                                    cancel()
+                                    await load()
+                                    note('اتصال گوگل قطع شد.')
+                                  })
+                                }
+                              />
+                              <Btn label="لغو" go={cancel} />
+                            </View>
+                          }
+                        />
+                      ) : (
+                        <Btn label="قطع اتصال" disabled={busy} go={() => choose('google')} />
+                      )
+                    ) : (
+                      !protectedAction &&
+                      (info.recent || info.otp) && (
+                        <GoogleButton
+                          token={token}
+                          complete={(proof) =>
+                            run(async () => {
+                              await api('access/google', token, { ...proof, code })
+                              cancel()
+                              await load()
+                              note('حساب گوگل متصل شد.')
+                            })
+                          }
+                        />
+                      )
+                    )}
+                  </>
+                )}
               </View>
-              <T style={ui.hint}>
-                {info.otp
-                  ? 'برای ورود با کد، عدد ۶ رقمی تازهٔ برنامه را وارد کن.'
-                  : 'با Google Authenticator یا برنامه‌های مشابه، بدون پیامک کد ورود بگیر.'}
-              </T>
-              {!info.otp && (
-                <Btn primary icon="plus" label="اتصال Authenticator" disabled={busy} go={begin} />
-              )}
-            </View>
-          </Surface>
+            </Surface>
+          )}
+          {!info.member && (
+            <Surface>
+              <View style={ui.panel}>
+                <View style={s.row}>
+                  <Glyph name="shield" color={info.otp ? ok : color} />
+                  <T bold style={[ui.title, { flex: 1 }]}>
+                    Authenticator
+                  </T>
+                  <T style={{ color: info.otp ? ok : dim, fontSize: 14 }}>
+                    {info.otp ? 'فعال' : 'تنظیم نشده'}
+                  </T>
+                </View>
+                <T style={ui.hint}>
+                  {info.otp
+                    ? 'برای ورود با کد، عدد ۶ رقمی تازهٔ برنامه را وارد کن.'
+                    : 'با Google Authenticator یا برنامه‌های مشابه، بدون پیامک کد ورود بگیر.'}
+                </T>
+                {!info.otp && (
+                  <Btn primary icon="plus" label="اتصال Authenticator" disabled={busy} go={begin} />
+                )}
+              </View>
+            </Surface>
+          )}
           <Surface>
             <View style={ui.panel}>
               <View style={s.row}>
@@ -221,7 +303,9 @@ export function Access({ token, back, logout }: Props) {
                   </>
                 ) : (
                   <T style={ui.hint}>
-                    برای تغییر کلیدها، ابتدا Authenticator را فعال کن یا دوباره وارد شو.
+                    {info.member
+                      ? 'برای تغییر کلیدها دوباره وارد حساب شو.'
+                      : 'برای تغییر کلیدها، ابتدا Authenticator را فعال کن یا دوباره وارد شو.'}
                   </T>
                 ))}
               {info.keys.map((k, i) => (

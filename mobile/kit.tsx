@@ -20,6 +20,13 @@ export const green = primary,
   edge = personal ? '#E6E6EE' : '#e2ebe5',
   paper = personal ? '#FCFCFE' : '#fafbf8'
 const paths: Record<string, string> = {
+  sparkle:
+    'M10 4c.8 5.6 2.4 7.2 8 8-5.6.8-7.2 2.4-8 8-.8-5.6-2.4-7.2-8-8 5.6-.8 7.2-2.4 8-8ZM19 2v5m-2.5-2.5h5M19 17v4m-2-2h4',
+  phone: 'M7 4a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2zM11 19h2',
+  monitor: 'M3 5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v11H3zM12 16v4m-4 0h8',
+  eye: 'M2 12q10-16 20 0-10 16-20 0Zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  cursor: 'M4 3l16 8-7 2 5 6-3 2-5-6-3 6z',
+  enter: 'M20 5v9H4m5-5-5 5 5 5',
   globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM3 12h18M12 3c-5 4-5 14 0 18 5-4 5-14 0-18Z',
   up: 'M6 15l6-6 6 6',
   palette:
@@ -27,6 +34,7 @@ const paths: Record<string, string> = {
   chat: 'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3.4A2 2 0 0 1 3 16V6a2 2 0 0 1 2-2ZM8 9h8m-8 4h5',
   account: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0zM4 21a8 6 0 0 1 16 0',
   clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2',
+  usage: 'M4 4v16h17M9 15v-4m5 4V5m5 10V9',
   down: 'M6 9l6 6 6-6',
   bell: 'M6 9a6 6 0 1 1 12 0c0 5 2.5 6 2.5 8H3.5C3.5 15 6 14 6 9ZM10 20a2.4 2.4 0 0 0 4 0',
   fingerprint: 'M3 11a9 9 0 0 1 18 0v3M6 18c1-2 1-4 1-7a5 5 0 0 1 10 0q0 7 2 8M10 21q2-4 2-10m2 6 1 4',

@@ -329,7 +329,7 @@ export async function run(
   confirmed: Side | null,
   signal: AbortSignal,
 ): Promise<Reply> {
-  if (ctx.chat?.baseUrl === 'local:codex') {
+  if (ctx.member || ctx.chat?.baseUrl === 'local:codex') {
     if (i.kind !== 'text') throw Error('DENIED')
     return runPersonal(ctx, room, i.text, confirmed, signal)
   }

@@ -1,4 +1,6 @@
-import Fastify from 'fastify'
+import Fastify, { type FastifyRequest } from 'fastify'
+import { devices, noteDevice } from './devices.ts'
+import { usageFor } from './usage.ts'
 import { randomInt } from 'node:crypto'
 import { z } from 'zod'
 import { init, hash, one, rows, token } from './db.ts'
@@ -7,7 +9,7 @@ import { input, label, transcribe } from './agent.ts'
 import { admin } from './admin.ts'
 import { warmSpeech, shutdownSpeech } from './localSpeech.ts'
 import { isPersonal } from './personal.ts'
-import { browser, manual, enabled, explanation } from './browser.ts'
+import { browser, manual, enabled, explanation, requestedSites } from './browser.ts'
 import { personalLogin } from './login.ts'
 import { listWatches, editWatch, personalHistory } from './watches.ts'
 import { pushPublicKey, setPush } from './push.ts'
@@ -20,6 +22,7 @@ const turn = z.object({ id: z.uuid(), room: z.uuid(), input })
 const idOf = (o: unknown) => z.object({ id: z.uuid() }).parse(o).id
 const ttl = 86400000 * 7
 export async function pairCode(name: string) {
+  if (process.env.TIMIFI_ENV === 'personal' && name !== 'owner') throw Error('DENIED')
   context(name)
   const pin = String(randomInt(10000000, 100000000))
   const expires = Date.now() + 600000
@@ -33,20 +36,33 @@ function decisionVersion(j: any) {
     : 1
 }
 function publicJob(ctx: Ctx, j: any) {
+  const payload = JSON.parse(j.payload)
+  const output = ['running', 'writing', 'approved', 'queued'].includes(j.status)
+    ? null
+    : JSON.parse(j.output || 'null')
+  // Upgrade old browser buttons at read time without changing the stored conversation.
+  if (
+    enabled(ctx) &&
+    j.status === 'done' &&
+    output?.browserOpen &&
+    !output.browserTarget &&
+    payload.kind === 'text'
+  ) {
+    const sites = requestedSites(payload.text)
+    if (sites.length === 1) output.browserTarget = sites[0]
+  }
   return {
     id: j.id,
     room: j.room,
     status: j.status,
     created: Number(j.created),
-    input: label(ctx, JSON.parse(j.payload)),
-    output: ['running', 'writing', 'approved', 'queued'].includes(j.status)
-      ? null
-      : JSON.parse(j.output || 'null'),
+    input: label(ctx, payload),
+    output,
     until: Number(j.until_at) || null,
     version: decisionVersion(j),
   }
 }
-export function api() {
+export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
   const app = Fastify({
     logger: false,
     bodyLimit: 100000,
@@ -86,13 +102,21 @@ export function api() {
     const isLogin =
       path === '/v1/pair' ||
       (process.env.TIMIFI_ENV === 'personal' &&
-        ['/v1/login/options', '/v1/login/passkey', '/v1/login/code'].includes(path))
+        [
+          '/v1/login/options',
+          '/v1/login/passkey',
+          '/v1/login/code',
+          '/v1/login/google/options',
+          '/v1/login/google',
+        ].includes(path))
     const key =
       req.ip +
       (isLogin
-        ? path === '/v1/login/options' || path === '/v1/login/passkey'
-          ? '/passkey'
-          : '/login'
+        ? path.startsWith('/v1/login/google')
+          ? path
+          : path === '/v1/login/options' || path === '/v1/login/passkey'
+            ? '/passkey'
+            : '/login'
         : '')
     const time = Date.now()
     if (limits.size > 5000) for (const [k, v] of limits) if (v.at < time) limits.delete(k)
@@ -104,10 +128,19 @@ export function api() {
     const secret = req.headers.authorization?.match(/^Bearer ([a-f0-9]{60})$/)?.[1]
     const row =
       secret &&
-      (await one('SELECT account FROM sessions WHERE digest=? AND expires>?', hash(secret), time))
+      (await one(
+        process.env.TIMIFI_ENV === 'personal'
+          ? 'SELECT s.account,d.seen FROM sessions s LEFT JOIN personal_devices d ON d.digest=s.digest WHERE s.digest=? AND s.expires>?'
+          : 'SELECT account FROM sessions WHERE digest=? AND expires>?',
+        hash(secret),
+        time,
+      ))
     if (row) {
       try {
-        sessions.set(req, context(row.account))
+        const ctx = context(row.account)
+        sessions.set(req, ctx)
+        if (isPersonal(ctx) && (!row.seen || Number(row.seen) < time - 60000))
+          await noteDevice(req, hash(secret!), time).catch(() => {})
         return
       } catch {}
     }
@@ -117,7 +150,7 @@ export function api() {
     await one('SELECT 1 AS ready')
     return { ok: true }
   })
-  async function issue(ctx: Ctx) {
+  async function issue(ctx: Ctx, req: FastifyRequest) {
     const secret = token()
     await rows(
       'INSERT INTO sessions(digest,account,expires) VALUES(?,?,?)',
@@ -125,9 +158,24 @@ export function api() {
       ctx.name,
       Date.now() + ttl,
     )
+    if (isPersonal(ctx)) {
+      await noteDevice(req, hash(secret), Date.now())
+      await rows(
+        'DELETE FROM personal_devices WHERE digest IN (SELECT digest FROM sessions WHERE account=? AND expires<=?)',
+        ctx.name,
+        Date.now(),
+      )
+    }
     return { token: secret, me: await meFor(ctx) }
   }
-  if (process.env.TIMIFI_ENV === 'personal') personalLogin(app, sessions, issue, ttl)
+  if (process.env.TIMIFI_ENV === 'personal') personalLogin(app, sessions, issue, ttl, googleKeys)
+  if (process.env.TIMIFI_ENV === 'personal') devices(app, sessions, ttl)
+  if (process.env.TIMIFI_ENV === 'personal')
+    app.get('/v1/usage', async (req, r) => {
+      const ctx = sessions.get(req)!
+      if (!isPersonal(ctx)) return r.code(403).send()
+      return usageFor(ctx.name)
+    })
   app.post('/v1/pair', async (req, r) => {
     const { pin } = z.object({ pin: z.string().regex(/^\d{8}$/) }).parse(req.body)
     const row = await one(
@@ -136,14 +184,18 @@ export function api() {
       Date.now(),
     )
     if (!row) return r.code(401).send({ error: 'کد نادرست یا منقضی است.' })
-    return issue(context(row.account))
+    return issue(context(row.account), req)
   })
   app.post('/v1/browser', { bodyLimit: 9000 }, async (req, r) => {
     const ctx = sessions.get(req)!
     if (!enabled(ctx)) return r.code(403).send({ error: 'مرورگر برای این حساب فعال نیست.' })
     const data = manual.parse(req.body)
     try {
-      return await browser(ctx, data, hash(req.headers.authorization!.slice(7)))
+      const command =
+        data.op === 'share' && data.remember
+          ? { ...data, days: Number((await settingsFor(ctx.name)).values.browserDays) }
+          : data
+      return await browser(ctx, command, hash(req.headers.authorization!.slice(7)))
     } catch (e) {
       return r.code(409).send({ error: explanation(e) })
     }
@@ -241,6 +293,8 @@ export function api() {
     const ctx = sessions.get(req)!,
       b = turn.parse(req.body),
       i = b.input
+    if (ctx.member && !ctx.chat)
+      return r.code(403).send({ error: 'مدل گفتگو هنوز برای این حساب فعال نشده است.' })
     if (isPersonal(ctx) && i.kind === 'text' && hasCredential(i.text))
       return r.code(400).send({ error: 'کلید را در پیام ننویس. از تنظیمات، اتصال‌های MCP را باز کن.' })
     if (

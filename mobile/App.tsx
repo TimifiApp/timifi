@@ -1,10 +1,11 @@
 import { Accent, heading, colors, personal, primary, customer } from './identity'
 import { RichText, Copy } from './RichText'
 import { Composer } from './Composer'
+import { GoogleButton, type GoogleProof } from './GoogleButton'
+import { BrowserWindow } from './Browser'
 import { rtl } from './chatRules'
 import { languageOf } from './markdown'
 import { Settings } from './Settings'
-import { Browser } from './Browser'
 import { WatchCenter } from './WatchCenter'
 import { activity, type WatchItem } from './activity'
 import { ActivityList } from './ActivityList'
@@ -66,8 +67,8 @@ export default function App() {
   const [recovery, setRecovery] = useState(false)
   const keyAvailable = personal && canUseKey()
   const validCode = recovery ? pin.length === 20 : pin.length === 8 || (personal && pin.length === 6)
-  async function enter(auto: boolean, passkey = false) {
-    if (!auto && (busy || (!passkey && !validCode))) return
+  async function enter(auto: boolean, passkey = false, google?: GoogleProof) {
+    if (!auto && (busy || (!passkey && !google && !validCode))) return
     setBusy(true)
     fail('')
     again(false)
@@ -76,11 +77,13 @@ export default function App() {
         const token = await storage.get('.token')
         if (token) setAuth({ token, user: await api<User>('me', token) })
       } else {
-        const result = passkey
-          ? await signInKey()
-          : pin.length === 8
-            ? await api<LoginResult>('pair', '', { pin })
-            : await api<LoginResult>('login/code', '', { code: pin })
+        const result = google
+          ? await api<LoginResult>('login/google', '', google)
+          : passkey
+            ? await signInKey()
+            : pin.length === 8
+              ? await api<LoginResult>('pair', '', { pin })
+              : await api<LoginResult>('login/code', '', { code: pin })
         await storage.set('.token', result.token)
         setPin('')
         setRecovery(false)
@@ -153,6 +156,9 @@ export default function App() {
                   <T bold style={{ fontSize: 26 }}>
                     {personal ? 'تیمیفی شخصی' : 'ورود به ' + (customer?.name || 'تیمیفی')}
                   </T>
+                  {personal && !busy && !recovery && (
+                    <GoogleButton complete={(proof) => enter(false, false, proof)} />
+                  )}
                   {keyAvailable && !recovery && (
                     <Btn
                       primary
@@ -252,14 +258,21 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     [room, setRoom] = useState(uuid),
     [jobs, save] = useState<Job[]>([])
   const [text, type] = useState(''),
-    [dialog, show] = useState<Dialog>(''),
+    [dialog, show] = useState<Dialog>(
+      session.user.member && session.user.preferences?.revision === 0 ? 'settings' : '',
+    ),
     [voiceTitle, setVoiceTitle] = useState(''),
     [error, fail] = useState(''),
     [busy, working] = useState(false),
     [kbd, key] = useState(false)
   const [saving, setSaving] = useState(false)
   const [site, setSite] = useState<{ room: string; host: string } | null>(null)
+  const [requested, requestSite] = useState<string>()
   const openWeb = () => {
+    launchWeb()
+  }
+  function launchWeb(url?: string) {
+    requestSite(url)
     Keyboard.dismiss()
     show('browser')
   }
@@ -288,6 +301,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     }
   }, [!!prefs, room, site, dialog, token])
   const options = prefs?.values
+  const assistantName = options?.assistantName || (personal ? 'تیمیفی' : customer?.name || me.store)
+  const assistantTitle = options?.assistantTitle || me.assistant
   const green = options ? colors[options.accent] : primary
   const size = heading[options?.fontSize || 'medium']
   const enter = options?.enterToSend ?? true
@@ -316,13 +331,14 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     if (active.current && info.preferences) mergePreferences(info.preferences)
   }
   async function apply(patch: Partial<Options>, revision = prefs?.revision) {
-    if (savingLock.current || revision === undefined) return
+    if (savingLock.current || revision === undefined) return false
     savingLock.current = true
     setSaving(true)
     setSettingsError('')
     try {
       mergePreferences(await apiCall<Preferences>('preferences', { patch, revision }))
       fail('')
+      return true
     } catch (e) {
       if (e instanceof NetworkError && e.status === 401) logout()
       else {
@@ -330,6 +346,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         if (!dialog) fail(errorText(e))
         await syncPreferences().catch(() => {})
       }
+      return false
     } finally {
       savingLock.current = false
       setSaving(false)
@@ -628,35 +645,44 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       ))}
     </View>
   )
-  const composer = voice ? (
-    <Voice
-      enter={enter}
-      token={token}
-      active={me.voice}
-      draft={text}
-      title={setVoiceTitle}
-      energy={energy}
-      saveDraft={type}
-      close={dismiss}
-      disabled={disabled}
-      send={(v) => {
-        type(v)
-        dismiss()
-        void send({ kind: 'text', text: v.trim() })
-      }}
-    />
-  ) : (
-    <Composer
-      value={text}
-      change={type}
-      enter={enter}
-      disabled={disabled}
-      dictate={dictate}
-      send={() => {
-        if (text.trim()) void send({ kind: 'text', text: text.trim() })
-      }}
-    />
-  )
+  const composer =
+    me.member && !me.chat ? (
+      <View style={{ gap: 10, padding: 12, alignItems: 'center' }}>
+        <T style={[s.sub, { textAlign: 'center' }]}>
+          دستیار تو ساخته شده. مدل گفتگو هنوز برای این حساب فعال نشده است.
+        </T>
+        <Btn icon="sparkle" label="شخصی‌سازی دستیار" go={openSettings} />
+      </View>
+    ) : voice ? (
+      <Voice
+        enter={enter}
+        token={token}
+        active={me.voice}
+        draft={text}
+        title={setVoiceTitle}
+        energy={energy}
+        saveDraft={type}
+        close={dismiss}
+        disabled={disabled}
+        send={(v) => {
+          type(v)
+          dismiss()
+          void send({ kind: 'text', text: v.trim() })
+        }}
+      />
+    ) : (
+      <Composer
+        browser={prefs ? openWeb : undefined}
+        value={text}
+        change={type}
+        enter={enter}
+        disabled={disabled}
+        dictate={dictate}
+        send={() => {
+          if (text.trim()) void send({ kind: 'text', text: text.trim() })
+        }}
+      />
+    )
   const rooms = [...new Map(jobs.map((j) => [j.room, j])).values()].sort((a, b) => b.created - a.created)
   return (
     <Accent.Provider value={green}>
@@ -692,10 +718,10 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               </View>
               <View style={{ flex: 1 }}>
                 <T bold numberOfLines={1} style={{ fontSize: 16 }}>
-                  {customer?.name || me.store}
+                  {assistantName}
                 </T>
                 <T numberOfLines={1} style={{ color: dim, fontSize: 12 }}>
-                  {me.assistant}
+                  {assistantTitle}
                 </T>
               </View>
             </Pressable>
@@ -920,8 +946,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   <View style={{ gap: 8 }}>
                     <View style={s.row}>
                       <Hero size={23} />
-                      <T bold style={{ fontSize: 14, color: green }}>
-                        {personal ? 'تیمیفی' : customer?.name || me.assistant}
+                      <T bold numberOfLines={1} style={{ fontSize: 14, color: green, flexShrink: 1 }}>
+                        {personal ? assistantName : customer?.name || me.assistant}
                       </T>
                       {(live(j) || j.status === 'sending') && (
                         <>
@@ -960,14 +986,20 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                 }
                               />
                             )}
-                          {prefs && j.output.browserOpen && j === items.at(-1) && (
-                            <Btn
-                              icon="globe"
-                              label="مرورگر من"
-                              go={openWeb}
-                              style={{ minHeight: 40, backgroundColor: green + '0D', borderWidth: 0 }}
-                            />
-                          )}
+                          {prefs &&
+                            j.output.browserOpen &&
+                            (j.output.browserTarget || j === items.at(-1)) && (
+                              <Btn
+                                icon="globe"
+                                label={
+                                  j.output.browserTarget
+                                    ? 'باز کردن ' + j.output.browserTarget.split('/')[2]
+                                    : 'مرورگر من'
+                                }
+                                go={() => launchWeb(j.output?.browserTarget)}
+                                style={{ minHeight: 40, backgroundColor: green + '0D', borderWidth: 0 }}
+                              />
+                            )}
                           {prefs && j.output.mcpOpen && (
                             <Btn
                               icon="plug"
@@ -1071,19 +1103,29 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         </KeyboardAvoidingView>
       </SafeAreaView>
       {dialog === 'browser' && prefs && (
-        <Browser
+        <BrowserWindow
           token={token}
           room={room}
+          requested={requested}
+          days={prefs.values.browserDays || '7'}
           close={dismiss}
           status={(host) => setSite(host ? { room, host } : null)}
         />
       )}
       {inSettings && prefs && (
         <Settings
-          browser={openWeb}
+          room={room}
+          revision={prefs.revision}
+          status={(host) => setSite(host ? { room, host } : null)}
           token={token}
           initial={dialog === 'mcp' ? mcp : undefined}
-          start={dialog === 'account' ? 'account' : dialog === 'pending' ? 'pending' : undefined}
+          start={
+            dialog === 'account' || dialog === 'pending'
+              ? dialog
+              : dialog === 'settings' && me.member && prefs.revision === 0
+                ? 'identity'
+                : undefined
+          }
           values={prefs.values}
           save={apply}
           error={settingsError}

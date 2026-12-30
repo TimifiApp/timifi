@@ -5,6 +5,7 @@ import { Accent } from './identity'
 
 export const Layout = React.createContext({
   desktop: false,
+  closeLabel: 'بستن تنظیمات',
   pad: 19,
   close: () => {},
   navigateBack: { current: undefined as undefined | (() => void) },
@@ -155,6 +156,7 @@ export function Choice<K extends string>({
   )
 }
 type PaneProps = {
+  scrollRef?: React.RefObject<React.ComponentRef<typeof ScrollView> | null>
   title: string
   back?: () => void
   busy?: boolean
@@ -164,10 +166,21 @@ type PaneProps = {
   children: React.ReactNode
   scroll?: React.MutableRefObject<number>
 }
-export function Pane({ title, back, busy, error, notice, footer, children, scroll }: PaneProps) {
-  const { desktop, pad, close, navigateBack } = useContext(Layout)
+export function Pane({
+  title,
+  back,
+  busy,
+  error,
+  notice,
+  footer,
+  children,
+  scroll,
+  scrollRef,
+}: PaneProps) {
+  const { desktop, pad, close, navigateBack, closeLabel } = useContext(Layout)
   const color = useContext(Accent)
-  const ref = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const own = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const ref = scrollRef || own
   useEffect(() => {
     navigateBack.current = back
     return () => {
@@ -198,7 +211,7 @@ export function Pane({ title, back, busy, error, notice, footer, children, scrol
           {title}
         </T>
         {busy && <ActivityIndicator color={color} />}
-        <SmallButton name="close" label="بستن تنظیمات" go={close} />
+        <SmallButton name="close" label={closeLabel} go={close} />
       </View>
       {error || notice ? (
         <View

@@ -98,7 +98,7 @@ export function MessageField({ value, change, send, enter, disabled, focus, limi
     />
   )
 }
-export function Composer(props: InputProps & { dictate: () => void }) {
+export function Composer(props: InputProps & { dictate: () => void; browser?: () => void }) {
   const [focus, setFocus] = useState(false)
   const accent = useContext(Accent)
   const hasText = !!props.value.trim()
@@ -123,6 +123,23 @@ export function Composer(props: InputProps & { dictate: () => void }) {
       ]}
     >
       <MessageField {...props} focus={setFocus} limit={3500} />
+      {props.browser && (
+        <Btn
+          icon="globe"
+          round
+          label="مرورگر من"
+          go={props.browser}
+          color={accent}
+          style={{
+            borderWidth: 0,
+            backgroundColor: accent + '0B',
+            width: 43,
+            height: 44,
+            marginBottom: 1,
+            marginHorizontal: 3,
+          }}
+        />
+      )}
       {hasText && (
         <Btn
           round

@@ -50,6 +50,17 @@ test('only HTTPS public DNS pinned to non-local IPv4', async () => {
     '1.1.1.1',
   )
 })
+test('only supported opt-in retention periods can be stored', (t) => {
+  const v = vault(t)
+  const state = { cookies: [{ domain: 'example.org', value: 'demo' }], origins: [] }
+  for (const days of [1, 7, 30]) {
+    const start = Date.now()
+    v.put(owner, url, state, days)
+    const expiry = v.get(owner, digest(url)).until
+    assert.ok(expiry >= start + days * 86400000 && expiry <= Date.now() + days * 86400000)
+  }
+  assert.throws(() => v.put(owner, url, state, 120))
+})
 test('first-party state isolated, encrypted, authenticated and removable', (t) => {
   const v = vault(t)
   v.put(owner, url, {
@@ -84,6 +95,14 @@ test(
         const route = c.route.bind(c)
         c.route = async (...args) => {
           await route(...args)
+          for (const host of ['www.example.com', 'my.example.org']) {
+            await route('https://' + host + '/**', (r) =>
+              r.fulfill({
+                contentType: 'text/html',
+                body: host === 'www.example.com' ? '<p>Old tab</p>' : '<input type="password">',
+              }),
+            )
+          }
           await route(url + '/**', (r) =>
             r.fulfill({
               contentType: 'text/html',
@@ -136,6 +155,26 @@ test(
     await run('share', { id: next.id, rev: next.rev })
     assert.match((await run('read')).text, /Ready/)
     await run('forget', { origin: url })
+    await run('stop', { id: next.id })
+    const previous = await run('open', { url: 'https://www.example.com/' })
+    await run('share', { id: previous.id, rev: previous.rev })
+    await assert.rejects(
+      run('navigate', { url: 'https://my.example.org/', session: 'invalid' }),
+      /locked/,
+    )
+    const requested = await run('navigate', { url: 'https://my.example.org/' })
+    assert.equal(requested.origin, 'https://my.example.org')
+    assert.equal(requested.shared, false)
+    assert.deepEqual(
+      (await run('sites')).pages.map((p) => p.hint),
+      ['unknown', 'login'],
+    )
+    assert.equal((await run('sites', { session: 'invalid' })).pages[1].hint, 'unknown')
+    await assert.rejects(run('read'), /other/)
+    assert.equal((await run('frame', { id: requested.id })).origin, requested.origin)
+    const oldTab = await run('back', { id: requested.id, rev: requested.rev })
+    assert.equal(oldTab.origin, 'https://www.example.com')
+    await assert.rejects(run('read'), /other/)
     engine.tabs.get(owner).at -= 610000
     await run('prune')
     assert.equal((await run('info')).live, false)

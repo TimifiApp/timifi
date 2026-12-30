@@ -13,8 +13,9 @@ const base = { room, id },
   live = { ...base, rev }
 export const manual = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('info'), room }),
+  z.strictObject({ op: z.literal('sites'), room }),
   z.strictObject({
-    op: z.literal('open'),
+    op: z.literal(['open', 'navigate']),
     room,
     url,
     mobile: z.boolean(),
@@ -48,6 +49,7 @@ const hints: Record<string, string> = {
   failed: 'صفحه پاسخ نداد. نشانی و وضعیت مرورگر را بررسی کن.',
   stale: 'صفحه تغییر کرده. وضعیت جدید را بررسی کن.',
   busy: 'ابتدا صفحهٔ باز را ببند یا کنترل آن را در دست بگیر.',
+  tabs: 'سه صفحه باز است. در کنترل دستی با دکمهٔ بازگشت به صفحهٔ قبلی برگرد و دوباره امتحان کن.',
   locked: 'این صفحه روی دستگاه دیگری باز است. می‌توانی نشست را پایان بدهی.',
   other: 'برای این گفتگو ابتدا صفحه را به دستیار وصل کن.',
   private: 'ابتدا ورود یا مرحلهٔ حساس را خودت در سایت تمام کن.',
@@ -108,6 +110,81 @@ export function browser(ctx: Ctx, data: Record<string, unknown>, session?: strin
 }
 type Side = { key: string; args: Record<string, unknown> }
 const show = (text: string) => ({ text, blocks: [], browserOpen: true })
+// A login button may only point to a host written by the user in this turn.
+// Never take its address from a previous tab, a tool response or model prose.
+export function requestedSites(prompt: string) {
+  const sites = new Set<string>()
+  const pattern =
+    /(?:^|[\s»«(){}\[\]،؛"'<>:])((?:https:\/\/)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?:\/[^\s«»،؛؟"'<>()[\]{}]*)?)(?=[.?!]?(?:$|[\s«»،؛؟,;'"<>(){}\[\]]))/gi
+  for (const match of prompt.matchAll(pattern)) {
+    try {
+      const raw = match[1].replace(/[.,;!]+$/, '')
+      if (/[\\@?#]/.test(raw) || raw.length > 450 || /[a-z0-9_-]{40,}/i.test(raw)) continue
+      const u = new URL(raw.includes('://') ? raw : 'https://' + raw)
+      if (
+        u.protocol === 'https:' &&
+        !u.username &&
+        !u.password &&
+        !u.port &&
+        !/(^|\.)(timifi\.ir|local|localhost|internal|test|invalid|lan|home|onion|arpa)$/i.test(
+          u.hostname,
+        )
+      )
+        sites.add(u.href)
+    } catch {}
+  }
+  return [...sites]
+}
+export function siteHandoff(prompt: string, reply: Result, web?: { state?: string; origin?: string }) {
+  const sites = requestedSites(prompt)
+  if (!sites.length || web?.state === 'offline') return
+  const wantsLogin = /لاگ[\s‌]*ین|وارد\s+(?:بشم|شو|حساب)|ورود|sign[\s-]*in|log[\s-]*in/i.test(prompt)
+  const wantsOpen = /باز\s*(?:کن|بکن|شه)|برو\s+(?:به|تو)|\bopen\b/i.test(prompt)
+  const explicit =
+    (wantsLogin || wantsOpen) && !/(?:نکن|نمی[\s‌]*خوا|نرو|نشه|نکنید|don't|do not)/i.test(prompt)
+  if (
+    reply.action !== 'browser' &&
+    !(['none', 'manage'].includes(reply.action) && reply.changes === null && explicit && wantsOpen)
+  )
+    return
+  let target = sites.length === 1 ? sites[0] : undefined
+  if (!target && reply.action === 'browser') {
+    try {
+      const chosen = new URL(JSON.parse(reply.argumentsJson).url).href
+      if (sites.includes(chosen)) target = chosen
+    } catch {}
+  }
+  if (!target)
+    return {
+      text: 'کدام نشانی را باز کنم؟ لطفاً فقط نشانی سایت موردنظرت را بفرست.',
+      blocks: [],
+      browserOpen: false,
+    }
+  const u = new URL(target)
+  if (
+    reply.action === 'browser' &&
+    reply.target === 'read' &&
+    web?.origin === u.origin &&
+    !wantsLogin &&
+    !wantsOpen
+  )
+    return
+  if (
+    reply.action === 'browser' &&
+    reply.target === 'open' &&
+    !wantsLogin &&
+    (!web || web.state === 'ready')
+  )
+    return
+  return {
+    ...show(
+      wantsLogin
+        ? 'برای ورود، دکمهٔ زیر را بزن و اطلاعاتت را در خود سایت وارد کن. بعد «اتصال به گفتگو» را بزن.'
+        : 'این دکمه سایت درخواستی را باز می‌کند. برای ادامه با دستیار، «اتصال به گفتگو» را بزن.',
+    ),
+    browserTarget: target,
+  }
+}
 function proposal(origin: string, title: string, args: Record<string, unknown>, opening = false) {
   const params = opening ? { نشانی: args.url } : args.value ? { متن: args.value } : null
   return {
@@ -137,7 +214,8 @@ export async function browserAnswer(
       page = await call(ctx, { ...step.args, room, op: acting ? 'execute' : 'visit' })
     } else if (step.target === 'open') {
       const input = z.strictObject({ url }).parse(JSON.parse(step.argumentsJson))
-      const u = new URL(input.url)
+      const sites = requestedSites(prompt)
+      const u = new URL(sites.length === 1 ? sites[0] : input.url)
       if (
         u.protocol !== 'https:' ||
         u.username ||

@@ -29,6 +29,28 @@ const handoff = (s) => {
   return { manual: true, origin: origin(s) }
 }
 const idle = 600000
+// For the account owner only. No text, field values, or cookies leave the tab.
+function loginHint() {
+  const visible = (e) => !!e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'
+  if (
+    [...document.querySelectorAll('input[type="password"],input[autocomplete="one-time-code"]')].some(
+      visible,
+    )
+  )
+    return 'login'
+  const controls = document.querySelectorAll('button,a,[role="button"]')
+  for (let i = 0; i < Math.min(controls.length, 300); i++) {
+    const c = controls[i]
+    if (
+      visible(c) &&
+      /^(?:log\s*out|sign\s*out|خروج(?: از حساب(?: کاربری)?)?)$/i.test(
+        (c.getAttribute('aria-label') || c.innerText || '').trim(),
+      )
+    )
+      return 'logout'
+  }
+  return 'unknown'
+}
 export class Engine {
   constructor(launch, vault) {
     this.launch = launch
@@ -201,8 +223,47 @@ export class Engine {
       return {}
     }
     if (op === 'info') return this.info(s, q)
+    if (op === 'sites') {
+      const details = this.info(s, q)
+      const pages = []
+      for (const p of s?.context.pages() || []) {
+        let origin
+        try {
+          origin = address(p.url()).origin
+        } catch {
+          continue
+        }
+        const hint = details.locked ? 'unknown' : await p.evaluate(loginHint).catch(() => 'unknown')
+        pages.push({ origin, hint, active: p === current(s) })
+      }
+      return { ...details, pages }
+    }
     if (op === 'forget') {
       this.vault.forget(owner, address(q.origin).origin)
+      return this.info(s, q)
+    }
+    if (op === 'navigate') {
+      if (!session) fail('locked')
+      const target = address(q.url)
+      if (!s) return this.info(await this.create(q, true), q)
+      if (s.session && s.session !== session) fail('locked')
+      const same =
+        origin(s) === target.origin &&
+        (target.href === current(s).url() || target.href === target.origin + '/')
+      if (!same && s.context.pages().length >= 3) fail('tabs')
+      take(s)
+      s.session = session
+      s.at = Date.now()
+      if (!same) {
+        const page = await s.context.newPage()
+        try {
+          await page.goto(target.href, { waitUntil: 'domcontentloaded' })
+          if (current(s) !== page || !origin(s)) fail('loading')
+        } catch (e) {
+          await page.close().catch(() => {})
+          throw e
+        }
+      }
       return this.info(s, q)
     }
     if (op === 'visit' || op === 'open') {
@@ -272,7 +333,7 @@ export class Engine {
       if (q.remember) {
         const state = await s.context.storageState()
         if (q.rev !== s.rev || origin(s) !== host) fail('stale')
-        this.vault.put(owner, host, state)
+        this.vault.put(owner, host, state, q.days)
       }
       if (q.rev !== s.rev || origin(s) !== host) fail('stale')
       revision(s)

@@ -10,7 +10,8 @@ delete process.env.TIMIFI_DB
 delete process.env.NODE_ENV
 delete process.env.TIMIFI_CONFIG
 const { settings, save, context } = await import('../config.ts')
-const { closeDb, init } = await import('../db.ts')
+const { closeDb, init, rows } = await import('../db.ts')
+const { runPersonal } = await import('../personalAgent.ts')
 const { api, pairCode } = await import('../api.ts')
 const { settingsFor, applySuggestion } = await import('../preferences.ts')
 const { isPersonal, personalChat } = await import('../personal.ts')
@@ -75,5 +76,58 @@ test('the ChatGPT connector only works in the isolated owner profile', async (t)
   assert.equal((await post(2, done.settingsChange!.undo)).statusCode, 200)
   assert.deepEqual((await me()).preferences.values, before.values)
   assert.equal((await post(2, done.settingsChange!.undo)).statusCode, 409)
+  assert.equal((await me()).scope, login.me.scope)
+  const defaults = { assistantName: 'تیمیفی', assistantTitle: 'دستیار شخصی' }
+  const { assistantName, assistantTitle, ...old } = before.values
+  await rows('UPDATE personal_preferences SET body=? WHERE account=?', JSON.stringify(old), owner.name)
+  const legacy = (await me()).preferences
+  assert.deepEqual(legacy.values, { ...old, ...defaults })
+  for (const bad of [
+    { assistantName: 'A'.repeat(33) },
+    { assistantName: 'x\ny' },
+    { assistantTitle: '\u202Ehidden' },
+    { assistantTitle: 'ن'.repeat(65) },
+  ]) {
+    assert.equal((await post(legacy.revision, bad)).statusCode, 400)
+  }
+  const patch = { assistantName: ' آیلا ', assistantTitle: 'همراه من' }
+  const saved = (await post(legacy.revision, patch)).json()
+  assert.equal(saved.values.assistantName, 'آیلا')
+  assert.equal(saved.values.assistantTitle, patch.assistantTitle)
+  assert.equal(saved.values.context, false)
+  const reply = await runPersonal(
+    owner,
+    'r',
+    'اسم تو نوا باشه و عنوانت همیار روزانه',
+    null,
+    new AbortController().signal,
+    {
+      model: async (_ctx, _history, _prompt, _signal, preferences) => {
+        assert.equal(preferences?.assistantName, 'آیلا')
+        return {
+          action: 'none',
+          openSettings: false,
+          changes: { assistantName: 'نوا', assistantTitle: 'همیار روزانه' },
+          text: 'انجام شد',
+          argumentsJson: '{}',
+          target: '',
+        }
+      },
+      call: async () => {
+        throw Error('unexpected call')
+      },
+      edit: async () => {
+        throw Error('unexpected edit')
+      },
+    },
+  )
+  assert.ok('settingsChange' in reply && reply.settingsChange)
+  const applied = reply.settingsChange as { undo: object; revision: number }
+  assert.deepEqual(applied.undo, { assistantName: 'آیلا', assistantTitle: 'همراه من' })
+  assert.equal((await me()).preferences.values.assistantName, 'نوا')
+  assert.equal((await post(applied.revision, applied.undo)).statusCode, 200)
+  assert.deepEqual((await me()).preferences.values, saved.values)
+  const reset = await post((await me()).preferences.revision, { assistantName: '', assistantTitle: '' })
+  assert.deepEqual(reset.json().values, legacy.values)
   assert.equal((await me()).scope, login.me.scope)
 })

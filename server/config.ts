@@ -19,7 +19,11 @@ const url = z.url().refine((x) => {
   )
 }, 'Use HTTPS or loopback HTTP')
 const model = z
-  .object({ baseUrl: z.union([z.literal('local:nava'), z.literal('local:codex'), url]), key, model: z.string().min(1) })
+  .object({
+    baseUrl: z.union([z.literal('local:nava'), z.literal('local:codex'), url]),
+    key,
+    model: z.string().min(1),
+  })
   .refine(
     (m) => m.baseUrl !== 'local:codex' || (m.model === 'chatgpt' && !m.key),
     'Invalid personal model',
@@ -83,10 +87,13 @@ export const settings = z
       check(!p.speech || s.models[p.speech]?.baseUrl !== 'local:codex', 'Codex cannot process audio')
       if (p.chat && s.models[p.chat]?.baseUrl === 'local:codex') {
         check(
-          process.env.TIMIFI_ENV === 'personal' && name === 'personal' &&
-          !p.servers.length && !p.shortcuts.length &&
-          Object.keys(s.accounts).length === 1 && s.accounts.owner?.profile === name &&
-          s.accounts.owner.shop === 'personal',
+          process.env.TIMIFI_ENV === 'personal' &&
+            name === 'personal' &&
+            !p.servers.length &&
+            !p.shortcuts.length &&
+            Object.keys(s.accounts).length === 1 &&
+            s.accounts.owner?.profile === name &&
+            s.accounts.owner.shop === 'personal',
           'Codex is limited to the isolated personal owner',
         )
       }
@@ -128,12 +135,41 @@ export function auth(key?: string): Record<string, string> {
   if (!secret) throw new Error('MISSING_KEY')
   return { Authorization: 'Bearer ' + secret }
 }
+export function isMemberId(name: string) {
+  return process.env.TIMIFI_ENV === 'personal' && /^g_[0-9a-f]{28}$/.test(name)
+}
 export function context(name: string) {
-  const config = load(),
-    account = config.accounts[name]
+  const config = load()
+  const member = isMemberId(name)
+  // Identifiers come from verified Google registrations and server-issued sessions.
+  // Members never inherit the owner's role, capabilities or model.
+  const account = member
+    ? {
+        enabled: true,
+        shop: name,
+        store: 'حساب شخصی',
+        profile: 'personal',
+        role: 'member',
+        plan: 'personal',
+      }
+    : config.accounts[name]
   if (!account?.enabled) throw new Error('DENIED')
-  const profile = config.profiles[account.profile]
-  const caps = config.roles[account.role].filter((c) => config.plans[account.plan].includes(c))
+  const shared = process.env.TIMIFI_MEMBER_MODEL
+  const provider =
+    member && shared && Object.hasOwn(config.models, shared) ? config.models[shared] : null
+  const profile = member
+    ? {
+        label: 'دستیار شخصی',
+        instruction: '',
+        chat: provider && /^https?:/.test(provider.baseUrl) ? shared! : null,
+        speech: null,
+        servers: [],
+        shortcuts: [],
+      }
+    : config.profiles[account.profile]
+  const caps = member
+    ? []
+    : config.roles[account.role].filter((c) => config.plans[account.plan].includes(c))
   const allowed = profile.servers.filter((s) => config.servers[s].shop === account.shop)
   const shortcuts = profile.shortcuts.filter((x) => caps.includes(x.capability))
   const chat = profile.chat ? config.models[profile.chat] : null
@@ -143,6 +179,7 @@ export function context(name: string) {
   )
   const scope = hash(JSON.stringify([name, account.shop, account.profile]))
   const me = {
+    ...(member ? { member: true } : {}),
     store: account.store,
     assistant: profile.label,
     scope,
@@ -152,6 +189,7 @@ export function context(name: string) {
     shortcuts: shortcuts.map(({ id, title, icon }) => ({ id, title, icon })),
   }
   return {
+    member,
     config,
     name,
     profile,

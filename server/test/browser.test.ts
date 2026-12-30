@@ -9,7 +9,7 @@ process.env.TIMIFI_DATA = mkdtempSync(join(tmpdir(), 'timifi-web-'))
 process.env.TIMIFI_ENV = 'personal'
 for (const key of ['DATABASE_URL', 'TIMIFI_DB', 'NODE_ENV', 'TIMIFI_CONFIG', 'TIMIFI_BROWSER'])
   delete process.env[key]
-const { manual, browserAnswer, browser } = await import('../browser.ts')
+const { manual, browserAnswer, browser, requestedSites, siteHandoff } = await import('../browser.ts')
 const { init, closeDb, rows } = await import('../db.ts')
 const { save, context } = await import('../config.ts')
 const { defaults } = await import('../preferences.ts')
@@ -18,6 +18,50 @@ const room = randomUUID(),
   id = 'a'.repeat(32),
   rev = 'b'.repeat(32)
 const origin = 'https://example.org'
+test('a named login destination wins over history, current page and model suggestions', () => {
+  const prompt = 'سایت my.example.org رو باز کن تا لاگین کنم'
+  const current = { state: 'connected', origin: 'https://www.example.com' }
+  const reply: Result = {
+    action: 'browser',
+    target: 'manage',
+    argumentsJson: '{"url":"https://www.example.com/"}',
+    changes: null,
+    text: '',
+    openSettings: false,
+  }
+  assert.deepEqual(requestedSites(prompt), ['https://my.example.org/'])
+  for (const target of ['manage', 'open', 'read']) {
+    const result = siteHandoff(prompt, { ...reply, target }, current)
+    assert.ok(result && 'browserTarget' in result)
+    assert.equal(result.browserTarget, 'https://my.example.org/')
+  }
+  assert.deepEqual(requestedSites('لطفاً «https://My.Example.org/path» رو باز کن.'), [
+    'https://my.example.org/path',
+  ])
+  for (const v of [
+    'test@example.com',
+    'https://x.local/',
+    'https://example.org/auth?token=value',
+    '127.0.0.1',
+    'https://other.example.com@localhost',
+    'http://abc.net/',
+  ]) {
+    assert.deepEqual(requestedSites(v), [])
+  }
+  assert.equal(
+    siteHandoff(
+      'در example.org چه خبر است؟',
+      { ...reply, target: 'read' },
+      { origin, state: 'connected' },
+    ),
+    undefined,
+  )
+  assert.equal(siteHandoff('example.org و example.com رو باز کن', reply, current)?.browserOpen, false)
+  assert.equal(
+    siteHandoff('سایت example.org رو باز نکن', { ...reply, action: 'none' }, current),
+    undefined,
+  )
+})
 test('client operations never impersonate an agent, owner, or device', () => {
   for (const op of ['execute', 'read', 'status', 'visit', 'logout', 'prune'])
     assert.equal(manual.safeParse({ room, op }).success, false)
@@ -172,4 +216,11 @@ test('personal browser access, step-scoped decision and agent isolation', async 
   assert.equal((await post(path, { approve: true, version }, token)).statusCode, 200)
   await rows("UPDATE jobs SET status='review',until_at=? WHERE id=?", stamp + 310000, job)
   assert.equal((await post(path, { approve: true, version }, token)).statusCode, 409)
+  await rows(
+    "UPDATE jobs SET status='done',pending=NULL,payload=?,output=? WHERE id=?",
+    JSON.stringify({ kind: 'text', text: 'my.example.org رو باز کن تا لاگین کنم' }),
+    JSON.stringify({ text: 'مرورگر را باز کن', browserOpen: true, blocks: [] }),
+    job,
+  )
+  assert.equal((await get()).json().output.browserTarget, 'https://my.example.org/')
 })

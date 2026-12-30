@@ -1,24 +1,26 @@
 import React, { useState, useRef, useEffect, useContext } from 'react'
 import {
-  Modal,
   View,
   Pressable,
   TextInput,
   Switch,
+  Modal,
+  KeyboardAvoidingView,
   Image,
   ScrollView,
   Platform,
-  KeyboardAvoidingView,
   ActivityIndicator,
   useWindowDimensions,
   AppState,
   Keyboard,
   StyleSheet,
 } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg'
+import { Layout, Pane, ui, muted, ok, red, ltr } from './SettingsUI'
 import { T, Btn, Icon, s, ink, edge, dim, paper } from './kit'
 import { Accent } from './identity'
 import { api, fa } from './net'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 type State = {
   live: boolean
   shared: boolean
@@ -34,13 +36,92 @@ type State = {
   keyboard?: string
   saved: { origin: string; until: number }[]
 }
-type Props = { token: string; room: string; close: () => void; status: (host: string) => void }
+type Props = {
+  days: string
+  requested?: string
+  back?: () => void
+  token: string
+  room: string
+  close: () => void
+  status: (host: string) => void
+}
 const domain = (url: string) => url.replace(/^https:\/\//, '')
-export function Browser({ token, room, close, status }: Props) {
+export function BrowserWindow(props: Props) {
+  const { width, height } = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+  const desktop = width >= 740 && height >= 540
+  const navigateBack = useRef<undefined | (() => void)>(undefined)
+  const [keyboard, set] = useState(0)
+  useEffect(() => {
+    if (Platform.OS !== 'web') return
+    const v = window.visualViewport
+    const resize = () =>
+      set(v && v.scale === 1 ? Math.max(0, window.innerHeight - v.height - v.offsetTop) : 0)
+    resize()
+    v?.addEventListener('resize', resize)
+    return () => v?.removeEventListener('resize', resize)
+  }, [])
+  return (
+    <Modal
+      transparent
+      animationType={desktop ? 'fade' : 'slide'}
+      onRequestClose={() => {
+        ;(navigateBack.current || props.close)()
+      }}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
+        style={{
+          flex: 1,
+          paddingBottom: keyboard,
+          direction: 'ltr',
+          alignItems: 'center',
+          justifyContent: desktop ? 'center' : 'flex-end',
+          backgroundColor: '#16162E64',
+        }}
+      >
+        <Pressable
+          accessibilityLabel="بازگشت به گفتگو"
+          style={StyleSheet.absoluteFill}
+          onPress={props.close}
+        />
+        <Layout.Provider
+          value={{
+            desktop,
+            pad: desktop ? 26 : width < 360 ? 14 : 19,
+            close: props.close,
+            navigateBack,
+            closeLabel: 'بستن مرورگر',
+          }}
+        >
+          <View
+            style={{
+              width: desktop ? Math.min(734, width - 48) : '100%',
+              height: desktop ? Math.min(738, height - 56) : height - insets.top - 14,
+              maxHeight: '100%',
+              backgroundColor: 'white',
+              overflow: 'hidden',
+              borderRadius: desktop ? 27 : 0,
+              borderTopLeftRadius: 26,
+              borderTopRightRadius: 26,
+              paddingBottom: desktop ? 0 : insets.bottom,
+              paddingHorizontal: desktop ? 0 : Math.max(insets.left, insets.right),
+            }}
+          >
+            <Browser {...props} />
+          </View>
+        </Layout.Provider>
+      </KeyboardAvoidingView>
+    </Modal>
+  )
+}
+function Browser({ requested, back, token, room, close, status, days }: Props) {
   const color = useContext(Accent)
-  const { width, height } = useWindowDimensions(),
-    insets = useSafeAreaInsets()
-  const wide = width >= 800
+  const { width, height } = useWindowDimensions()
+  const { desktop: wide, pad } = useContext(Layout)
+  const [switching, chooseSite] = useState(false)
+  const [focused, focus] = useState(false)
+  const [inner, measure] = useState(0)
   const [state, set] = useState<State>(),
     [url, type] = useState(''),
     [error, fail] = useState('')
@@ -91,7 +172,7 @@ export function Browser({ token, room, close, status }: Props) {
       api<State>('browser', token, { room, ...body }, undefined, controller.signal)
     try {
       const prev = latest.current
-      const meta = ['info', 'open', 'forget'].includes(op)
+      const meta = ['info', 'open', 'forget', 'navigate'].includes(op)
         ? {}
         : ['frame', 'stop', 'claim'].includes(op)
           ? { id: prev?.id }
@@ -104,7 +185,9 @@ export function Browser({ token, room, close, status }: Props) {
       })
       if (controller.signal.aborted) return
       if (quiet && result.stamp && result.stamp === prev?.stamp) result.image = prev.image
-      if (op === 'claim') {
+      if (op === 'claim' || op === 'navigate') {
+        chooseSite(false)
+        type('')
         sync(result)
         manual(true)
         result = await request({ op: 'frame', id: result.id })
@@ -112,7 +195,9 @@ export function Browser({ token, room, close, status }: Props) {
       if (!alive.current || controller.signal.aborted) return
       sync(result)
       if (op === 'stop' || op === 'open') {
+        chooseSite(false)
         manual(false)
+        list.current?.scrollTo({ y: 0, animated: false })
         save(false)
         type('')
       }
@@ -122,6 +207,7 @@ export function Browser({ token, room, close, status }: Props) {
       }
     } catch (e) {
       if (!alive.current || controller.signal.aborted) return
+      if (op === 'navigate') manual(false)
       fail(e instanceof Error ? e.message : 'دوباره امتحان کن.')
       if (op !== 'info') {
         try {
@@ -144,7 +230,11 @@ export function Browser({ token, room, close, status }: Props) {
   }
   useEffect(() => {
     alive.current = true
-    void run('info')
+    if (requested) {
+      type(requested)
+      chooseSite(true)
+      void run('navigate', { url: requested, mobile })
+    } else void run('info')
     const update = () => {
       const showing =
         AppState.currentState !== 'background' &&
@@ -180,11 +270,18 @@ export function Browser({ token, room, close, status }: Props) {
     Keyboard.dismiss()
     const target = address.trim()
     if (target)
-      void run('open', {
+      void run(switching ? 'navigate' : 'open', {
         url: /^[a-z]+:\/\//i.test(target) ? target : 'https://' + target,
         mobile,
         restore,
       })
+  }
+  function conceal() {
+    abort.current?.abort()
+    manual(false)
+    clear()
+    if (state) sync({ ...state, image: undefined, keyboard: '' })
+    list.current?.scrollTo({ y: 0, animated: false })
   }
   const enter = () => {
     if (!input || busy) return
@@ -195,20 +292,25 @@ export function Browser({ token, room, close, status }: Props) {
     void run('scroll', { dy: Math.max(-1500, Math.min(1500, Math.round(dy))) })
   const host = domain(state?.origin || '')
   const view = show && active && !!state?.live
-  const wideView = view && wide
+
+  const maxW = inner || Math.max(240, (wide ? Math.min(975, width - 72) - 255 : width) - 2 * pad)
+  const wideView = view && maxW >= 590 && state.width < state.height
+  const available = wideView ? maxW - 262 : maxW
+  const scale = state?.width
+    ? Math.min(
+        (available - 6) / state.width,
+        Math.max(310, height - (wide ? 302 : 272)) / state.height,
+        1,
+      )
+    : 1
   useEffect(() => {
     if (!view || wideView || !state?.keyboard) return
     const timer = setTimeout(
-      () => list.current?.scrollTo({ y: Math.floor(state.height * scale) + 55, animated: true }),
-      220,
+      () => list.current?.scrollTo({ y: Math.floor(state.height * scale) + 120, animated: true }),
+      230,
     )
     return () => clearTimeout(timer)
   }, [view, wideView, !!state?.keyboard])
-  const maxW = wideView ? Math.min(width - 385, 1080) : Math.min(width - 32, 510)
-  const scale = state?.width
-    ? Math.min(maxW / state.width, Math.max(280, height - (wideView ? 150 : 270)) / state.height, 1)
-    : 1
-  const pad = wide ? 22 : 14
   const hint = (text: string) => <T style={styles.hint}>{text}</T>
   const tool = (icon: string, label: string, go: () => void) => (
     <Btn
@@ -217,14 +319,11 @@ export function Browser({ token, room, close, status }: Props) {
       label={label}
       disabled={busy}
       go={go}
-      style={{ width: 41, minHeight: 41, height: 41 }}
+      style={{ height: 40, minHeight: 40, width: 40, borderWidth: 0, backgroundColor: 'transparent' }}
     />
   )
-  const action = (label: string, icon: string, go: () => void, primary = true, disabled = false) => (
-    <Btn primary={primary} label={label} icon={icon} disabled={busy || disabled} go={go} />
-  )
   const screen = view && state && (
-    <View style={{ alignItems: 'center', gap: 8 }}>
+    <View style={{ alignItems: 'center', gap: 10, minWidth: 0 }}>
       {state.image ? (
         <View
           accessible
@@ -233,6 +332,8 @@ export function Browser({ token, room, close, status }: Props) {
             width: Math.floor(state.width * scale),
             height: Math.floor(state.height * scale),
             backgroundColor: 'white',
+            borderWidth: 1,
+            borderColor: edge,
             overflow: 'hidden',
             borderRadius: 12,
             ...(Platform.OS === 'web' ? ({ touchAction: 'none' } as any) : {}),
@@ -262,20 +363,20 @@ export function Browser({ token, room, close, status }: Props) {
           <ActivityIndicator color={color} />
         </View>
       )}
-      <View style={s.row}>
+      <View style={[s.row, { backgroundColor: muted, borderRadius: 24, gap: 5, padding: 3 }]}>
         {tool('back', 'بازگشت در سایت', () => void run('back'))}
         {tool('retry', 'تازه‌سازی سایت', () => void run('reload'))}
         {tool('up', 'بالای صفحه', () => scroll(-455))}
         {tool('down', 'پایین صفحه', () => scroll(455))}
-        {tool('find', 'به‌روزرسانی تصویر', () => void run('frame'))}
+        {tool('eye', 'به‌روزرسانی تصویر', () => void run('frame'))}
       </View>
     </View>
   )
 
   const controls = state?.live && (
-    <View style={{ gap: 12, width: wideView ? 300 : '100%', maxWidth: 500, alignSelf: 'center' }}>
+    <View style={{ gap: 15, flex: wideView ? 1 : undefined, minWidth: 0 }}>
       {view && !!state.keyboard && (
-        <View style={[s.card, { borderColor: color + '4D' }]}>
+        <View style={[s.card, { borderColor: color + '4D', padding: 12 }]}>
           <View style={s.row}>
             <Icon name="lock" size={17} />
             <T bold style={{ flex: 1, fontSize: 14 }}>
@@ -322,294 +423,444 @@ export function Browser({ token, room, close, status }: Props) {
           </View>
         </View>
       )}
-      {!view && (
-        <View style={[s.card, { alignItems: 'center', gap: 8, padding: 22 }]}>
-          <View style={[styles.orb, { backgroundColor: color + '12' }]}>
-            <Icon name={state.shared ? 'check' : 'globe'} size={32} />
-          </View>
-          <T bold style={styles.title}>
-            {state.locked
-              ? 'باز در دستگاه دیگر'
-              : state.other
-                ? 'متصل به گفتگوی دیگر'
-                : state.shared
-                  ? 'متصل به همین گفتگو'
-                  : 'سایت باز است'}
-          </T>
-          {hint(
-            state.locked
-              ? 'برای باز کردن صفحهٔ دیگری، ابتدا این نشست را پایان بده.'
-              : state.shared
-                ? 'در گفتگو بگو چه می‌خواهی. برای دیدن سایت و انجام کارهای شخصی، کنترل را بگیر.'
-                : state.other
-                  ? 'گرفتن کنترل، دسترسی گفتگوی قبلی را قطع می‌کند.'
-                  : 'برای خواندن صفحه نیازی به نمایش تصویر نیست. اگر باید وارد حساب شوی، کنترل صفحه را بگیر.',
-          )}
-        </View>
-      )}
+
       {!state.locked && (
         <>
-          {view ? (
-            <>
-              {hint(
-                'فقط خودت صفحه را کنترل می‌کنی. ورودی از سرور تیمیفی به سایت می‌رسد و به چت نمی‌رود. قبل از ورود، دامنه را بررسی کن.',
-              )}
-              {action(
-                'پنهان کردن صفحه',
-                'down',
-                () => {
-                  abort.current?.abort()
-                  manual(false)
-                  clear()
-                  sync({ ...state, image: undefined, keyboard: '' })
-                },
-                false,
-              )}
-            </>
-          ) : (
-            action('ورود یا کنترل دستی', 'globe', () => void run('claim'), !state.shared)
-          )}
-          {!state.other && !state.shared ? (
-            <View style={[s.card, { gap: 10 }]}>
-              <View style={s.row}>
-                <T bold style={{ fontSize: 14, flex: 1 }}>
-                  ذخیرهٔ ورود تا ۷ روز
-                </T>
-                <Switch
-                  value={remember}
-                  onValueChange={save}
-                  accessibilityLabel="ذخیرهٔ ورود"
-                  trackColor={{ true: color }}
-                />
-              </View>
-              {remember &&
-                hint('کوکی‌ها و داده‌های ورود این سایت به‌صورت رمزگذاری‌شده روی سرور نگهداری می‌شوند.')}
-              {hint('با اتصال، متن و گزینه‌های این سایت در اختیار دستیار همین گفتگو قرار می‌گیرد.')}
-              {action(
-                'اتصال به گفتگو',
-                'chat',
-                () => void run('share', { remember }),
-                true,
-                !host || !!input,
-              )}
+          {view && (
+            <View style={[s.row, { alignItems: 'flex-start', gap: 8 }]}>
+              <Icon name="shield" size={18} color={ok} />
+              <T style={[styles.hint, { flex: 1 }]}>
+                کنترل با توست. ورودی‌ها از سرور تیمیفی به سایت می‌رسند و وارد چت نمی‌شوند. دامنه را بررسی
+                کن.
+              </T>
             </View>
-          ) : (
-            state.shared && action('بازگشت به گفتگو', 'chat', finish)
           )}
+          {!view && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="ورود یا کنترل دستی"
+              disabled={busy}
+              onPress={() => void run('claim')}
+              style={({ pressed }) => [
+                s.row,
+                styles.tile,
+                { backgroundColor: pressed ? muted : 'white' },
+              ]}
+            >
+              <View style={[styles.glyph, { backgroundColor: color + '10' }]}>
+                <Icon name="cursor" size={22} />
+              </View>
+              <View style={{ flex: 1, gap: 3 }}>
+                <T bold style={ui.title}>
+                  ورود یا کنترل دستی
+                </T>
+                {hint(
+                  state.shared || state.other
+                    ? 'کنترل از دستیار به تو منتقل می‌شود.'
+                    : 'برای ورود به حساب، خودت صفحه را ببین.',
+                )}
+              </View>
+              <Icon name="next" color={dim} size={18} />
+            </Pressable>
+          )}
+          {!state.shared && !state.other && (
+            <>
+              <View style={{ gap: 8, paddingHorizontal: 3 }}>
+                <View style={s.row}>
+                  <Icon name="lock" color={dim} size={18} />
+                  <T style={{ flex: 1, fontSize: 14 }}>ذخیرهٔ ورود تا {fa(days)} روز</T>
+                  <Switch
+                    value={remember}
+                    onValueChange={save}
+                    accessibilityLabel="ذخیرهٔ ورود"
+                    trackColor={{ true: color, false: '#C8CBD8' }}
+                  />
+                </View>
+                {remember &&
+                  hint('کوکی‌ها و داده‌های ورود این سایت به‌صورت رمزگذاری‌شده روی سرور ذخیره می‌شوند.')}
+              </View>
+              <View style={{ gap: 9 }}>
+                <Btn
+                  label="اتصال به گفتگو"
+                  icon="chat"
+                  primary
+                  disabled={busy || !host || !!input}
+                  style={{ minHeight: 51 }}
+                  go={() => void run('share', { remember })}
+                />
+                <T style={[styles.hint, { textAlign: 'center' }]}>
+                  با اتصال، دستیار در همین گفتگو متن و گزینه‌های صفحه را می‌بیند.
+                </T>
+              </View>
+            </>
+          )}
+          {state.shared && <Btn label="بازگشت به گفتگو" icon="chat" primary go={finish} />}
         </>
       )}
       {confirm === 'stop' ? (
-        <View style={s.row}>
-          <Btn
-            label="بستن نشست"
-            color="#B23945"
-            go={() => void run('stop')}
-            disabled={busy}
-            style={{ flex: 1 }}
-          />
-          <Btn label="انصراف" go={() => ask('')} />
+        <View style={{ gap: 8 }}>
+          <T style={styles.hint}>همهٔ صفحه‌های این نشست بسته شوند؟</T>
+          <View style={s.row}>
+            <Btn
+              label="بستن نشست"
+              color={red}
+              go={() => void run('stop')}
+              disabled={busy}
+              style={{ flex: 1 }}
+            />
+            <Btn label="انصراف" go={() => ask('')} />
+          </View>
         </View>
       ) : (
-        <Btn
-          label="پایان نشست"
-          icon="off"
-          disabled={busy}
-          color="#A43D4A"
-          go={() => ask('stop')}
-          style={{ backgroundColor: 'transparent', borderWidth: 0 }}
-        />
+        <View
+          style={[
+            s.row,
+            {
+              borderTopWidth: 1,
+              borderColor: edge,
+              paddingTop: 9,
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+            },
+          ]}
+        >
+          {!state.locked && !state.other && (
+            <Btn
+              icon={view ? 'down' : 'plus'}
+              label={view ? 'پنهان کردن' : 'سایت دیگر'}
+              go={
+                view
+                  ? conceal
+                  : () => {
+                      type('')
+                      chooseSite(true)
+                      fail('')
+                    }
+              }
+              disabled={busy}
+              style={styles.plain}
+            />
+          )}
+          <Btn
+            label="پایان نشست"
+            icon="off"
+            color={red}
+            disabled={busy}
+            go={() => ask('stop')}
+            style={styles.plain}
+          />
+        </View>
       )}
     </View>
   )
+  const cancelSwitch = () => {
+    chooseSite(false)
+    type('')
+    fail('')
+  }
+  const goBack = view ? conceal : switching && state?.live ? cancelSwitch : back
+  const small = maxW < 370
+  const opening = switching || !state?.live
+  const phase = state?.locked
+    ? 'باز در دستگاه دیگر'
+    : state?.other
+      ? 'متصل به گفتگوی دیگر'
+      : state?.shared
+        ? 'متصل به همین گفتگو'
+        : 'سایت باز است'
   return (
-    <Modal transparent animationType={wide ? 'fade' : 'slide'} onRequestClose={finish}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
-        style={{
-          flex: 1,
-          backgroundColor: '#15172955',
-          justifyContent: 'center',
-          alignItems: 'center',
-          padding: wide ? 18 : 0,
-        }}
+    <Pane title="مرورگر من" back={goBack} busy={busy} error={error} scrollRef={list}>
+      <View
+        onLayout={(e) => measure(e.nativeEvent.layout.width)}
+        style={{ width: '100%', gap: wide ? 21 : 17 }}
       >
-        <View
-          style={{
-            backgroundColor: paper,
-            width: '100%',
-            maxWidth: wideView ? 1450 : 558,
-            borderRadius: wide ? 26 : 0,
-            maxHeight: '100%',
-            flex: wide ? undefined : 1,
-            paddingTop: wide ? 12 : insets.top + 6,
-            paddingBottom: wide ? 0 : insets.bottom,
-          }}
-        >
-          <View style={[s.row, { paddingHorizontal: pad, paddingBottom: 9 }]}>
-            <View style={{ backgroundColor: color + '11', borderRadius: 14, padding: 10 }}>
-              <Icon name={host ? 'lock' : 'globe'} size={22} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <T bold style={{ fontSize: 17 }}>
-                مرورگر من
-              </T>
-              {host ? (
-                <T selectable style={[s.sub, styles.ltr]}>
-                  {host}
-                </T>
-              ) : (
-                <T style={s.sub}>بسته شدن خودکار پس از ۱۰ دقیقه بی‌کاری</T>
-              )}
-            </View>
-            {busy && <ActivityIndicator color={color} />}
-            <Btn round label="بازگشت به گفتگو" icon="close" go={finish} />
-          </View>
-          <ScrollView
-            ref={list}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ padding: pad, gap: 15 }}
-            style={{ flexShrink: 1 }}
-          >
-            {!!error && (
-              <Pressable
-                style={[s.row, { backgroundColor: '#FCEFEA', padding: 12, borderRadius: 14 }]}
-                onPress={() => void run(view ? 'frame' : 'info')}
-              >
-                <Icon name="retry" size={19} color="#A23F26" />
-                <T style={{ flex: 1, fontSize: 14, color: '#8F3824' }}>{error}</T>
-              </Pressable>
-            )}
-            {!state && !busy && action('بررسی اتصال', 'retry', () => void run('info'))}
-            {state && !state.live && (
+        {!state && (
+          <View style={{ paddingVertical: 56, gap: 16, alignItems: 'center' }}>
+            {busy ? (
               <>
-                <View style={[s.card, { padding: 19, gap: 15 }]}>
-                  <T bold style={{ fontSize: 18 }}>
-                    کدام سایت را باز کنم؟
-                  </T>
-                  <TextInput
-                    style={[s.field, styles.ltr, { textAlign: 'left', backgroundColor: paper }]}
-                    placeholder="example.com"
-                    placeholderTextColor={dim}
-                    autoCorrect={false}
-                    autoCapitalize="none"
-                    autoComplete="off"
-                    keyboardType="url"
-                    value={url}
-                    onChangeText={type}
-                    maxLength={1200}
-                    accessibilityLabel="نشانی سایت"
-                    returnKeyType="go"
-                    onSubmitEditing={() => connect(url)}
-                  />
-                  <View
-                    style={{
-                      ...s.row,
-                      gap: 4,
-                      backgroundColor: '#F1F2F7',
-                      padding: 4,
-                      borderRadius: 13,
-                    }}
+                <ActivityIndicator color={color} />
+                <T style={ui.hint}>
+                  {requested ? 'در حال باز کردن ' + domain(requested) : 'در حال اتصال به مرورگر'}
+                </T>
+              </>
+            ) : (
+              <Btn label="بررسی اتصال" icon="retry" go={() => void run('info')} />
+            )}
+          </View>
+        )}
+        {state && opening && (
+          <>
+            <View
+              style={[
+                s.row,
+                styles.hero,
+                { backgroundColor: color + '0D', paddingHorizontal: small ? 15 : 24 },
+              ]}
+            >
+              <View style={{ flex: 1, gap: 7 }}>
+                <T bold style={{ fontSize: small ? 18 : 22, lineHeight: 34 }}>
+                  {state.live ? 'سایت دیگری باز کن' : 'کدام سایت را باز کنم؟'}
+                </T>
+                <T style={{ fontSize: small ? 13 : 14, color: dim, lineHeight: 23 }}>
+                  {state.live
+                    ? 'صفحهٔ قبلی در این نشست می‌ماند.'
+                    : 'دستیار صفحه را می‌خواند. هر وقت خواستی خودت کنترل را بگیر.'}
+                </T>
+              </View>
+              <BrowserArt tint={color} size={small ? 92 : maxW < 490 ? 116 : 160} />
+            </View>
+            <View style={{ gap: 12 }}>
+              <T bold style={ui.title}>
+                نشانی سایت
+              </T>
+              <View
+                style={[
+                  styles.inputRow,
+                  { borderColor: focused ? color : edge, backgroundColor: focused ? 'white' : paper },
+                ]}
+              >
+                <Icon name="lock" size={18} color={focused ? color : dim} />
+                <TextInput
+                  accessibilityLabel="نشانی سایت"
+                  keyboardType="url"
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  maxLength={1200}
+                  style={[
+                    ltr,
+                    { flex: 1, color: ink, fontSize: 16, minWidth: 0, height: 53, paddingHorizontal: 0 },
+                    Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {},
+                  ]}
+                  placeholder="example.com"
+                  placeholderTextColor="#9095A8"
+                  value={url}
+                  onFocus={() => focus(true)}
+                  onBlur={() => focus(false)}
+                  returnKeyType="go"
+                  onChangeText={type}
+                  onSubmitEditing={() => connect(url)}
+                />
+                {!!url && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="پاک کردن نشانی"
+                    hitSlop={9}
+                    onPress={() => type('')}
                   >
-                    {['نمای موبایل', 'نمای دسکتاپ'].map((label, i) => (
+                    <Icon name="close" size={17} color={dim} />
+                  </Pressable>
+                )}
+              </View>
+              {!state.live && (
+                <View style={[s.row, { borderRadius: 16, backgroundColor: muted, padding: 5, gap: 5 }]}>
+                  {[true, false].map((phone) => {
+                    const active = mobile === phone,
+                      txt = phone ? 'نمای موبایل' : 'نمای دسکتاپ'
+                    return (
                       <Pressable
-                        key={label}
+                        key={txt}
                         accessibilityRole="button"
-                        accessibilityState={{ selected: mobile === (i === 0) }}
-                        onPress={() => compact(i === 0)}
-                        style={{
-                          flex: 1,
-                          paddingVertical: 8,
-                          borderRadius: 10,
-                          backgroundColor: mobile === (i === 0) ? 'white' : 'transparent',
-                        }}
+                        accessibilityState={{ selected: active }}
+                        onPress={() => compact(phone)}
+                        style={[s.row, styles.segment, active && styles.selected]}
                       >
-                        <T
-                          bold
-                          style={{
-                            fontSize: 13,
-                            color: mobile === (i === 0) ? color : dim,
-                            textAlign: 'center',
-                          }}
-                        >
-                          {label}
+                        <Icon
+                          name={phone ? 'phone' : 'monitor'}
+                          color={active ? color : dim}
+                          size={18}
+                        />
+                        <T bold style={{ fontSize: 13, color: active ? color : dim }}>
+                          {txt}
                         </T>
                       </Pressable>
-                    ))}
-                  </View>
-                  {action('باز کردن سایت', 'globe', () => connect(url), true, !url.trim())}
-                  {hint(
-                    'سایت در مرورگر حساب تو روی سرور باز می‌شود. تصویر فقط با انتخاب کنترل دستی نمایش داده می‌شود.',
-                  )}
+                    )
+                  })}
                 </View>
-                {!!state.saved.length && (
-                  <View style={s.card}>
-                    <T bold>ورودهای ذخیره‌شده</T>
-                    {state.saved.map((v) => (
-                      <View
-                        key={v.origin}
-                        style={[s.row, { borderTopWidth: 1, borderColor: edge, paddingTop: 10 }]}
-                      >
-                        <Pressable
-                          accessibilityRole="button"
-                          disabled={busy}
-                          style={[s.row, { flex: 1 }]}
-                          onPress={() => connect(v.origin, true)}
-                        >
-                          <Icon name="lock" size={18} />
-                          <View style={{ flex: 1 }}>
-                            <T bold style={styles.ltr}>
-                              {domain(v.origin)}
-                            </T>
-                            <T style={s.sub}>
-                              تا {fa(Math.max(1, Math.ceil((v.until - Date.now()) / 86400000)))} روز دیگر
-                            </T>
-                          </View>
-                        </Pressable>
-                        <Btn
-                          label={confirm === v.origin ? 'حذف شود؟' : 'حذف'}
-                          color="#AA3C49"
-                          go={() =>
-                            confirm === v.origin
-                              ? void run('forget', { origin: v.origin })
-                              : ask(v.origin)
-                          }
-                          disabled={busy}
-                          style={{ minHeight: 39 }}
-                        />
+              )}
+            </View>
+            <View style={{ gap: 10 }}>
+              <Btn
+                primary
+                icon={busy ? 'clock' : 'next'}
+                label={busy ? 'در حال اتصال…' : 'باز کردن سایت'}
+                go={() => connect(url)}
+                disabled={busy || !url.trim()}
+                style={{ minHeight: 52, borderRadius: 16 }}
+              />
+              {state.live && (
+                <Btn label="برگشت به صفحهٔ قبلی" go={cancelSwitch} disabled={busy} style={styles.plain} />
+              )}
+            </View>
+            {!state.live && !!state.saved.length && (
+              <View style={{ gap: 10 }}>
+                <T bold style={ui.title}>
+                  ورودهای ذخیره‌شده
+                </T>
+                {state.saved.map((v) => (
+                  <View key={v.origin} style={[s.row, styles.tile, { paddingVertical: 10 }]}>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={busy}
+                      style={[s.row, { flex: 1 }]}
+                      onPress={() => connect(v.origin, true)}
+                    >
+                      <View style={[styles.glyph, { backgroundColor: color + '0D' }]}>
+                        <Icon name="globe" size={19} />
                       </View>
-                    ))}
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <T bold style={styles.ltr} numberOfLines={1}>
+                          {domain(v.origin)}
+                        </T>
+                        <T style={s.sub}>
+                          تا {fa(Math.max(1, Math.ceil((v.until - Date.now()) / 86400000)))} روز دیگر
+                        </T>
+                      </View>
+                    </Pressable>
+                    {confirm === v.origin ? (
+                      <>
+                        <Btn
+                          label="حذف شود؟"
+                          color={red}
+                          go={() => void run('forget', { origin: v.origin })}
+                          disabled={busy}
+                        />
+                        {tool('close', 'انصراف', () => ask(''))}
+                      </>
+                    ) : (
+                      tool('trash', 'حذف ورود ' + domain(v.origin), () => ask(v.origin))
+                    )}
                   </View>
-                )}
-                <View style={[s.row, { paddingHorizontal: 6, alignItems: 'flex-start' }]}>
-                  <Icon name="shield" size={18} color={dim} />
-                  <T style={[styles.hint, { flex: 1 }]}>
-                    فقط سایت‌های عمومی HTTPS را باز کن. رمز و کد تأیید را فقط داخل خود سایت وارد کن. بعضی
-                    سایت‌ها ورود از مرورگر سرور را نمی‌پذیرند.
-                  </T>
-                </View>
-              </>
-            )}
-            {state?.live && (
-              <View
-                style={{
-                  flexDirection: wideView ? 'row-reverse' : 'column',
-                  justifyContent: 'center',
-                  gap: wideView ? 22 : 12,
-                }}
-              >
-                {screen}
-                {controls}
+                ))}
               </View>
             )}
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+            <View style={[s.row, { gap: 8, alignItems: 'flex-start', paddingHorizontal: 3 }]}>
+              <Icon name="shield" color={dim} size={17} />
+              <T style={[styles.hint, { flex: 1 }]}>
+                فقط سایت‌های عمومی HTTPS روی سرور باز می‌شوند. مرورگر پس از ۱۰ دقیقه بی‌کاری بسته می‌شود.
+              </T>
+            </View>
+          </>
+        )}
+        {state && !opening && (
+          <>
+            <View
+              style={[
+                s.row,
+                { borderRadius: 20, padding: 16, gap: 13, backgroundColor: view ? muted : color + '0C' },
+              ]}
+            >
+              <View style={[styles.glyph, { backgroundColor: 'white' }]}>
+                <Icon name={view ? 'lock' : 'globe'} size={23} />
+              </View>
+              <View style={{ flex: 1, gap: 3 }}>
+                <View style={[s.row, { gap: 6 }]}>
+                  <View
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: 4,
+                      backgroundColor: state.locked ? dim : ok,
+                    }}
+                  />
+                  <T style={{ color: state.locked ? dim : ok, fontSize: 13 }}>
+                    {view ? 'کنترل دستی' : phase}
+                  </T>
+                </View>
+                <T bold selectable style={[styles.ltr, { fontSize: 17 }]}>
+                  {host || 'در حال بارگذاری…'}
+                </T>
+              </View>
+              {view && tool('down', 'پنهان کردن صفحه', conceal)}
+            </View>
+            {state.locked &&
+              hint('کنترل صفحه با دستگاه دیگری است. برای شروع دوباره، نشست را پایان بده.')}
+            <View
+              style={{
+                flexDirection: wideView ? 'row-reverse' : 'column',
+                alignItems: wideView ? 'flex-start' : 'stretch',
+                gap: 18,
+              }}
+            >
+              {screen}
+              {controls}
+            </View>
+          </>
+        )}
+      </View>
+    </Pane>
+  )
+}
+
+function BrowserArt({ tint, size }: { tint: string; size: number }) {
+  return (
+    <Svg width={size} height={size * 0.84} viewBox="0 0 180 150" accessible={false}>
+      <Defs>
+        <LinearGradient id="ocean" x1="0%" y1="0%" x2="95%" y2="100%">
+          <Stop offset="0%" stopColor={tint} stopOpacity={0.57} />
+          <Stop offset="100%" stopColor={tint} />
+        </LinearGradient>
+      </Defs>
+      <Circle cx="83" cy="77" r="65" fill={tint} opacity={0.065} />
+      <G transform="rotate(-9 90 75)">
+        <Rect x="20" y="32" width="131" height="91" rx="15" fill={tint} opacity=".13" />
+        <Rect
+          x="23"
+          y="25"
+          width="131"
+          height="91"
+          rx="14"
+          fill="white"
+          stroke={tint}
+          strokeOpacity=".32"
+          strokeWidth="1.4"
+        />
+        <Path d="M24 46h129" stroke={tint} strokeOpacity=".19" />
+        {[36, 44, 52].map((x, i) => (
+          <Circle key={x} cx={x} cy="36" r="2.4" fill={tint} opacity={0.9 - i * 0.22} />
+        ))}
+        <Rect x="72" y="33" width="69" height="6" rx="3" fill={tint} opacity=".11" />
+      </G>
+      <Circle cx="89" cy="84" r="37" fill="url(#ocean)" />
+      <G transform="rotate(-18 89 84)" stroke="white" strokeOpacity=".84" strokeWidth="1.6" fill="none">
+        <Ellipse cx="89" cy="84" rx="17" ry="36" />
+        <Path d="M52 84h74M59 62Q89 78 119 62M59 106Q89 90 119 106M89 47v74" />
+      </G>
+      <Path
+        d="M107 91l44 15-18 6 12 15-10 8-12-16-9 14z"
+        stroke="white"
+        strokeWidth="3.8"
+        strokeLinejoin="round"
+        fill="#282241"
+      />
+      <Path d="M147 16q0 12 12 12-12 0-12 12 0-12-12-12 12 0 12-12Z" fill={tint} />
+      <Path d="M33 110q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9Z" fill="#F4A742" />
+      <Circle cx="17" cy="60" r="3" fill={tint} opacity=".5" />
+    </Svg>
   )
 }
 const styles = StyleSheet.create({
-  ltr: { writingDirection: 'ltr', textAlign: 'right' },
-  title: { fontSize: 19, color: ink, textAlign: 'center' },
-  orb: { width: 66, height: 66, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  ltr: { writingDirection: 'ltr', textAlign: 'right', direction: 'ltr' },
+  hero: { borderRadius: 23, gap: 10, paddingVertical: 12, minHeight: 134 },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 16,
+    borderWidth: 1.3,
+    borderRadius: 16,
+  },
+  segment: { flex: 1, borderRadius: 12, justifyContent: 'center', gap: 6, minHeight: 43 },
+  selected: {
+    backgroundColor: 'white',
+    shadowColor: '#22243B',
+    shadowRadius: 5,
+    shadowOpacity: 0.09,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  tile: { borderWidth: 1, borderColor: edge, borderRadius: 19, padding: 15, gap: 12 },
+  glyph: { width: 44, height: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  plain: { borderWidth: 0, paddingHorizontal: 7, backgroundColor: 'transparent' },
   hint: { fontSize: 13, lineHeight: 22, color: dim },
 })

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { address } from './egress.mjs'
 
 export const digest = (s) => createHash('sha256').update(s).digest('hex')
-const week = 7 * 86400000
+const day = 86400000
 
 // Save only first-party session data for an exact origin. No screenshots, passwords,
 // page contents, history, or third-party identity-provider sessions are archived.
@@ -23,16 +23,28 @@ export class Vault {
     for (const file of readdirSync(this.dir)) {
       if (!/^[0-9a-f]{64}-[0-9a-f]{64}\.(bin|tmp)$/.test(file)) continue
       const path = join(this.dir, file)
-      if (file.endsWith('.tmp') || statSync(path).mtimeMs < Date.now() - week)
+      if (file.endsWith('.tmp')) {
         rmSync(path, { force: true })
+        continue
+      }
+      if (statSync(path).mtimeMs > Date.now() - day) continue
+      try {
+        this.read(file.slice(0, 64), file.slice(65, -4))
+      } catch (e) {
+        if (e.message === 'expired') rmSync(path, { force: true })
+      }
     }
   }
   get(owner, key) {
+    return this.read(digest(owner), key)
+  }
+  read(ownerHash, key) {
+    if (!/^[0-9a-f]{64}$/.test(ownerHash)) throw Error('address')
     if (!/^[0-9a-f]{64}$/.test(key)) throw Error('address')
-    const file = join(this.dir, digest(owner) + '-' + key + '.bin')
+    const file = join(this.dir, ownerHash + '-' + key + '.bin')
     const bytes = readFileSync(file)
     const c = createDecipheriv('aes-256-gcm', this.key, bytes.subarray(0, 12))
-    c.setAAD(Buffer.from(digest(owner) + key))
+    c.setAAD(Buffer.from(ownerHash + key))
     c.setAuthTag(bytes.subarray(12, 28))
     const data = JSON.parse(Buffer.concat([c.update(bytes.subarray(28)), c.final()]).toString())
     if (digest(data.origin) !== key || data.until <= Date.now()) throw Error('expired')
@@ -51,7 +63,8 @@ export class Vault {
         }
       })
   }
-  put(owner, origin, state) {
+  put(owner, origin, state, days = 7) {
+    if (![1, 7, 30].includes(days)) throw Error('limit')
     const u = address(origin)
     if (u.origin !== origin) throw Error('address')
     const cookies = state.cookies.filter(
@@ -70,7 +83,7 @@ export class Vault {
       }))
     if (!cookies.length && !origins.some((v) => v.localStorage.length)) throw Error('empty')
     const data = Buffer.from(
-      JSON.stringify({ origin, until: Date.now() + week, state: { cookies, origins } }),
+      JSON.stringify({ origin, until: Date.now() + days * day, state: { cookies, origins } }),
     )
     if (data.length > 1500000) throw Error('limit')
     const list = this.list(owner)

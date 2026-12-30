@@ -5,6 +5,9 @@ import * as Crypto from 'expo-crypto'
 import { File } from 'expo-file-system'
 export const uuid = () => Crypto.randomUUID()
 export type Options = {
+  browserDays: '1' | '7' | '30'
+  assistantName: string
+  assistantTitle: string
   accent: 'iris' | 'blue' | 'jade' | 'rose' | 'graphite'
   fontSize: 'small' | 'medium' | 'large'
   enterToSend: boolean
@@ -37,6 +40,7 @@ export type McpLink = {
 }
 export type McpRegistry = { revision: number; links: McpLink[] }
 export type User = {
+  member?: boolean
   preferences?: Preferences
   store: string
   assistant: string
@@ -64,6 +68,7 @@ export type Job = {
     notification?: boolean
     openSettings?: boolean
     browserOpen?: boolean
+    browserTarget?: string
     mcpOpen?: McpPage
     settingsChange?: { revision: number; undo: Partial<Options> }
   } | null

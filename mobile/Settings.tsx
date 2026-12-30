@@ -2,6 +2,8 @@ import React, { useRef, useState, useContext, useEffect } from 'react'
 import {
   View,
   Pressable,
+  TextInput,
+  Keyboard,
   Switch,
   Modal,
   StyleSheet,
@@ -15,6 +17,8 @@ import { Accent, colors, Brand, heading } from './identity'
 import { T, Btn, s, Icon, dim, edge, ink } from './kit'
 import { Pane, Layout, Glyph, Choice, Surface, Notice, amber, muted, ui, red } from './SettingsUI'
 import { Connections } from './Connections'
+import { Sessions } from './Sessions'
+import { Usage } from './Usage'
 import { Access } from './Access'
 import { Review } from './Review'
 import { settingsLayout } from './permissionRules'
@@ -22,7 +26,9 @@ import { fa, type Job, type McpPage, type Options } from './net'
 
 const colorsFa = { iris: 'بنفش', blue: 'آبی', jade: 'یشمی', rose: 'صورتی', graphite: 'ذغالی' }
 const nav = {
-  browser: { label: 'مرورگر من', hint: 'ورود به سایت‌ها و اتصال به گفتگو', icon: 'globe' },
+  identity: { label: 'دستیار من', hint: 'نام و عنوان دستیار', icon: 'sparkle' },
+  sessions: { label: 'مدیریت نشست‌ها', hint: 'دستگاه‌ها و ورودهای مرورگر', icon: 'monitor' },
+  usage: { label: 'مصرف · Usage', hint: 'توکن‌های ورودی و خروجی', icon: 'usage' },
   connections: { label: 'اتصال‌های MCP', hint: 'سرویس‌ها و دسترسی ابزارها', icon: 'plug' },
   pending: { label: 'درخواست‌های تأیید', hint: 'بررسی و تأیید یا رد درخواست‌ها', icon: 'shield' },
   appearance: { label: 'ظاهر برنامه', hint: 'رنگ دستیار و اندازهٔ نوشته‌ها', icon: 'palette' },
@@ -32,14 +38,16 @@ const nav = {
 type Section = keyof typeof nav
 const sections = Object.keys(nav) as Section[]
 type Props = {
-  browser: () => void
+  room: string
+  status: (host: string) => void
+  revision: number
   token: string
   initial?: McpPage
   start?: Section
   values: Options
   close: () => void
   logout: () => void
-  save: (patch: Partial<Options>) => void
+  save: (patch: Partial<Options>, revision?: number) => Promise<boolean>
   saving: boolean
   error: string
   reviews: Job[]
@@ -52,7 +60,9 @@ type Props = {
 }
 function menuColor(section: Section) {
   return {
-    browser: '#08768D',
+    identity: '#6550D9',
+    sessions: '#08768D',
+    usage: '#4565CA',
     connections: '#6944CE',
     pending: '#B36A0C',
     appearance: '#CE4679',
@@ -61,12 +71,14 @@ function menuColor(section: Section) {
   }[section]
 }
 function Navigation({
+  values,
   current,
   open,
   count,
   desktop,
 }: {
   current: Section
+  values: Options
   open: (k: Section) => void
   count: number
   desktop: boolean
@@ -98,10 +110,12 @@ function Navigation({
           <Brand size={34} />
         </View>
         <View style={{ flex: 1 }}>
-          <T bold style={{ fontSize: 18 }}>
-            {desktop ? 'تنظیمات' : 'تیمیفی شخصی'}
+          <T numberOfLines={1} bold style={{ fontSize: 18 }}>
+            {values.assistantName || 'تیمیفی'}
           </T>
-          <T style={s.sub}>{desktop ? 'تیمیفی شخصی' : 'دستیار شخصی تو'}</T>
+          <T numberOfLines={1} style={s.sub}>
+            {values.assistantTitle || 'دستیار شخصی'}
+          </T>
         </View>
       </View>
       {sections.map((key) => {
@@ -217,7 +231,7 @@ function Preferences({
           accessibilityLabel={title}
           value={values[key]}
           disabled={saving}
-          onValueChange={(v) => save({ [key]: v })}
+          onValueChange={(v) => void save({ [key]: v })}
           trackColor={{ true: accent, false: '#DDDFEA' }}
           thumbColor="white"
           {...(Platform.OS === 'web' ? { activeThumbColor: 'white' } : {})}
@@ -336,14 +350,151 @@ function Preferences({
     </>
   )
 }
+function AssistantProfile({
+  values,
+  revision,
+  save,
+  saving,
+  back,
+  error,
+}: Pick<Props, 'values' | 'revision' | 'save' | 'saving' | 'error'> & { back?: () => void }) {
+  const accent = useContext(Accent)
+  const titleRef = useRef<React.ComponentRef<typeof TextInput>>(null)
+  const [draft, edit] = useState<{ name: string; title: string; revision: number }>()
+  const [saved, mark] = useState(false)
+  const [focus, selectField] = useState('')
+  const original = {
+    name: values.assistantName || 'تیمیفی',
+    title: values.assistantTitle || 'دستیار شخصی',
+    revision,
+  }
+  const current = draft || original
+  const name = current.name.trim() || 'تیمیفی',
+    title = current.title.trim() || 'دستیار شخصی'
+  const dirty = original.name !== name || original.title !== title
+  const conflict = dirty && draft && draft.revision !== revision
+  const update = (next: typeof original) => {
+    edit(next)
+    mark(false)
+  }
+  async function commit() {
+    if (!dirty || saving || conflict) return
+    Keyboard.dismiss()
+    if (await save({ assistantName: name, assistantTitle: title }, current.revision)) {
+      edit(undefined)
+      mark(true)
+    }
+  }
+  const field = (key: 'name' | 'title', label: string, max: number, placeholder: string) => (
+    <View style={{ gap: 7 }}>
+      <View style={s.row}>
+        <T bold style={{ flex: 1, fontSize: 14 }}>
+          {label}
+        </T>
+        <T style={[s.sub, { writingDirection: 'ltr' }]}>{fa(current[key].length + ' / ' + max)}</T>
+      </View>
+      <TextInput
+        ref={key === 'title' ? titleRef : undefined}
+        value={current[key]}
+        placeholder={placeholder}
+        placeholderTextColor={dim}
+        accessibilityLabel={label}
+        onChangeText={(value) => update({ ...current, [key]: value })}
+        maxLength={max}
+        editable={!saving}
+        autoCorrect={false}
+        autoCapitalize="none"
+        onFocus={() => selectField(key)}
+        onBlur={() => selectField('')}
+        style={[
+          ui.field,
+          {
+            borderColor: focus === key ? accent : edge,
+            backgroundColor: focus === key ? 'white' : muted,
+          },
+        ]}
+        returnKeyType={key === 'name' ? 'next' : 'done'}
+        onSubmitEditing={() => (key === 'name' ? titleRef.current?.focus() : void commit())}
+      />
+    </View>
+  )
+  return (
+    <Pane
+      title="دستیار من"
+      back={back}
+      busy={saving}
+      error={
+        conflict
+          ? 'تنظیمات در دستگاه دیگری تغییر کرد. برای دیدن نسخهٔ تازه، «بارگذاری دوباره» را بزن.'
+          : error
+      }
+      notice={saved && !dirty ? 'نام و عنوان دستیار ذخیره شد.' : undefined}
+    >
+      <View
+        style={[
+          s.row,
+          { padding: 21, borderRadius: 23, backgroundColor: accent + '0C', gap: 15, overflow: 'hidden' },
+        ]}
+      >
+        <View
+          style={{
+            width: 70,
+            height: 70,
+            borderRadius: 24,
+            backgroundColor: 'white',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Brand size={56} />
+        </View>
+        <View style={{ flex: 1, gap: 3 }}>
+          <T bold style={{ fontSize: 21 }} numberOfLines={2}>
+            {name}
+          </T>
+          <T style={{ color: dim, fontSize: 14, lineHeight: 23 }} numberOfLines={3}>
+            {title}
+          </T>
+        </View>
+      </View>
+      {field('name', 'نام دستیار', 32, 'تیمیفی')}
+      {field('title', 'عنوان دستیار', 64, 'دستیار شخصی')}
+      <View style={[s.row, { alignItems: 'flex-start' }]}>
+        <Icon name="chat" color={accent} size={18} />
+        <T style={[ui.hint, { flex: 1 }]}>
+          در چت هم می‌توانی بگویی «اسمت نوا باشه و عنوانت همیار روزانه».
+        </T>
+      </View>
+      {conflict ? (
+        <Btn label="بارگذاری دوباره" icon="retry" go={() => edit(undefined)} />
+      ) : (
+        <View style={[s.row, { flexWrap: 'wrap' }]}>
+          <Btn
+            label="ذخیره تغییرات"
+            icon="check"
+            primary
+            style={{ flexGrow: 1, minHeight: 50 }}
+            disabled={saving || !dirty}
+            go={() => void commit()}
+          />
+          <Btn
+            label="پیش‌فرض"
+            icon="undo"
+            style={{ borderWidth: 0, backgroundColor: muted, minHeight: 50 }}
+            disabled={saving || (name === 'تیمیفی' && title === 'دستیار شخصی')}
+            go={() => update({ name: 'تیمیفی', title: 'دستیار شخصی', revision })}
+          />
+        </View>
+      )}
+    </Pane>
+  )
+}
 export function Settings(props: Props) {
   const { initial, close, logout, reviews, busy, decide, store, assistant, refresh } = props
   const { width, height } = useWindowDimensions()
   const { desktop, pad } = settingsLayout(width, height)
   const insets = useSafeAreaInsets()
-  const [section, select] = useState<Section | 'home'>(
-    props.start || (initial ? 'connections' : desktop ? 'connections' : 'home'),
-  )
+  const [section, select] = useState<Section | 'home'>(props.start || (initial ? 'connections' : 'home'))
   const [entry, setEntry] = useState(initial)
   const [connectionVisit, reopen] = useState(0)
   const [confirm, leave] = useState(false)
@@ -368,9 +519,11 @@ export function Settings(props: Props) {
       viewport?.removeEventListener('scroll', resize)
     }
   }, [])
-  const page = section === 'home' && desktop ? 'connections' : section
+  const page = section === 'home' && desktop ? 'identity' : section
+  const [fromAccount, from] = useState(false)
   function go(k: Section | 'home') {
-    if (k === 'browser') return props.browser()
+    Keyboard.dismiss()
+    if (k === 'sessions') from(page === 'account' && !desktop)
     secure(false)
     if (page === 'connections' && k === 'connections') reopen((v) => v + 1)
     setEntry(undefined)
@@ -381,7 +534,8 @@ export function Settings(props: Props) {
   const pending = () => go('pending')
   const navigation = (
     <Navigation
-      current={page === 'home' ? 'connections' : page}
+      values={props.values}
+      current={page === 'home' ? 'identity' : page}
       count={reviews.length}
       open={go}
       desktop={desktop}
@@ -389,6 +543,10 @@ export function Settings(props: Props) {
   )
   function content() {
     if (page === 'home') return <Pane title="تنظیمات">{navigation}</Pane>
+    if (page === 'identity') return <AssistantProfile {...props} back={back} />
+    if (page === 'usage') return <Usage token={props.token} logout={logout} back={back} />
+    if (page === 'sessions')
+      return <Sessions {...props} back={fromAccount ? () => go('account') : back} />
     if (page === 'connections')
       return (
         <Connections
@@ -443,7 +601,7 @@ export function Settings(props: Props) {
             <T style={ui.hint}>{props.voice ? 'فعال' : 'غیرفعال'}</T>
           </View>
           <Btn label="ورود و امنیت" primary icon="fingerprint" go={() => secure(true)} />
-          <Btn label="مرورگر من" icon="globe" go={props.browser} />
+          <Btn label="مدیریت نشست‌ها" icon="monitor" go={() => go('sessions')} />
           <Btn label="به‌روزرسانی دسترسی‌ها" icon="retry" go={refresh} />
           {confirm ? (
             <Notice
@@ -491,7 +649,9 @@ export function Settings(props: Props) {
         {desktop && (
           <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="بستن" onPress={close} />
         )}
-        <Layout.Provider value={{ desktop, pad, close, navigateBack: backRef }}>
+        <Layout.Provider
+          value={{ desktop, pad, close, navigateBack: backRef, closeLabel: 'بستن تنظیمات' }}
+        >
           <View
             style={{
               width: desktop ? Math.min(975, width - (width < 940 ? 32 : 72)) : '100%',

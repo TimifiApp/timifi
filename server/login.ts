@@ -13,6 +13,7 @@ import { z } from 'zod'
 import { one, rows, hash, token } from './db.ts'
 import { context, type Ctx } from './config.ts'
 import { isPersonal } from './personal.ts'
+import { googleLogin, googleAccess } from './google.ts'
 
 const qr = createRequire(import.meta.url)('qrcode') as {
   toDataURL: (uri: string, options: { width: number; margin: number }) => Promise<string>
@@ -78,8 +79,9 @@ const invalidKey = { error: 'تأیید کلید ورود انجام نشد. د�
 export function personalLogin(
   app: FastifyInstance,
   sessions: WeakMap<object, Ctx>,
-  issue: (c: Ctx) => Promise<unknown>,
+  issue: (c: Ctx, req: FastifyRequest) => Promise<unknown>,
   ttl: number,
+  googleKeys?: import('jose').JWTVerifyGetKey,
 ) {
   // Single API process: pending enrolments/challenges are deliberately lost on restart.
   const pending = new Map<string, Challenge>()
@@ -94,6 +96,10 @@ export function personalLogin(
     const c = sessions.get(req)
     if (!c || !isPersonal(c)) throw Error('DENIED')
     return hash(req.headers.authorization!.slice(7))
+  }
+  function account(req: FastifyRequest) {
+    current(req)
+    return sessions.get(req)!
   }
   function prune() {
     const now = Date.now()
@@ -137,18 +143,22 @@ export function personalLogin(
   }
   app.get('/v1/access', async (req) => {
     const session = current(req)
-    const otp = await one('SELECT account FROM personal_otp WHERE account=?', owner().name)
+    const who = account(req)
+    const otp = await one('SELECT account FROM personal_otp WHERE account=?', who.name)
     const keys = await rows(
       'SELECT id,created FROM personal_keys WHERE account=? ORDER BY created',
-      owner().name,
+      who.name,
     )
     return {
       otp: !!otp,
+      google: await googleAccess(who.name),
+      member: who.member,
       keys: keys.map((k) => ({ id: k.id, created: Number(k.created) })),
       recent: await recent(session),
     }
   })
   app.post('/v1/access/setup', async (req, r) => {
+    if (account(req).member) return r.code(403).send(invalidKey)
     const session = current(req)
     prune()
     if (await one('SELECT account FROM personal_otp WHERE account=?', owner().name))
@@ -159,6 +169,7 @@ export function personalLogin(
     return { secret, image: await qr.toDataURL(uri, { width: 400, margin: 4 }) }
   })
   app.post('/v1/access/confirm', async (req, r) => {
+    if (account(req).member) return r.code(403).send(invalidKey)
     const session = current(req)
     const { code } = z.strictObject({ code: otpCode }).parse(req.body)
     const p = setup.get(session)
@@ -188,29 +199,37 @@ export function personalLogin(
     if (!allowed()) return r.code(429).send({ error: 'چند دقیقه بعد دوباره تلاش کن.' })
     const c = owner()
     if (!(await redeem(c.name, code))) return r.code(401).send(unauth)
-    return issue(c)
+    return issue(c, req)
   })
   async function stepUp(req: FastifyRequest) {
     const session = current(req)
     if (await recent(session)) return session
     const code = otpCode.safeParse((req.body as { code?: unknown })?.code)
-    if (!code.success || !allowed() || !(await redeem(owner().name, code.data))) return
+    if (
+      account(req).member ||
+      !code.success ||
+      !allowed() ||
+      !(await redeem(account(req).name, code.data))
+    )
+      return
     fresh.set(session, Date.now() + freshTTL)
     return session
   }
+  googleLogin(app, { origins, issue, current, stepUp, account }, googleKeys)
   app.post('/v1/access/options', async (req, r) => {
     const origin = req.headers.origin
     if (!origin || !origins.has(origin)) return r.code(403).send(invalidKey)
     const session = await stepUp(req)
     if (!session)
       return r.code(403).send({ error: 'کد تازهٔ Authenticator را وارد کن یا دوباره وارد حساب شو.' })
-    const keys = await rows('SELECT id FROM personal_keys WHERE account=?', owner().name)
+    const who = account(req)
+    const keys = await rows('SELECT id FROM personal_keys WHERE account=?', who.name)
     if (keys.length >= 10) return r.code(400).send({ error: 'ابتدا یکی از کلیدهای قبلی را حذف کن.' })
     const options = await generateRegistrationOptions({
       rpName: 'Timifi',
       rpID,
-      userName: 'Timifi Personal',
-      userID: handle,
+      userName: who.member ? 'Timifi ' + who.name.slice(-6) : 'Timifi Personal',
+      userID: who.member ? Buffer.from(hash('timifi.ir/personal/' + who.name), 'hex') : handle,
       timeout: 90000,
       attestationType: 'none',
       authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
@@ -234,7 +253,7 @@ export function personalLogin(
     const saved = await one(
       'INSERT INTO personal_keys(id,account,public_key,counter,created) VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING RETURNING id',
       c.id,
-      owner().name,
+      account(req).name,
       Buffer.from(c.publicKey).toString('base64'),
       c.counter,
       Date.now(),
@@ -246,7 +265,7 @@ export function personalLogin(
     const { id } = z.object({ id: z.string().max(2048) }).parse(req.body)
     if (!(await stepUp(req)))
       return r.code(403).send({ error: 'کد تازهٔ Authenticator لازم است یا دوباره وارد حساب شو.' })
-    await rows('DELETE FROM personal_keys WHERE account=? AND id=?', owner().name, id)
+    await rows('DELETE FROM personal_keys WHERE account=? AND id=?', account(req).name, id)
     return { ok: true }
   })
   app.post('/v1/login/options', async (req, r) => {
@@ -262,9 +281,10 @@ export function personalLogin(
     const { id, response } = proof.parse(req.body)
     const expectedChallenge = consume(id, req, '')
     if (!expectedChallenge) return r.code(401).send(invalidKey)
-    const c = owner()
-    const key = await one('SELECT * FROM personal_keys WHERE account=? AND id=?', c.name, response.id)
+    const key = await one('SELECT * FROM personal_keys WHERE id=?', response.id)
     if (!key) return r.code(401).send(invalidKey)
+    const c = context(key.account)
+    if (!isPersonal(c)) return r.code(401).send(invalidKey)
     const result = await verifyAuthenticationResponse({
       response: response as unknown as Parameters<typeof verifyAuthenticationResponse>[0]['response'],
       expectedChallenge,
@@ -286,6 +306,6 @@ export function personalLogin(
       c.name,
     )
     if (!valid) return r.code(401).send(invalidKey)
-    return issue(c)
+    return issue(c, req)
   })
 }

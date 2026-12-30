@@ -77,6 +77,7 @@ if (import.meta.main) {
     } catch (e) {
       const safe = [
         'busy',
+        'tabs',
         'address',
         'gone',
         'other',
