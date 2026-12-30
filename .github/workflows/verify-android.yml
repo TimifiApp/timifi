@@ -16,6 +16,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           run="${GITHUB_REF_NAME#verify-apk-}"
+          run="${run%%-*}"
           [[ "$run" =~ ^[0-9]+$ ]]
           test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq .path)" = .github/workflows/internal-android.yml
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n timifi-personal-internal
@@ -25,11 +26,25 @@ jobs:
         run: |
           set -e
           sudo chown "$(id -u)" /dev/kvm
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           image='system-images;android-35;google_apis;x86_64'
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'emulator' "$image" > sdk-install.txt
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platform-tools' 'emulator' "$image" > sdk-install.txt
+          adb start-server
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n timifi -k "$image" --device pixel_5
+          if [[ ! -f "$ANDROID_AVD_HOME/timifi.ini" ]]; then
+            ini="$(find "$HOME" "$ANDROID_HOME" "$RUNNER_TEMP" -name timifi.ini -print -quit)"
+            test -n "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds | grep -Fx timifi
           nohup "$ANDROID_HOME/emulator/emulator" @timifi -no-window -gpu swiftshader_indirect -no-audio -no-snapshot -no-boot-anim -camera-back none -camera-front none -memory 2304 > emulator.txt 2>&1 < /dev/null &
+          emulator_pid=$!
           for i in {1..100}; do
+            kill -0 "$emulator_pid"
             if [[ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
             sleep 2
           done
@@ -57,7 +72,7 @@ jobs:
       - name: Diagnostics on this fresh device only
         if: failure()
         run: |
-          tail -15 emulator.txt || true
+          tail -28 emulator.txt || true
           tail -c 1000 sdk-install.txt || true
           timeout 8 adb logcat -d -s ReactNativeJS:E AndroidRuntime:E | tail -35 || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
