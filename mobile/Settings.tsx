@@ -15,6 +15,7 @@ import { Accent, colors, Brand, heading } from './identity'
 import { T, Btn, s, Icon, dim, edge, ink } from './kit'
 import { Pane, Layout, Glyph, Choice, Surface, Notice, amber, muted, ui, red } from './SettingsUI'
 import { Connections } from './Connections'
+import { Access } from './Access'
 import { Review } from './Review'
 import { settingsLayout } from './permissionRules'
 import { fa, type Job, type McpPage, type Options } from './net'
@@ -343,6 +344,7 @@ export function Settings(props: Props) {
   const [entry, setEntry] = useState(initial)
   const [connectionVisit, reopen] = useState(0)
   const [confirm, leave] = useState(false)
+  const [access, secure] = useState(false)
   const backRef = useRef<undefined | (() => void)>(undefined)
   const [keyboard, setKeyboard] = useState(0)
   useEffect(() => {
@@ -365,6 +367,7 @@ export function Settings(props: Props) {
   }, [])
   const page = section === 'home' && desktop ? 'connections' : section
   function go(k: Section | 'home') {
+    secure(false)
     if (page === 'connections' && k === 'connections') reopen((v) => v + 1)
     setEntry(undefined)
     select(k)
@@ -414,6 +417,8 @@ export function Settings(props: Props) {
           )}
         </Pane>
       )
+    if (page === 'account' && access)
+      return <Access token={props.token} back={() => secure(false)} logout={logout} />
     if (page === 'account')
       return (
         <Pane title={nav.account.label} back={back}>
@@ -433,13 +438,14 @@ export function Settings(props: Props) {
             <T style={[ui.title, { flex: 1 }]}>پیام صوتی</T>
             <T style={ui.hint}>{props.voice ? 'فعال' : 'غیرفعال'}</T>
           </View>
+          <Btn label="ورود و امنیت" primary icon="fingerprint" go={() => secure(true)} />
           <Btn label="به‌روزرسانی دسترسی‌ها" icon="retry" go={refresh} />
           {confirm ? (
             <Notice
               color={red}
               icon="logout"
               title="از این دستگاه خارج می‌شی؟"
-              body="برای ورود دوباره کد یک‌بارمصرف لازم داری."
+              body="برای ورود دوباره از کلید ورود یا کد یک‌بارمصرف استفاده کن."
               action={
                 <View style={s.row}>
                   <Btn label="خروج از حساب" color={red} go={logout} />

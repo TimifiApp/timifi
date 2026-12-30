@@ -151,7 +151,11 @@ test('owner registry, real SDK protocol, account isolation, approvals, credentia
     edit({ ...create, revision: 1, id, secret: undefined, auth: 'apiKey' }),
     /MCP_AUTH/,
   )
-  await assert.rejects(edit({ action: 'mode', id, revision: 1, mode: 'auto', tool: 'save' }), /MCP_MODE/)
+  await assert.rejects(
+    edit({ action: 'bulk', id, revision: 1, mode: 'auto', scope: 'readOnly', tools: ['find', 'save'] }),
+    /MCP_SCOPE/,
+  )
+  assert.equal((await registry(ctx)).links[0].tools[0].mode, 'ask')
   await assert.rejects(edit({ action: 'disable', id, revision: 0 }), /MCP_CONFLICT/)
   const decide = (action: Result['action'], target = '', values: object = {}): Result => ({
     action,
@@ -187,8 +191,8 @@ test('owner registry, real SDK protocol, account isolation, approvals, credentia
   assert.equal(publicForm.pending.key, 'mcp.add')
   assert.equal((await registry(ctx)).links.length, 1)
   const trust = await chat([decide('auto', 's1.t2')])
-  assert.equal(trust.pending, undefined)
-  assert.equal(trust.mcpOpen.page, 'detail')
+  assert.equal(trust.pending.key, 'mcp.mode')
+  assert.equal(trust.blocks[0].access.other, 1)
   const ask = decide('call', 's1.t2', { q: 'hello' })
   const pending = await chat([ask])
   assert.equal(calls, 0)
@@ -234,4 +238,65 @@ test('owner registry, real SDK protocol, account isolation, approvals, credentia
   await chat([], del.pending)
   assert.deepEqual(visible(await registry(ctx)).links, [])
   assert.equal(calls, 2)
+  await t.test(
+    'single and bulk auto writes, revision guard, refresh, scope and chat review',
+    async () => {
+      let v = (await registry(ctx)).revision
+      const saved = await edit({ ...create, revision: v++ })
+      const id = saved.links[0].id
+      const group = await chat([decide('bulk', 's1', { scope: 'readOnly', mode: 'auto' })])
+      assert.deepEqual(group.blocks[0].params.tools, ['find'])
+      assert.equal((await registry(ctx)).revision, v)
+      await chat([], group.pending)
+      v++
+      const all = await chat([decide('bulk', 's1', { scope: 'all', mode: 'auto' })])
+      assert.equal(all.blocks[0].access.other, 1)
+      assert.deepEqual(all.blocks[0].params.tools, ['save'])
+      await chat([], all.pending)
+      v++
+      await chat([], all.pending)
+      assert.equal((await registry(ctx)).revision, v)
+      await edit({ action: 'refresh', id, revision: v++ })
+      const written = await chat([ask, decide('none')])
+      assert.equal(written.blocks[0].tool, 'save')
+      assert.equal(calls, 3)
+      await edit({ action: 'mode', id, revision: v++, tool: 'save', mode: 'off' })
+      const bulk = {
+        action: 'bulk',
+        id,
+        scope: 'all',
+        mode: 'ask',
+        revision: v,
+        tools: ['find', 'save'],
+      }
+      await assert.rejects(edit(bulk), /MCP_HIDDEN/)
+      await assert.rejects(edit({ ...bulk, tools: ['find', 'bad'] }), /MCP_CONFLICT/)
+      await assert.rejects(edit({ ...bulk, tools: ['find', 'find'] }))
+      await assert.rejects(edit({ ...bulk, tools: [] }))
+      assert.equal((await registry(ctx)).revision, v)
+      assert.deepEqual(
+        (await chat([decide('bulk', 's1', { scope: 'all', mode: 'ask' })])).blocks[0].params.tools,
+        ['find'],
+      )
+      await edit({ ...bulk, includeOff: true })
+      v++
+      await edit({ action: 'mode', id, revision: v++, mode: 'auto', tool: 'save' })
+      assert.equal((await registry(ctx)).links[0].tools[1].mode, 'auto')
+      const tools = Array.from({ length: 150 }, (_, i) => ({
+        name: String(i).padStart(128, 'a'),
+        description: '',
+        digest: 'v1',
+        readOnly: i < 100,
+        input: { type: 'object' as const },
+      }))
+      await editLink(ctx, { action: 'refresh', id, revision: v++ }, async () => ({ tools }))
+      const payload = { ...bulk, mode: 'auto', revision: v, tools: tools.map((t) => t.name) }
+      const send = () => app.inject({ method: 'POST', url: '/v1/mcp', headers, payload })
+      const responses = await Promise.all([send(), send()])
+      assert.deepEqual(responses.map((r) => r.statusCode).sort(), [200, 409])
+      assert.equal((await registry(ctx)).revision, v + 1)
+      assert.equal((await registry(ctx)).links[0].tools.filter((t) => t.mode === 'auto').length, 150)
+      assert.equal(calls, 3)
+    },
+  )
 })

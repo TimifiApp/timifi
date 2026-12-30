@@ -60,6 +60,8 @@ export function Review({ job, disabled, decide, context }: Props) {
   const call = block.params !== null && /^[a-zA-Z0-9_:.\-]+$/.test(block.title)
   const params = Object.entries(block.params || {})
   const lines = JSON.stringify(block.params, null, 2)
+  const batch: string[] | undefined =
+    block.access && Array.isArray(block.params?.tools) ? block.params.tools : undefined
   const clock = fa(Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0'))
   return (
     <View
@@ -110,46 +112,78 @@ export function Review({ job, disabled, decide, context }: Props) {
         <T bold selectable style={[ui.title, call && ltr]}>
           {block.title}
         </T>
-        {params.length > 0 && (
-          <View style={{ borderRadius: 14, backgroundColor: '#F6F7FB', gap: 9, padding: 13 }}>
-            {raw ? (
-              <T
-                selectable
-                style={[
-                  ltr,
-                  {
-                    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-                    fontSize: 14,
-                    lineHeight: 22,
-                  },
-                ]}
-              >
-                {lines}
-              </T>
-            ) : (
-              params.map(([k, v]) => {
-                const text = typeof v === 'string' && v.trim() === v && v.length ? v : JSON.stringify(v)
-                return (
-                  <View key={k} style={{ gap: 4 }}>
-                    <T selectable style={[s.sub, ltr]}>
-                      {k}
-                    </T>
-                    <T selectable style={[{ color: ink, lineHeight: 23 }, !/[آ-ی]/.test(text) && ltr]}>
-                      {text}
-                    </T>
-                  </View>
-                )
-              })
-            )}
+        {block.access?.auto && (
+          <T style={[ui.hint, { color: amber }]}>
+            {block.access.other > 0
+              ? fa(block.access.other) +
+                ' ابزار ممکن است بدون تأیید دوبارهٔ تو اطلاعات را تغییر دهد یا حذف کند.'
+              : 'دفعات بعد اجرا بدون پرسیدن انجام می‌شود.'}
+          </T>
+        )}
+        {batch ? (
+          <View style={{ borderRadius: 14, backgroundColor: '#F6F7FB', padding: 13, gap: 6 }}>
             <Pressable
               accessibilityRole="button"
+              accessibilityState={{ expanded: raw }}
               onPress={() => toggle(!raw)}
-              style={[s.row, { minHeight: 32 }]}
+              style={[s.row, { minHeight: 40 }]}
             >
-              <Icon name="sliders" size={16} />
-              <T style={{ color, fontSize: 13 }}>{raw ? 'نمای ساده' : 'نمایش JSON'}</T>
+              <Icon name="checks" size={19} />
+              <T bold style={{ color, fontSize: 14, flex: 1 }}>
+                {raw ? 'بستن فهرست' : 'مشاهدهٔ ' + fa(batch.length) + ' ابزار'}
+              </T>
+              <Icon name={raw ? 'minus' : 'down'} size={16} />
             </Pressable>
+            {raw && (
+              <T selectable style={[ltr, ui.hint]}>
+                {batch.join('\n')}
+              </T>
+            )}
+            {block.access.hidden > 0 && <T style={s.sub}>ابزارهای خاموش تغییری نمی‌کنند.</T>}
           </View>
+        ) : (
+          params.length > 0 && (
+            <View style={{ borderRadius: 14, backgroundColor: '#F6F7FB', gap: 9, padding: 13 }}>
+              {raw ? (
+                <T
+                  selectable
+                  style={[
+                    ltr,
+                    {
+                      fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+                      fontSize: 14,
+                      lineHeight: 22,
+                    },
+                  ]}
+                >
+                  {lines}
+                </T>
+              ) : (
+                params.map(([k, v]) => {
+                  const text =
+                    typeof v === 'string' && v.trim() === v && v.length ? v : JSON.stringify(v)
+                  return (
+                    <View key={k} style={{ gap: 4 }}>
+                      <T selectable style={[s.sub, ltr]}>
+                        {k}
+                      </T>
+                      <T selectable style={[{ color: ink, lineHeight: 23 }, !/[آ-ی]/.test(text) && ltr]}>
+                        {text}
+                      </T>
+                    </View>
+                  )
+                })
+              )}
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => toggle(!raw)}
+                style={[s.row, { minHeight: 32 }]}
+              >
+                <Icon name="sliders" size={16} />
+                <T style={{ color, fontSize: 13 }}>{raw ? 'نمای ساده' : 'نمایش JSON'}</T>
+              </Pressable>
+            </View>
+          )
         )}
         <T style={ui.hint}>
           {expired

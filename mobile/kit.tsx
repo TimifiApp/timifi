@@ -26,6 +26,8 @@ const paths: Record<string, string> = {
   account: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0zM4 21a8 6 0 0 1 16 0',
   clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2',
   down: 'M6 9l6 6 6-6',
+  fingerprint: 'M3 11a9 9 0 0 1 18 0v3M6 18c1-2 1-4 1-7a5 5 0 0 1 10 0q0 7 2 8M10 21q2-4 2-10m2 6 1 4',
+  checks: 'M3 6l2 2 4-5M3 16l2 2 4-5M12 6h9m-9 10h9',
   prev: 'M9 5l7 7-7 7',
   info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 11v5m0-9v.4',
   flash: 'M13 2 4 14h7l-1 8 10-13h-8Z',

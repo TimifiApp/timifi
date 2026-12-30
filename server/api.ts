@@ -7,6 +7,7 @@ import { input, label, transcribe } from './agent.ts'
 import { admin } from './admin.ts'
 import { warmSpeech, shutdownSpeech } from './localSpeech.ts'
 import { isPersonal } from './personal.ts'
+import { personalLogin } from './login.ts'
 import { editLink, registry, visible, problem, hasCredential } from './personalLinks.ts'
 import { settingsFor, update, change } from './preferences.ts'
 async function meFor(ctx: Ctx) {
@@ -74,8 +75,17 @@ export function api() {
     }
     if (req.method === 'OPTIONS') return r.code(204).send()
     if (path === '/health') return
-    const isLogin = path === '/v1/pair'
-    const key = req.ip + (isLogin ? '/login' : '')
+    const isLogin =
+      path === '/v1/pair' ||
+      (process.env.TIMIFI_ENV === 'personal' &&
+        ['/v1/login/options', '/v1/login/passkey', '/v1/login/code'].includes(path))
+    const key =
+      req.ip +
+      (isLogin
+        ? path === '/v1/login/options' || path === '/v1/login/passkey'
+          ? '/passkey'
+          : '/login'
+        : '')
     const time = Date.now()
     if (limits.size > 5000) for (const [k, v] of limits) if (v.at < time) limits.delete(k)
     const rate = limits.get(key)
@@ -99,6 +109,17 @@ export function api() {
     await one('SELECT 1 AS ready')
     return { ok: true }
   })
+  async function issue(ctx: Ctx) {
+    const secret = token()
+    await rows(
+      'INSERT INTO sessions(digest,account,expires) VALUES(?,?,?)',
+      hash(secret),
+      ctx.name,
+      Date.now() + ttl,
+    )
+    return { token: secret, me: await meFor(ctx) }
+  }
+  if (process.env.TIMIFI_ENV === 'personal') personalLogin(app, sessions, issue, ttl)
   app.post('/v1/pair', async (req, r) => {
     const { pin } = z.object({ pin: z.string().regex(/^\d{8}$/) }).parse(req.body)
     const row = await one(
@@ -107,15 +128,7 @@ export function api() {
       Date.now(),
     )
     if (!row) return r.code(401).send({ error: 'کد نادرست یا منقضی است.' })
-    const ctx = context(row.account),
-      secret = token()
-    await rows(
-      'INSERT INTO sessions(digest,account,expires) VALUES(?,?,?)',
-      hash(secret),
-      ctx.name,
-      Date.now() + ttl,
-    )
-    return { token: secret, me: await meFor(ctx) }
+    return issue(context(row.account))
   })
   app.post('/v1/logout', async (req) => {
     await rows('DELETE FROM sessions WHERE digest=?', hash(req.headers.authorization!.slice(7)))
@@ -139,14 +152,20 @@ export function api() {
     if (!isPersonal(ctx)) return r.code(403).send()
     return visible(await registry(ctx))
   })
-  app.post('/v1/mcp', { bodyLimit: 12000 }, async (req, r) => {
+  // A complete selection can contain up to 150 ASCII tool names of 128 characters.
+  app.post('/v1/mcp', { bodyLimit: 24000 }, async (req, r) => {
     const ctx = sessions.get(req)!
     if (!isPersonal(ctx)) return r.code(403).send()
     try {
       return await editLink(ctx, req.body)
     } catch (e) {
       if (e instanceof z.ZodError)
-        return r.code(400).send({ error: 'نام، آدرس یا کلید اتصال معتبر نیست.' })
+        return r.code(400).send({
+          error:
+            (req.body as { action?: string } | null)?.action === 'bulk'
+              ? 'فهرست ابزارها یا دسترسی انتخاب‌شده معتبر نیست.'
+              : 'نام، آدرس یا کلید اتصال معتبر نیست.',
+        })
       return r
         .code(e instanceof Error && e.message === 'MCP_CONFLICT' ? 409 : 422)
         .send({ error: problem(e) })

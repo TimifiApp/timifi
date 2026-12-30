@@ -2,7 +2,8 @@ import React, { useContext, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Keyboard, Platform, Pressable, Switch, TextInput, View } from 'react-native'
 import { Accent } from './identity'
 import { T, Icon, Btn, s, dim, edge, ink } from './kit'
-import { Layout, Pane, Notice, Glyph, Choice, ui, ltr, muted, ok, red } from './SettingsUI'
+import { Layout, Pane, Notice, Glyph, Choice, ui, ltr, muted, ok, red, amber } from './SettingsUI'
+import { BulkAccess } from './BulkAccess'
 import { PendingButton } from './Review'
 import { permissions, offeredModes, filterTools, countTools, type Mode } from './permissionRules'
 import { api, fa, NetworkError, type McpLink, type McpPage, type McpRegistry, type McpTool } from './net'
@@ -321,7 +322,7 @@ function ToolAccess({
         <T bold style={ui.title}>
           دستیار چطور از این ابزار استفاده کند؟
         </T>
-        {offeredModes(tool.readOnly).map((mode) => {
+        {offeredModes.map((mode) => {
           const selected = chosen === mode,
             p = permissions[mode]
           return (
@@ -368,15 +369,16 @@ function ToolAccess({
           )
         })}
       </View>
-      {!tool.readOnly ? (
-        <Notice icon="lock" body="این ابزار ممکن است اطلاعات را تغییر دهد. امکان اجرای خودکار ندارد." />
-      ) : (
-        chosen === 'auto' && (
-          <Notice
-            icon="shield"
-            body="خود سرویس این ابزار را فقط‌خواندنی معرفی کرده. فقط اگر به آن اعتماد داری اجرای خودکار را فعال کن."
-          />
-        )
+      {chosen === 'auto' && (
+        <Notice
+          icon="flash"
+          color={tool.readOnly ? ok : amber}
+          body={
+            tool.readOnly
+              ? 'سرویس این ابزار را فقط‌خواندنی معرفی کرده است.'
+              : 'این ابزار ممکن است بدون تأیید دوبارهٔ تو اطلاعات را تغییر دهد یا حذف کند.'
+          }
+        />
       )}
     </Pane>
   )
@@ -457,6 +459,7 @@ export function Connections({ token, initial, logout, back, close, pending, revi
   const [query, filter] = useState('')
   const [mode, selectMode] = useState<Mode | 'all'>('all')
   const [toolName, pick] = useState('')
+  const [bulk, setBulk] = useState(false)
   const [connected, showSteps] = useState(false)
   const lock = useRef(false)
   const active = useRef(true)
@@ -470,6 +473,7 @@ export function Connections({ token, initial, logout, back, close, pending, revi
     filter('')
     selectMode('all')
     pick('')
+    setBulk(false)
     showSteps(false)
     scroll.current = 0
   }
@@ -501,6 +505,10 @@ export function Connections({ token, initial, logout, back, close, pending, revi
         filter('')
         selectMode('all')
         note(action === 'enable' ? 'اتصال فعال شد.' : 'فهرست ابزارها به‌روز شد.')
+      } else if (action === 'bulk') {
+        const count = (body as { tools: string[] }).tools.length
+        move({ page: 'detail', id: page.id })
+        note('دسترسی ' + fa(count) + ' ابزار ذخیره شد.')
       } else if (action === 'mode') {
         pick('')
         selectMode('all')
@@ -560,6 +568,21 @@ export function Connections({ token, initial, logout, back, close, pending, revi
   if (page.page === 'new' || page.page === 'edit')
     return (
       <Editor {...status} original={link} initial={page} back={page.id ? details : list} save={load} />
+    )
+  if (link && bulk)
+    return (
+      <BulkAccess
+        link={link}
+        query={query}
+        filter={mode}
+        busy={busy}
+        error={error}
+        save={load}
+        back={() => {
+          setBulk(false)
+          fail('')
+        }}
+      />
     )
   if (link && tool)
     return (
@@ -759,7 +782,22 @@ export function Connections({ token, initial, logout, back, close, pending, revi
             <T bold style={[ui.title, { flex: 1 }]}>
               ابزارها · {fa(link.tools.length)}
             </T>
-            <T style={s.sub}>برای تغییر، ابزار را انتخاب کن</T>
+            {link.tools.length > 1 ? (
+              <Btn
+                icon="checks"
+                label="تغییر گروهی"
+                style={{ minHeight: 44, backgroundColor: color + '0E', borderWidth: 0 }}
+                disabled={busy || tools.length === 0}
+                go={() => {
+                  Keyboard.dismiss()
+                  note('')
+                  fail('')
+                  setBulk(true)
+                }}
+              />
+            ) : (
+              <T style={s.sub}>برای تغییر، ابزار را انتخاب کن</T>
+            )}
           </View>
           {link.tools.length > 5 && (
             <>

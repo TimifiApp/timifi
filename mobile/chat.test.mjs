@@ -1,4 +1,11 @@
-import { countTools, offeredModes, filterTools, outstanding, settingsLayout } from './permissionRules.ts'
+import {
+  countTools,
+  offeredModes,
+  filterTools,
+  outstanding,
+  settingsLayout,
+  planAccess,
+} from './permissionRules.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { submitKey, fieldHeight, rtl, safeHref } from './chatRules.ts'
@@ -64,18 +71,32 @@ test('Syntax highlighting never alters code and unsupported tags fall back to pl
   assert.equal(safeHref('https://example.org/mcp'), true)
 })
 
-test('Only read-only tools offer automatic access. Counts and filters use the saved modes', () => {
+test('All tools offer automatic access. Counts and filters use the saved modes', () => {
   const tools = [
     { name: 'get_calendar', description: 'صورت‌حساب', mode: 'ask' },
     { name: 'save', description: 'ثبت', mode: 'off' },
     { name: 'find', description: 'خواندن', mode: 'auto' },
   ]
-  assert.deepEqual(offeredModes(false), ['ask', 'off'])
-  assert.deepEqual(offeredModes(true), ['ask', 'auto', 'off'])
+  assert.deepEqual(offeredModes, ['ask', 'auto', 'off'])
   assert.deepEqual(countTools(tools), { ask: 1, auto: 1, off: 1 })
   assert.deepEqual(filterTools(tools, 'get cal', 'all'), tools.slice(0, 1))
   assert.deepEqual(filterTools(tools, 'صورتحساب', 'ask'), tools.slice(0, 1))
   assert.deepEqual(filterTools(tools, '', 'off'), tools.slice(1, 2))
+})
+test('Batch preview respects filters, optional reactivation, exclusions and unchanged tools', () => {
+  const tools = Array.from({ length: 100 }, (_, i) => ({
+    name: 'tool' + i,
+    description: '',
+    readOnly: i < 60,
+    mode: i % 10 === 0 ? 'off' : i === 1 ? 'auto' : 'ask',
+  }))
+  const read = planAccess(tools, 'readOnly', 'auto', false, new Set(['tool2']))
+  assert.deepEqual([read.selected.length, read.hidden, read.other, read.reenabled], [52, 6, 0, 0])
+  const all = planAccess(tools, 'all', 'auto', true, new Set())
+  assert.deepEqual([all.selected.length, all.other, all.reenabled], [99, 40, 10])
+  const filtered = filterTools(tools, 'tool9', 'ask')
+  assert.equal(planAccess(filtered, 'other', 'off', false, new Set()).selected.length, 9)
+  assert.equal(planAccess(tools, 'all', 'ask', false, new Set()).selected.length, 1)
 })
 test('Only live MCP confirmations are shown and the oldest is first', () => {
   const job = {

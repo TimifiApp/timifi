@@ -9,7 +9,7 @@ export const permissions = {
   auto: {
     label: 'اجرای خودکار',
     icon: 'flash',
-    hint: 'دستیار بدون پرسیدن، ورودی را برای این ابزار می‌فرستد و نتیجه را می‌خواند.',
+    hint: 'دستیار بدون پرسیدن از تو این ابزار را اجرا می‌کند.',
   },
   off: {
     label: 'خاموش',
@@ -17,8 +17,27 @@ export const permissions = {
     hint: 'دستیار این ابزار را نمی‌بیند و نمی‌تواند از آن استفاده کند.',
   },
 } as const
-export function offeredModes(readOnly: boolean): Mode[] {
-  return readOnly ? ['ask', 'auto', 'off'] : ['ask', 'off']
+export const offeredModes: Mode[] = ['ask', 'auto', 'off']
+export type Scope = 'readOnly' | 'other' | 'all'
+export function planAccess(
+  tools: McpTool[],
+  scope: Scope,
+  mode: Mode,
+  includeOff: boolean,
+  excluded: ReadonlySet<string>,
+) {
+  const group = tools.filter((t) => scope === 'all' || (scope === 'readOnly') === t.readOnly)
+  const hidden = group.filter((t) => t.mode === 'off').length
+  const candidates = group.filter((t) => t.mode !== mode && (t.mode !== 'off' || includeOff))
+  const selected = candidates.filter((t) => !excluded.has(t.name))
+  const other = selected.filter((t) => !t.readOnly).length
+  return {
+    candidates,
+    hidden,
+    selected,
+    other,
+    reenabled: selected.filter((t) => t.mode === 'off').length,
+  }
 }
 export function countTools(tools: McpTool[]) {
   const counts = { ask: 0, auto: 0, off: 0 }

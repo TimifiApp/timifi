@@ -36,6 +36,7 @@ const reply = z.union([
         'off',
         'ask',
         'auto',
+        'bulk',
       ])
       .default('none'),
     target: z.string().max(180).default(''),

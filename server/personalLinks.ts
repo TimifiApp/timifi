@@ -22,6 +22,12 @@ type Link = {
 export type Registry = { revision: number; links: Link[] }
 const revision = z.int().min(0).max(2147483646)
 const id = z.uuid()
+const accessMode = z.enum(['ask', 'auto', 'off'])
+export const scope = z.enum(['readOnly', 'other', 'all'])
+export const batchOptions = z.strictObject({ mode: accessMode, scope })
+export function inScope(t: Pick<RemoteTool, 'readOnly'>, group: z.infer<typeof scope>) {
+  return group === 'all' || (group === 'readOnly' ? t.readOnly === true : t.readOnly !== true)
+}
 const name = z
   .string()
   .trim()
@@ -48,7 +54,20 @@ export const editRequest = z.discriminatedUnion('action', [
     revision,
     id,
     tool: z.string().max(128),
-    mode: z.enum(['ask', 'auto', 'off']),
+    mode: accessMode,
+  }),
+  z.strictObject({
+    action: z.literal('bulk'),
+    revision,
+    id,
+    scope,
+    tools: z
+      .array(z.string().regex(/^[a-zA-Z0-9_.:-]{1,128}$/))
+      .min(1)
+      .max(150)
+      .refine((names) => new Set(names).size === names.length),
+    mode: accessMode,
+    includeOff: z.boolean().default(false),
   }),
 ])
 export const errors: Record<string, string> = {
@@ -59,7 +78,7 @@ export const errors: Record<string, string> = {
   MCP_KEY: 'کلید نگهداری اتصال‌ها روی سرور آماده نیست.',
   MCP_LIMIT: 'تعداد اتصال‌ها یا اندازهٔ فهرست ابزارها بیش از حد مجاز است.',
   MCP_SCHEMA: 'تعریف ابزارهای این سرویس پشتیبانی نمی‌شود.',
-  MCP_MODE: 'فقط برای ابزارهای معرفی‌شده به‌عنوان خواندنی می‌توان تأیید را برداشت.',
+  MCP_SCOPE: 'ابزارها با گروه انتخاب‌شده همخوانی ندارند. انتخابت را دوباره بررسی کن.',
   MCP_BUSY: 'چند اتصال در حال بررسی است. کمی بعد دوباره تلاش کن.',
   MCP_DUPLICATE: 'این نام یا آدرس قبلاً ثبت شده.',
   MCP_CHANGED: 'ابزار تغییر کرده. فهرست ابزارهای این اتصال را به‌روز کن.',
@@ -67,6 +86,7 @@ export const errors: Record<string, string> = {
   MCP_EXECUTION: 'ابزار خطا داد. قبل از تکرار، نتیجه را در سرویس مقصد بررسی کن.',
   MCP_CONNECTION: 'اتصال برقرار نشد. نشانی، کلید و پشتیبانی از Streamable HTTP را بررسی کن.',
   MCP_OFF: 'این ابزار یا اتصال غیرفعال است.',
+  MCP_HIDDEN: 'برای فعال کردن ابزارهای خاموش، آن‌ها را صریحاً در انتخاب گروهی وارد کن.',
 }
 export function problem(e: unknown) {
   const value = e instanceof Error ? e.message : ''
@@ -171,11 +191,20 @@ export async function editLink(ctx: Ctx, raw: unknown, session = runSession) {
   if (!link) throw Error('MCP_CONFLICT')
   if (body.action === 'remove') links.splice(links.indexOf(link), 1)
   else if (body.action === 'disable') link.enabled = false
-  else if (body.action === 'mode') {
-    const tool = link.tools.find((t) => t.name === body.tool)
-    if (!tool) throw Error('MCP_CONFLICT')
-    if (body.mode === 'auto' && !tool.readOnly) throw Error('MCP_MODE')
-    tool.mode = body.mode
+  else if (body.action === 'mode' || body.action === 'bulk') {
+    // Validate the complete selection against this service and revision before the single write.
+    const names = body.action === 'mode' ? [body.tool] : body.tools
+    const index = new Map(link.tools.map((t) => [t.name, t]))
+    const selected = names.map((name) => {
+      const tool = index.get(name)
+      if (!tool) throw Error('MCP_CONFLICT')
+      if (body.action === 'bulk' && !inScope(tool, body.scope)) throw Error('MCP_SCOPE')
+      if (body.action === 'bulk' && body.mode !== 'off' && tool.mode === 'off' && !body.includeOff)
+        throw Error('MCP_HIDDEN')
+      return tool
+    })
+    if (selected.every((t) => t.mode === body.mode)) return visible({ links, revision })
+    for (const tool of selected) tool.mode = body.mode
   } else {
     const secret = open(ctx.name, link)
     const { tools } = await session({ url: link.url, auth: link.auth, secret })
@@ -183,11 +212,7 @@ export async function editLink(ctx: Ctx, raw: unknown, session = runSession) {
     link.tools = tools.map((t) => {
       const last = old.get(t.name)
       const mode =
-        last?.mode === 'off'
-          ? 'off'
-          : last?.mode === 'auto' && t.readOnly && last.digest === t.digest
-            ? 'auto'
-            : 'ask'
+        last?.mode === 'off' ? 'off' : last?.mode === 'auto' && last.digest === t.digest ? 'auto' : 'ask'
       return { ...t, mode }
     })
     link.checked = Date.now()
@@ -234,7 +259,7 @@ export async function invoke(
   const tool = link?.tools.find((t) => t.name === call.tool)
   if (!link?.enabled || !tool || tool.mode === 'off' || tool.digest !== call.digest)
     throw Error('MCP_OFF')
-  if (approved !== (tool.mode === 'ask') || (!approved && !tool.readOnly)) throw Error('DENIED')
+  if (tool.mode !== (approved ? 'ask' : 'auto')) throw Error('DENIED')
   const result = await session(
     {
       url: link.url,

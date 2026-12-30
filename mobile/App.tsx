@@ -4,6 +4,7 @@ import { Composer } from './Composer'
 import { rtl } from './chatRules'
 import { languageOf } from './markdown'
 import { Settings } from './Settings'
+import { canUseKey, signInKey, type LoginResult } from './loginKey'
 import { useOutstanding, PendingButton } from './Review'
 import { reviewBlock } from './permissionRules'
 import type { Options, Preferences, McpPage } from './net'
@@ -57,7 +58,11 @@ export default function App() {
     [busy, setBusy] = useState(true),
     [error, fail] = useState(''),
     [retry, again] = useState(false)
-  async function enter(auto: boolean) {
+  const [recovery, setRecovery] = useState(false)
+  const keyAvailable = personal && canUseKey()
+  const validCode = recovery ? pin.length === 20 : pin.length === 8 || (personal && pin.length === 6)
+  async function enter(auto: boolean, passkey = false) {
+    if (!auto && (busy || (!passkey && !validCode))) return
     setBusy(true)
     fail('')
     again(false)
@@ -66,15 +71,24 @@ export default function App() {
         const token = await storage.get('.token')
         if (token) setAuth({ token, user: await api<User>('me', token) })
       } else {
-        const result = await api<{ token: string; me: User }>('pair', '', { pin })
+        const result = passkey
+          ? await signInKey()
+          : pin.length === 8
+            ? await api<LoginResult>('pair', '', { pin })
+            : await api<LoginResult>('login/code', '', { code: pin })
         await storage.set('.token', result.token)
         setPin('')
+        setRecovery(false)
         setAuth({ token: result.token, user: result.me })
       }
     } catch (e) {
       if (e instanceof NetworkError && e.status === 401) await storage.del('.token')
       else again(auto)
-      fail(errorText(e))
+      fail(
+        passkey && !(e instanceof NetworkError)
+          ? 'ورود با کلید کامل نشد. دوباره امتحان کن یا کد را وارد کن.'
+          : errorText(e),
+      )
     } finally {
       setBusy(false)
     }
@@ -118,28 +132,57 @@ export default function App() {
                   <T bold style={{ fontSize: 26 }}>
                     {personal ? 'تیمیفی شخصی' : 'ورود به ' + (customer?.name || 'تیمیفی')}
                   </T>
-                  <T style={s.sub}>کد یک‌بارمصرف حساب را وارد کن.</T>
+                  {keyAvailable && !recovery && (
+                    <Btn
+                      primary
+                      label="ورود با Passkey"
+                      icon="fingerprint"
+                      style={{ width: '100%', minHeight: 52 }}
+                      disabled={busy}
+                      go={() => enter(false, true)}
+                    />
+                  )}
+                  <T style={[s.sub, { textAlign: 'center', lineHeight: 23 }]}>
+                    {!personal
+                      ? 'کد یک‌بارمصرف حساب را وارد کن.'
+                      : recovery
+                        ? 'یکی از کدهای بازیابی ذخیره‌شده را وارد کن.'
+                        : 'کد ۶ رقمی Authenticator یا کد اتصال ۸ رقمی'}
+                  </T>
                   <TextInput
-                    accessibilityLabel="کد ورود"
-                    autoComplete="one-time-code"
-                    value={fa(pin)}
-                    maxLength={8}
-                    keyboardType="number-pad"
+                    key={recovery ? 'recovery' : 'pin'}
+                    editable={!busy}
+                    accessibilityLabel={recovery ? 'کد بازیابی' : 'کد ورود'}
+                    autoComplete={recovery ? 'off' : 'one-time-code'}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    value={recovery ? pin : fa(pin)}
+                    maxLength={recovery ? 30 : 10}
+                    keyboardType={recovery ? 'default' : 'number-pad'}
                     returnKeyType="go"
                     onSubmitEditing={() => {
-                      if (!busy && pin.length === 8) void enter(false)
+                      if (!busy && validCode) void enter(false)
                     }}
-                    onChangeText={(v) => setPin(digits(v).replace(/\D/g, ''))}
-                    placeholder="— — — — — — — —"
+                    onChangeText={(v) =>
+                      setPin(
+                        recovery
+                          ? digits(v)
+                              .toLowerCase()
+                              .replace(/[^a-f0-9]/g, '')
+                              .slice(0, 20)
+                          : digits(v).replace(/\D/g, '').slice(0, 8),
+                      )
+                    }
+                    placeholder={recovery ? 'کد بازیابی' : personal ? '— — — — — —' : '— — — — — — — —'}
                     placeholderTextColor={dim}
                     style={[
                       s.field,
                       {
                         width: '100%',
-                        fontSize: 22,
+                        fontSize: recovery ? 16 : 22,
                         backgroundColor: 'white',
                         textAlign: 'center',
-                        letterSpacing: 4,
+                        letterSpacing: recovery ? 1 : 4,
                         writingDirection: 'ltr',
                       },
                     ]}
@@ -148,14 +191,29 @@ export default function App() {
                     <ActivityIndicator color={green} />
                   ) : (
                     <Btn
-                      label="ورود"
-                      primary
+                      label={recovery ? 'ورود با کد بازیابی' : keyAvailable ? 'ورود با کد' : 'ورود'}
+                      primary={!keyAvailable || recovery}
                       style={{ width: '100%' }}
-                      disabled={pin.length !== 8}
+                      disabled={!validCode}
                       go={() => enter(false)}
                     />
                   )}
                   {!!error && <T style={{ color: '#934835' }}>{error}</T>}
+                  {personal && !busy && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        fail('')
+                        setPin('')
+                        setRecovery(!recovery)
+                      }}
+                      style={{ minHeight: 44, justifyContent: 'center' }}
+                    >
+                      <T style={{ color: green, fontSize: 14 }}>
+                        {recovery ? 'بازگشت به ورود' : 'استفاده از کد بازیابی'}
+                      </T>
+                    </Pressable>
+                  )}
                   {retry && <Btn label="تلاش دوباره" icon="retry" go={() => enter(true)} />}
                 </View>
               </ScrollView>

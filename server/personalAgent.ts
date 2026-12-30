@@ -8,6 +8,8 @@ import {
   editLink,
   problem,
   hasCredential,
+  batchOptions,
+  inScope,
   type Call,
   type Registry,
 } from './personalLinks.ts'
@@ -31,10 +33,17 @@ const modes = {
 function panel(text: string, mcpOpen: Page = { page: 'list' }) {
   return { text, blocks: [], mcpOpen }
 }
-function review(title: string, service: string, url: string, params: unknown, pending: Side) {
+function review(
+  title: string,
+  service: string,
+  url: string,
+  params: unknown,
+  pending: Side,
+  access?: { auto: boolean; other: number; hidden: number },
+) {
   return {
     text: 'قبل از اجرا این درخواست رو بررسی کن.',
-    blocks: [{ type: 'mcpReview', title, service, url, params }],
+    blocks: [{ type: 'mcpReview', title, service, url, params, access }],
     pending,
   }
 }
@@ -89,6 +98,13 @@ function args(value: string) {
       return result as Record<string, unknown>
   } catch {}
   throw Error('MCP_ARGS')
+}
+function readBatch(raw: string) {
+  try {
+    return batchOptions.parse(args(raw))
+  } catch {
+    return null
+  }
 }
 function form(prompt: string, raw: string, link?: Registry['links'][number]): Page {
   const data = args(raw)
@@ -151,7 +167,7 @@ export async function runPersonal(
     try {
       receipts.push(await services.call(ctx, request, approved, signal))
     } catch (e) {
-      const unknown = e instanceof Error && e.message === 'MCP_CONNECTION' && approved
+      const unknown = e instanceof Error && e.message === 'MCP_CONNECTION'
       return panel(
         unknown ? 'نتیجهٔ اجرا نامشخص است. قبل از تکرار، سرویس مقصد را بررسی کن.' : problem(e),
         { page: 'detail', id: request.id },
@@ -172,6 +188,20 @@ export async function runPersonal(
         )
       } catch (e) {
         return panel(problem(e), { page: 'new', name, url })
+      }
+    }
+    if (confirmed.key === 'mcp.bulk') {
+      const { id, revision, mode, scope, tools: selected } = confirmed.args
+      if (typeof id !== 'string' || revision !== state.revision || !Array.isArray(selected))
+        return panel(problem(Error('MCP_CONFLICT')))
+      try {
+        await services.edit(ctx, { action: 'bulk', id, revision, mode, scope, tools: selected })
+        return panel('دسترسی ' + selected.length.toLocaleString('fa-IR') + ' ابزار تغییر کرد.', {
+          page: 'detail',
+          id,
+        })
+      } catch (e) {
+        return panel(problem(e))
       }
     }
     if (confirmed.key === 'mcp.mode') {
@@ -294,9 +324,36 @@ export async function runPersonal(
     }
     if (reply.action === 'manage')
       return panel(reply.text, link ? { page: 'detail', id: link.id } : { page: 'list' })
+    if (link && reply.action === 'bulk') {
+      const page = { page: 'detail', id: link.id } as const
+      const options = readBatch(reply.argumentsJson)
+      if (!options || !link.enabled)
+        return panel('گروه و دسترسی موردنظر را در «تغییر گروهی» انتخاب کن.', page)
+      const { mode, scope } = options
+      const candidates = link.tools.filter((t) => inScope(t, scope))
+      const selected = candidates.filter((t) => t.mode !== 'off' && t.mode !== mode)
+      if (!selected.length)
+        return panel(
+          'در این گروه ابزاری برای تغییر نیست. ابزارهای خاموش از بخش «تغییر گروهی» قابل انتخاب‌اند.',
+          page,
+        )
+      const names = selected.map((t) => t.name)
+      const label = { auto: 'اجرای خودکار', ask: 'هر بار بپرس', off: 'خاموش' }[mode]
+      const group = { readOnly: 'فقط‌خواندنی‌ها', other: 'سایر ابزارها', all: 'همهٔ ابزارها' }[scope]
+      return review(
+        label + ' · ' + group + ' · ' + names.length.toLocaleString('fa-IR') + ' تغییر',
+        link.name,
+        link.url,
+        { tools: names },
+        { key: 'mcp.bulk', args: { id: link.id, mode, scope, tools: names, revision: state.revision } },
+        {
+          auto: mode === 'auto',
+          other: selected.filter((t) => !t.readOnly).length,
+          hidden: candidates.filter((t) => t.mode === 'off').length,
+        },
+      )
+    }
     if (entry && (reply.action === 'off' || reply.action === 'ask' || reply.action === 'auto')) {
-      if (reply.action === 'auto' && !entry.tool.readOnly)
-        return panel(problem(Error('MCP_MODE')), { page: 'detail', id: entry.link.id })
       return review(
         modes[reply.action],
         entry.link.name,
@@ -311,6 +368,7 @@ export async function runPersonal(
             revision: state.revision,
           },
         },
+        { auto: reply.action === 'auto', other: entry.tool.readOnly ? 0 : 1, hidden: 0 },
       )
     }
     if (link && Object.hasOwn(words, reply.action)) {

@@ -54,6 +54,12 @@ export async function init() {
     await rows(
       'CREATE TABLE IF NOT EXISTS personal_mcp (account TEXT PRIMARY KEY,revision INTEGER NOT NULL,body TEXT NOT NULL)',
     )
+    await rows(
+      'CREATE TABLE IF NOT EXISTS personal_otp (account TEXT PRIMARY KEY, secret TEXT NOT NULL, last_step BIGINT NOT NULL, backups TEXT NOT NULL)',
+    )
+    await rows(
+      'CREATE TABLE IF NOT EXISTS personal_keys (id TEXT PRIMARY KEY, account TEXT NOT NULL, public_key TEXT NOT NULL, counter BIGINT NOT NULL, created BIGINT NOT NULL)',
+    )
   }
 }
 export async function closeDb() {
