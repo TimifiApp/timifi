@@ -22,6 +22,7 @@ import { fa, type Job, type McpPage, type Options } from './net'
 
 const colorsFa = { iris: 'بنفش', blue: 'آبی', jade: 'یشمی', rose: 'صورتی', graphite: 'ذغالی' }
 const nav = {
+  browser: { label: 'مرورگر من', hint: 'ورود به سایت‌ها و اتصال به گفتگو', icon: 'globe' },
   connections: { label: 'اتصال‌های MCP', hint: 'سرویس‌ها و دسترسی ابزارها', icon: 'plug' },
   pending: { label: 'درخواست‌های تأیید', hint: 'بررسی و تأیید یا رد درخواست‌ها', icon: 'shield' },
   appearance: { label: 'ظاهر برنامه', hint: 'رنگ دستیار و اندازهٔ نوشته‌ها', icon: 'palette' },
@@ -31,6 +32,7 @@ const nav = {
 type Section = keyof typeof nav
 const sections = Object.keys(nav) as Section[]
 type Props = {
+  browser: () => void
   token: string
   initial?: McpPage
   start?: Section
@@ -50,6 +52,7 @@ type Props = {
 }
 function menuColor(section: Section) {
   return {
+    browser: '#08768D',
     connections: '#6944CE',
     pending: '#B36A0C',
     appearance: '#CE4679',
@@ -367,6 +370,7 @@ export function Settings(props: Props) {
   }, [])
   const page = section === 'home' && desktop ? 'connections' : section
   function go(k: Section | 'home') {
+    if (k === 'browser') return props.browser()
     secure(false)
     if (page === 'connections' && k === 'connections') reopen((v) => v + 1)
     setEntry(undefined)
@@ -439,6 +443,7 @@ export function Settings(props: Props) {
             <T style={ui.hint}>{props.voice ? 'فعال' : 'غیرفعال'}</T>
           </View>
           <Btn label="ورود و امنیت" primary icon="fingerprint" go={() => secure(true)} />
+          <Btn label="مرورگر من" icon="globe" go={props.browser} />
           <Btn label="به‌روزرسانی دسترسی‌ها" icon="retry" go={refresh} />
           {confirm ? (
             <Notice

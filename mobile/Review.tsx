@@ -98,7 +98,7 @@ export function Review({ job, disabled, decide, context }: Props) {
           </T>
         )}
         <View style={s.row}>
-          <Glyph name="plug" />
+          <Glyph name={block.browser ? 'globe' : 'plug'} />
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <T bold style={ui.title}>
               {block.service}
@@ -190,14 +190,22 @@ export function Review({ job, disabled, decide, context }: Props) {
             ? 'برای ادامه، درخواست را دوباره بفرست.'
             : block.watch
               ? 'هر دقیقه تا ۲۴ ساعت، حتی با بسته بودن برنامه. نتیجه در همین گفتگو می‌آید. پیگیری از بخش زنگ قابل توقف است.'
-              : call
+              : call || block.browser
                 ? 'با تأیید، فقط همین درخواست اجرا می‌شود. دفعهٔ بعد دوباره می‌پرسیم.'
                 : 'این تغییر روی دستگاه‌های متصل به حسابت اعمال می‌شود.'}
         </T>
         {!expired && (
           <View style={[s.row, { flexWrap: 'wrap' }]}>
             <Btn
-              label={block.watch ? 'شروع پیگیری' : call ? 'تأیید همین اجرا' : 'تأیید تغییر'}
+              label={
+                block.watch
+                  ? 'شروع پیگیری'
+                  : block.browser
+                    ? 'تأیید این مرحله'
+                    : call
+                      ? 'تأیید همین اجرا'
+                      : 'تأیید تغییر'
+              }
               icon="check"
               primary
               style={{ flexGrow: 1, minHeight: 48 }}

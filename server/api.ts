@@ -7,6 +7,7 @@ import { input, label, transcribe } from './agent.ts'
 import { admin } from './admin.ts'
 import { warmSpeech, shutdownSpeech } from './localSpeech.ts'
 import { isPersonal } from './personal.ts'
+import { browser, manual, enabled, explanation } from './browser.ts'
 import { personalLogin } from './login.ts'
 import { listWatches, editWatch, personalHistory } from './watches.ts'
 import { pushPublicKey, setPush } from './push.ts'
@@ -26,6 +27,11 @@ export async function pairCode(name: string) {
   await rows('INSERT INTO codes(digest,account,expires) VALUES(?,?,?)', hash(pin), name, expires)
   return { pin, expires }
 }
+function decisionVersion(j: any) {
+  return j.status === 'review' && j.pending && JSON.parse(j.pending).key?.startsWith('web.')
+    ? Number(j.until_at)
+    : 1
+}
 function publicJob(ctx: Ctx, j: any) {
   return {
     id: j.id,
@@ -37,7 +43,7 @@ function publicJob(ctx: Ctx, j: any) {
       ? null
       : JSON.parse(j.output || 'null'),
     until: Number(j.until_at) || null,
-    version: 1,
+    version: decisionVersion(j),
   }
 }
 export function api() {
@@ -132,7 +138,20 @@ export function api() {
     if (!row) return r.code(401).send({ error: 'کد نادرست یا منقضی است.' })
     return issue(context(row.account))
   })
+  app.post('/v1/browser', { bodyLimit: 9000 }, async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!enabled(ctx)) return r.code(403).send({ error: 'مرورگر برای این حساب فعال نیست.' })
+    const data = manual.parse(req.body)
+    try {
+      return await browser(ctx, data, hash(req.headers.authorization!.slice(7)))
+    } catch (e) {
+      return r.code(409).send({ error: explanation(e) })
+    }
+  })
   app.post('/v1/logout', async (req) => {
+    const ctx = sessions.get(req)!
+    if (enabled(ctx))
+      void browser(ctx, { op: 'logout' }, hash(req.headers.authorization!.slice(7))).catch(() => {})
     if (isPersonal(sessions.get(req)!))
       await setPush(sessions.get(req)!, hash(req.headers.authorization!.slice(7)), { sub: null })
     await rows('DELETE FROM sessions WHERE digest=?', hash(req.headers.authorization!.slice(7)))
@@ -277,18 +296,27 @@ export function api() {
     const ctx = sessions.get(req)!,
       id = idOf(req.params)
     const { approve, version } = z
-      .object({ approve: z.boolean(), version: z.literal(1) })
+      .object({ approve: z.boolean(), version: z.int().positive() })
       .strict()
       .parse(req.body)
     const now = Date.now()
+    const prior = await one(
+      "SELECT status,pending,until_at FROM jobs WHERE id=? AND status='review' AND account=? AND generation=?",
+      id,
+      ctx.name,
+      ctx.generation,
+    )
+    if (!prior || decisionVersion(prior) !== version)
+      return r.code(409).send({ error: 'این درخواست تغییر کرده است. دوباره بررسی کن.' })
     const j = await one(
-      "UPDATE jobs SET status=?,changed=?,output=?,pending=CASE WHEN ?=1 THEN pending ELSE NULL END WHERE id=? AND status='review' AND until_at>? AND account=? AND generation=? RETURNING *",
+      "UPDATE jobs SET status=?,changed=?,output=?,pending=CASE WHEN ?=1 THEN pending ELSE NULL END WHERE id=? AND status='review' AND until_at>? AND until_at=? AND account=? AND generation=? RETURNING *",
       approve ? 'approved' : 'cancelled',
       now,
       JSON.stringify({ text: 'لغو شد.', blocks: [] }),
       approve ? 1 : 0,
       id,
       now,
+      Number(prior.until_at),
       ctx.name,
       ctx.generation,
     )

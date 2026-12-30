@@ -4,6 +4,7 @@ import { Composer } from './Composer'
 import { rtl } from './chatRules'
 import { languageOf } from './markdown'
 import { Settings } from './Settings'
+import { Browser } from './Browser'
 import { WatchCenter } from './WatchCenter'
 import { activity, type WatchItem } from './activity'
 import { ActivityList } from './ActivityList'
@@ -51,7 +52,8 @@ const palette: Record<string, string> = {
   bag: '#b27621',
 }
 type Account = { token: string; user: User }
-type Dialog = 'voice' | 'history' | 'account' | 'settings' | 'mcp' | 'pending' | 'watches' | ''
+type Dialog =
+  'voice' | 'history' | 'account' | 'settings' | 'mcp' | 'pending' | 'watches' | 'browser' | ''
 const errorText = (e: unknown) =>
   e instanceof NetworkError ? e.message : 'ارتباط با برنامه برقرار نشد. دوباره امتحان کن.'
 export default function App() {
@@ -256,6 +258,11 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     [busy, working] = useState(false),
     [kbd, key] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [site, setSite] = useState<{ room: string; host: string } | null>(null)
+  const openWeb = () => {
+    Keyboard.dismiss()
+    show('browser')
+  }
   const [mcp, setMcp] = useState<McpPage>({ page: 'list' })
   function connections(page: McpPage = { page: 'list' }) {
     setSettingsError('')
@@ -265,6 +272,21 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   }
   const [settingsError, setSettingsError] = useState('')
   const prefs = me.preferences
+  useEffect(() => {
+    if (!prefs || dialog || !site || site.room !== room) return
+    let disposed = false
+    const timer = setInterval(async () => {
+      if (AppState.currentState !== 'active') return
+      try {
+        const result = await api<{ shared: boolean }>('browser', token, { op: 'info', room })
+        if (!disposed && !result.shared) setSite(null)
+      } catch {}
+    }, 60000)
+    return () => {
+      disposed = true
+      clearInterval(timer)
+    }
+  }, [!!prefs, room, site, dialog, token])
   const options = prefs?.values
   const green = options ? colors[options.accent] : primary
   const size = heading[options?.fontSize || 'medium']
@@ -555,7 +577,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     fail('')
     try {
       await storage.set('.pending', j.id)
-      update(await apiCall<Job>('jobs/' + j.id + '/decision', { approve, version: 1 }))
+      update(await apiCall<Job>('jobs/' + j.id + '/decision', { approve, version: j.version }))
     } catch (e) {
       lock.current = false
       if (!(e instanceof NetworkError && e.status === 401)) await refresh()
@@ -938,6 +960,14 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                 }
                               />
                             )}
+                          {prefs && j.output.browserOpen && j === items.at(-1) && (
+                            <Btn
+                              icon="globe"
+                              label="مرورگر من"
+                              go={openWeb}
+                              style={{ minHeight: 40, backgroundColor: green + '0D', borderWidth: 0 }}
+                            />
+                          )}
                           {prefs && j.output.mcpOpen && (
                             <Btn
                               icon="plug"
@@ -1011,14 +1041,46 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               </Pressable>
             )}
             {!voice && !(wide && front) && !kbd && (!landscape || front) && shortcuts}
+            {!voice && site?.room === room && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="مدیریت مرورگر"
+                onPress={openWeb}
+                style={[
+                  s.row,
+                  {
+                    backgroundColor: green + '0C',
+                    borderRadius: 18,
+                    paddingVertical: 6,
+                    paddingHorizontal: 13,
+                    maxWidth: '95%',
+                  },
+                ]}
+              >
+                <Icon name="globe" size={17} />
+                <T numberOfLines={1} style={{ color: green, fontSize: 13, flexShrink: 1 }}>
+                  {site.host}
+                </T>
+                <Icon name="sliders" size={15} />
+              </Pressable>
+            )}
             {composer}
             {!voice && wide && front && shortcuts}
           </View>
           {wide && front && <View style={{ flex: 1 }} />}
         </KeyboardAvoidingView>
       </SafeAreaView>
+      {dialog === 'browser' && prefs && (
+        <Browser
+          token={token}
+          room={room}
+          close={dismiss}
+          status={(host) => setSite(host ? { room, host } : null)}
+        />
+      )}
       {inSettings && prefs && (
         <Settings
+          browser={openWeb}
           token={token}
           initial={dialog === 'mcp' ? mcp : undefined}
           start={dialog === 'account' ? 'account' : dialog === 'pending' ? 'pending' : undefined}

@@ -20,6 +20,8 @@ export const green = primary,
   edge = personal ? '#E6E6EE' : '#e2ebe5',
   paper = personal ? '#FCFCFE' : '#fafbf8'
 const paths: Record<string, string> = {
+  globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM3 12h18M12 3c-5 4-5 14 0 18 5-4 5-14 0-18Z',
+  up: 'M6 15l6-6 6 6',
   palette:
     'M21 12a9 9 0 1 0-9 9h1.5a2 2 0 0 0 1.6-3.2l-.4-.6a2 2 0 0 1 1.6-3.2H19a2 2 0 0 0 2-2ZM7 12h.2M9 8.5h.2M13 7h.2M16.5 9.5h.2',
   chat: 'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3.4A2 2 0 0 1 3 16V6a2 2 0 0 1 2-2ZM8 9h8m-8 4h5',

@@ -1,6 +1,7 @@
 import type { Ctx } from './config.ts'
 import { rows } from './db.ts'
 import { isPersonal, personalChat } from './personal.ts'
+import { browser, browserAnswer, enabled } from './browser.ts'
 import { settingsFor, applySuggestion } from './preferences.ts'
 import {
   registry,
@@ -174,6 +175,11 @@ export async function runPersonal(
     }))
     .filter((h) => !hasCredential(h.user) && !hasCredential(h.assistant))
   const receipts: Receipt[] = []
+  const recentRequests = past
+    .filter((h) => JSON.parse(h.output).browserOpen)
+    .slice(-2)
+    .map((h) => String(JSON.parse(h.payload).text || '').slice(0, 900))
+    .filter((v) => !hasCredential(v))
   const seen = new Set<string>()
   let detail: unknown
   const safeCall = async (request: Call, approved: boolean) => {
@@ -205,6 +211,18 @@ export async function runPersonal(
     return await startWatch(ctx, room, (source && JSON.parse(source.payload).text) || prompt, plan)
   }
   if (confirmed) {
+    if (enabled(ctx) && ['web.act', 'web.open'].includes(confirmed.key))
+      return browserAnswer(
+        ctx,
+        room,
+        prompt,
+        confirmed,
+        signal,
+        services.model,
+        before.values,
+        browser,
+        recentRequests,
+      )
     if (confirmed.key === 'mcp.watch') {
       const { id, name, revision, values } = confirmed.args
       if (typeof id !== 'string' || typeof name !== 'string' || revision !== state.revision)
@@ -275,6 +293,9 @@ export async function runPersonal(
     if (error) return error
   }
   const start = Date.now()
+  const web = enabled(ctx)
+    ? await browser(ctx, { op: 'status', room }).catch(() => ({ state: 'offline' }))
+    : undefined
   let retried = false
   for (let step = 0; step < 5; step++) {
     signal.throwIfAborted()
@@ -291,6 +312,7 @@ export async function runPersonal(
           : servers,
         priorReceipts: prior.map(({ service, tool, taskRefs }) => ({ service, tool, taskRefs })),
         activeWatches,
+        browser: web,
         canCall: !final,
         detail,
         results: receipts,
@@ -344,6 +366,18 @@ export async function runPersonal(
       if (step > 0) return { text: reply.text, blocks: [] }
       return { blocks: [], ...(await applySuggestion(ctx.name, before, reply)) }
     }
+    if (enabled(ctx) && step === 0 && reply.action === 'browser')
+      return browserAnswer(
+        ctx,
+        room,
+        prompt,
+        reply,
+        signal,
+        services.model,
+        before.values,
+        browser,
+        recentRequests,
+      )
     const link = links.get(reply.target)
     const entry = tools.get(reply.target)
     if (reply.action === 'describe' && entry) {

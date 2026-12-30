@@ -1,0 +1,303 @@
+import { randomBytes } from 'node:crypto'
+import { address } from './egress.mjs'
+import { digest } from './vault.mjs'
+import { inspect, focusKind } from './surface.mjs'
+const nonce = () => randomBytes(16).toString('hex')
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const current = (s) => s.context.pages().at(-1)
+const origin = (s) => {
+  try {
+    return address(current(s)?.url()).origin
+  } catch {
+    return ''
+  }
+}
+const fail = (code) => {
+  throw Error(code)
+}
+function revision(s) {
+  s.rev = nonce()
+  s.controls = null
+}
+function take(s) {
+  s.room = ''
+  s.allowed = ''
+  revision(s)
+}
+const handoff = (s) => {
+  take(s)
+  return { manual: true, origin: origin(s) }
+}
+const idle = 600000
+export class Engine {
+  constructor(launch, vault) {
+    this.launch = launch
+    this.vault = vault
+    this.tabs = new Map()
+    this.pending = 0
+    this.chain = Promise.resolve()
+  }
+  dispatch(q) {
+    if (this.pending >= 12) return Promise.reject(Error('busy'))
+    this.pending++
+    const next = this.chain.then(() => this.handle(q))
+    this.chain = next
+      .catch(() => {})
+      .finally(() => {
+        this.pending--
+      })
+    return next
+  }
+  async drop(owner) {
+    const s = this.tabs.get(owner)
+    this.tabs.delete(owner)
+    await s?.context.close().catch(() => {})
+    if (!this.tabs.size && this.browser) {
+      const b = this.browser
+      this.browser = null
+      await b.close().catch(() => {})
+    }
+  }
+  async create(q, user) {
+    const { owner, url, mobile = true, restore } = q
+    const u = address(url)
+    if (this.tabs.size >= 2) fail('busy')
+    const storageState = user && restore ? this.vault.get(owner, digest(u.origin)).state : undefined
+    const viewport = mobile ? { width: 412, height: 660 } : { width: 1080, height: 690 }
+    const s = {
+      id: nonce(),
+      session: user ? q.session : '',
+      room: '',
+      allowed: '',
+      at: Date.now(),
+      ...viewport,
+    }
+    try {
+      this.browser ??= await this.launch()
+      s.context = await this.browser.newContext({
+        viewport,
+        storageState,
+        acceptDownloads: false,
+        locale: 'fa-IR',
+        isMobile: mobile,
+        hasTouch: mobile,
+        timezoneId: 'Asia/Tehran',
+        serviceWorkers: 'block',
+        permissions: [],
+      })
+      this.tabs.set(owner, s)
+      s.context.setDefaultTimeout(4300)
+      s.context.setDefaultNavigationTimeout(14500)
+      await s.context.route('**/*', (route) => {
+        const req = route.request()
+        try {
+          const target = address(req.url())
+          if (req.resourceType() === 'media') return route.abort()
+          if (
+            req.isNavigationRequest() &&
+            s.room &&
+            target.origin !== s.allowed &&
+            !req.frame().parentFrame()
+          )
+            return route.abort()
+          return route.continue()
+        } catch {
+          return route.abort()
+        }
+      })
+      s.context.on('page', (p) => {
+        if (s.context.pages().length > 3) {
+          void p.close().catch(() => {})
+          return
+        }
+        revision(s)
+        p.on('dialog', (d) => void d.dismiss().catch(() => {}))
+        p.on('download', (d) => void d.cancel().catch(() => {}))
+        p.on('framenavigated', (frame) => {
+          if (frame === p.mainFrame()) revision(s)
+        })
+        p.on('close', () => revision(s))
+      })
+      const p = await s.context.newPage()
+      await p.goto(u.href, { waitUntil: 'domcontentloaded' })
+      if (!origin(s)) fail('address')
+      if (!user && origin(s) === u.origin) {
+        s.allowed = u.origin
+        s.room = q.room
+      }
+      return s
+    } catch (e) {
+      await this.drop(owner)
+      throw e
+    }
+  }
+  info(s, q) {
+    return {
+      live: !!s,
+      id: s?.id,
+      rev: s?.rev,
+      origin: s ? origin(s) : '',
+      width: s?.width,
+      height: s?.height,
+      shared: !!s?.room && s.room === q.room,
+      other: !!s?.room && s.room !== q.room,
+      locked: !!s?.session && s.session !== q.session,
+      saved: this.vault.list(q.owner),
+    }
+  }
+  async capture(s, q) {
+    const p = current(s),
+      rev = s.rev
+    const host = origin(s)
+    if (!host) fail('loading')
+    const image = await p.screenshot({ type: 'jpeg', quality: 64, timeout: 4000 })
+    const keyboard = await focusKind(p)
+    if (rev !== s.rev || p !== current(s) || origin(s) !== host) fail('loading')
+    const stamp = digest(image)
+    return {
+      ...this.info(s, q),
+      stamp,
+      image: stamp === q.seen ? undefined : image.toString('base64'),
+      keyboard,
+    }
+  }
+  async read(s, q) {
+    if (!s.room) return handoff(s)
+    if (s.room !== q.room) fail('other')
+    if (origin(s) !== s.allowed) return handoff(s)
+    const p = current(s),
+      rev = s.rev
+    const view = await p.evaluate(inspect)
+    if (view.private || s.rev !== rev || current(s) !== p || origin(s) !== s.allowed) return handoff(s)
+    s.controls = new Map()
+    const controls = view.controls.map((item) => {
+      const ref = nonce()
+      s.controls.set(ref, { ...item, href: p.url(), at: Date.now() })
+      return { ref, kind: item.kind, label: item.label }
+    })
+    return { id: s.id, origin: s.allowed, text: view.text, controls }
+  }
+  async handle(q) {
+    const { owner, op, session } = q
+    if (op === 'prune') {
+      for (const [key, s] of this.tabs) if (Date.now() - s.at > idle || !current(s)) await this.drop(key)
+      this.vault.prune()
+      return {}
+    }
+    if (!/^[a-f0-9]{64}$/.test(owner)) fail('owner')
+    let s = this.tabs.get(owner)
+    if (s && (!current(s) || Date.now() - s.at > idle)) {
+      await this.drop(owner)
+      s = null
+    }
+    if (op === 'status')
+      return !s
+        ? { state: 'ready' }
+        : s.room === q.room && s.allowed === origin(s)
+          ? { state: 'connected', origin: s.allowed }
+          : { state: s.room ? 'other' : 'manual' }
+    if (op === 'logout') {
+      if (s && s.session === session) await this.drop(owner)
+      return {}
+    }
+    if (op === 'info') return this.info(s, q)
+    if (op === 'forget') {
+      this.vault.forget(owner, address(q.origin).origin)
+      return this.info(s, q)
+    }
+    if (op === 'visit' || op === 'open') {
+      if (s) fail('busy')
+      s = await this.create(q, op === 'open')
+      if (op === 'visit') return this.read(s, q)
+      return this.info(s, q)
+    }
+    if (!s) fail('gone')
+    if (op === 'read' || op === 'execute') {
+      if (s.room !== q.room) fail('other')
+      s.at = Date.now()
+      if (op === 'read') return this.read(s, q)
+      const item = s.controls?.get(q.ref),
+        p = current(s),
+        rev = s.rev
+      if (
+        !item ||
+        q.id !== s.id ||
+        Date.now() - item.at > 300000 ||
+        p.url() !== item.href ||
+        origin(s) !== s.allowed
+      )
+        fail('stale')
+      s.controls = null
+      const view = await p.evaluate(inspect)
+      if (view.private) return handoff(s)
+      const target = view.controls.find((v) => v.index === item.index)
+      if (
+        !target ||
+        target.kind !== item.kind ||
+        target.label !== item.label ||
+        target.link !== item.link ||
+        p.url() !== item.href ||
+        current(s) !== p ||
+        rev !== s.rev
+      )
+        fail('stale')
+      const el = await p.locator(view.selector).nth(item.index).elementHandle({ timeout: 1500 })
+      if (s.rev !== rev || origin(s) !== s.allowed) fail('stale')
+      if (item.kind === 'click') await el.click()
+      else if (typeof q.value === 'string' && q.value.length <= 500) await el.fill(q.value)
+      else fail('stale')
+      await pause(550)
+      return { ...(await this.read(s, q)), completed: { kind: item.kind, label: item.label } }
+    }
+    if (!session || q.id !== s.id) fail('gone')
+    if (op === 'stop') {
+      await this.drop(owner)
+      return this.info(null, q)
+    }
+    if (s.session && s.session !== session) fail('locked')
+    if (op !== 'frame') s.at = Date.now()
+    if (op === 'claim') {
+      take(s)
+      s.session = session
+      return this.info(s, q)
+    }
+    if (op === 'share' && !s.room && !s.session) s.session = session
+    if (s.room || s.session !== session) fail('locked')
+    if (op === 'frame') return this.capture(s, q)
+    const p = current(s)
+    if (!origin(s) || q.rev !== s.rev) fail('stale')
+    if (op === 'share') {
+      const host = origin(s)
+      if ((await p.evaluate(inspect)).private) fail('private')
+      if (q.remember) {
+        const state = await s.context.storageState()
+        if (q.rev !== s.rev || origin(s) !== host) fail('stale')
+        this.vault.put(owner, host, state)
+      }
+      if (q.rev !== s.rev || origin(s) !== host) fail('stale')
+      revision(s)
+      s.room = q.room
+      s.allowed = host
+      return this.info(s, q)
+    }
+    if (op === 'tap') {
+      if (q.x < 0 || q.y < 0 || q.x >= s.width || q.y >= s.height) fail('stale')
+      await p.mouse.click(q.x, q.y)
+    } else if (op === 'scroll') {
+      await p.mouse.move(s.width / 2, s.height / 2)
+      await p.mouse.wheel(0, q.dy)
+    } else if (op === 'key') {
+      if (!['Tab', 'Enter', 'Backspace'].includes(q.key)) fail('stale')
+      await p.keyboard.press(q.key)
+    } else if (op === 'text') {
+      if (!(await focusKind(p)) || q.rev !== s.rev || current(s) !== p) fail('stale')
+      await p.keyboard.insertText(q.value)
+    } else if (op === 'back') {
+      if (s.context.pages().length > 1) await p.close()
+      else await p.goBack({ waitUntil: 'domcontentloaded' })
+    } else if (op === 'reload') await p.reload({ waitUntil: 'domcontentloaded' })
+    else fail('unknown')
+    await pause(220)
+    return this.capture(s, q)
+  }
+}

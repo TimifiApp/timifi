@@ -1,0 +1,144 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { address, destination } from './egress.mjs'
+import { Vault, digest } from './vault.mjs'
+import { Engine } from './engine.mjs'
+import { launch, relay } from './service.mjs'
+const owner = 'a'.repeat(64),
+  session = 'b'.repeat(64),
+  url = 'https://example.org'
+function vault(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'timifi-test-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return new Vault(dir, randomBytes(32))
+}
+test('only HTTPS public DNS pinned to non-local IPv4', async () => {
+  for (const s of [
+    'http://example.org',
+    'https://127.1',
+    'https://[::1]',
+    'https://a.local',
+    'https://api.timifi.ir',
+    'https://user@a.org',
+    'https://a.org:8443',
+    'file:///etc/hosts',
+  ])
+    assert.throws(() => address(s))
+  const local = () => ({ eth: [{ address: '93.184.216.34' }] })
+  for (const ip of [
+    '10.0.0.1',
+    '169.254.169.254',
+    '127.0.0.1',
+    '100.64.0.1',
+    '192.168.0.1',
+    '224.1.2.3',
+    '172.16.0.1',
+    '::1',
+    '0.0.0.0',
+    '93.184.216.34',
+  ]) {
+    await assert.rejects(
+      destination('example.org:443', async () => [{ address: '1.1.1.1' }, { address: ip }], local),
+    )
+  }
+  assert.equal(
+    await destination('example.org:443', async () => [{ address: '1.1.1.1' }], local),
+    '1.1.1.1',
+  )
+})
+test('first-party state isolated, encrypted, authenticated and removable', (t) => {
+  const v = vault(t)
+  v.put(owner, url, {
+    cookies: [
+      { domain: 'example.org', value: 'private-session-value' },
+      { domain: 'different.com', value: 'x' },
+    ],
+    origins: [],
+  })
+  const f = v.name(owner, url),
+    data = readFileSync(f)
+  assert.equal(data.includes('private-session-value'), false)
+  assert.equal(v.list('other').length, 0)
+  assert.equal(v.get(owner, digest(url)).state.cookies.length, 1)
+  data[30] ^= 1
+  writeFileSync(f, data)
+  assert.throws(() => v.get(owner, digest(url)))
+  v.forget(owner, url)
+  assert.equal(v.list(owner).length, 0)
+})
+test(
+  'sandboxed Chrome: synthetic sign-in, handoff, approval, isolation, expiry and restore',
+  { skip: process.env.TIMIFI_CHROME_TEST !== '1' },
+  async (t) => {
+    const proxy = await relay()
+    const v = vault(t)
+    const engine = new Engine(async () => {
+      const b = await launch(proxy)
+      const make = b.newContext.bind(b)
+      b.newContext = async (params) => {
+        const c = await make(params)
+        const route = c.route.bind(c)
+        c.route = async (...args) => {
+          await route(...args)
+          await route(url + '/**', (r) =>
+            r.fulfill({
+              contentType: 'text/html',
+              body:
+                '<meta name="viewport" content="width=device-width"><style>input,button{width:200px;height:60px}</style>' +
+                '<body><script>function home(){document.body.innerHTML=\' <p>Ready</p><button onclick="this.innerText=&quot;Done&quot;">Check</button> <input placeholder="Search">\'};' +
+                'if(document.cookie.includes("sample=ok"))home();else document.body.innerHTML=\'<input type="password" id="code" onkeydown="if(event.key===&quot;Enter&quot; && this.value.length===6){document.cookie=&quot;sample=ok;secure&quot;;home()}">\'</script>',
+            }),
+          )
+        }
+        return c
+      }
+      return b
+    }, v)
+    t.after(async () => {
+      await engine.drop(owner)
+      proxy.close()
+    })
+    const run = (op, extra = {}) => engine.dispatch({ op, owner, url, session, room: 'one', ...extra })
+    const initial = await run('visit')
+    assert.equal(initial.manual, true)
+    const { id, rev } = await run('claim', { id: (await run('info')).id })
+    await assert.rejects(run('frame', { id, session: 'x' }), /locked/)
+    await assert.rejects(run('share', { id, rev, remember: true }), /private/)
+    await assert.rejects(run('read'), /other/)
+    await assert.rejects(run('text', { id, rev: 'old', value: 'sample' }), /stale/)
+    const view = await run('tap', { id, rev, x: 50, y: 35 })
+    assert.equal(view.keyboard, 'keyboard')
+    await run('text', { id, rev, value: 'sample' })
+    await run('key', { id, rev, key: 'Enter' })
+    const captured = await run('frame', { id })
+    assert.ok(captured.image)
+    assert.ok(!(await run('frame', { id, seen: captured.stamp })).image)
+    const info = await run('share', { id, rev, remember: true })
+    assert.equal(info.saved.length, 1)
+    await assert.rejects(run('frame', { id }), /locked/)
+    await assert.rejects(run('read', { room: 'two' }), /other/)
+    const page = await run('read')
+    assert.ok(!page.image)
+    assert.ok(!JSON.stringify(page).includes('sample'))
+    const ref = page.controls.find((x) => x.label === 'Check').ref
+    const changed = await run('execute', { id, ref })
+    assert.match(changed.text, /Done/)
+    await assert.rejects(run('execute', { id, ref }), /stale/)
+    const field = changed.controls.find((x) => x.kind === 'fill')
+    await run('execute', { id, ref: field.ref, value: 'hello' })
+    await run('stop', { id })
+    assert.equal(engine.browser, null)
+    const next = await run('open', { restore: true, mobile: false })
+    await run('share', { id: next.id, rev: next.rev })
+    assert.match((await run('read')).text, /Ready/)
+    await run('forget', { origin: url })
+    engine.tabs.get(owner).at -= 610000
+    await run('prune')
+    assert.equal((await run('info')).live, false)
+    assert.equal(engine.browser, null)
+  },
+)

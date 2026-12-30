@@ -38,6 +38,7 @@ const reply = z.union([
         'auto',
         'bulk',
         'watch',
+        'browser',
       ])
       .default('none'),
     target: z.string().max(180).default(''),

@@ -1,0 +1,13 @@
+{
+  "name": "timifi-browser",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  },
+  "dependencies": {
+    "ipaddr.js": "2.2.0",
+    "playwright-core": "1.66.1"
+  }
+}

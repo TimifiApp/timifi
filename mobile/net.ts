@@ -63,6 +63,7 @@ export type Job = {
     tracking?: boolean
     notification?: boolean
     openSettings?: boolean
+    browserOpen?: boolean
     mcpOpen?: McpPage
     settingsChange?: { revision: number; undo: Partial<Options> }
   } | null
@@ -112,7 +113,10 @@ export async function api<T>(
   if (signal?.aborted) throw Error('لغو شد.')
   const cancel = () => control.abort()
   signal?.addEventListener('abort', cancel)
-  const timer = setTimeout(() => control.abort(), mime ? 48000 : path === 'mcp' ? 25000 : 12500)
+  const timer = setTimeout(
+    () => control.abort(),
+    mime ? 48000 : path === 'browser' ? 34500 : path === 'mcp' ? 25000 : 12500,
+  )
   try {
     const res = await fetch(url + '/v1/' + path, {
       method: body === undefined ? 'GET' : 'POST',

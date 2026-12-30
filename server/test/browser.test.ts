@@ -1,0 +1,175 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import type { Result } from '../personal.ts'
+process.env.TIMIFI_DATA = mkdtempSync(join(tmpdir(), 'timifi-web-'))
+process.env.TIMIFI_ENV = 'personal'
+for (const key of ['DATABASE_URL', 'TIMIFI_DB', 'NODE_ENV', 'TIMIFI_CONFIG', 'TIMIFI_BROWSER'])
+  delete process.env[key]
+const { manual, browserAnswer, browser } = await import('../browser.ts')
+const { init, closeDb, rows } = await import('../db.ts')
+const { save, context } = await import('../config.ts')
+const { defaults } = await import('../preferences.ts')
+const { api, pairCode } = await import('../api.ts')
+const room = randomUUID(),
+  id = 'a'.repeat(32),
+  rev = 'b'.repeat(32)
+const origin = 'https://example.org'
+test('client operations never impersonate an agent, owner, or device', () => {
+  for (const op of ['execute', 'read', 'status', 'visit', 'logout', 'prune'])
+    assert.equal(manual.safeParse({ room, op }).success, false)
+  for (const override of [
+    { owner: 'owner' },
+    { session: 'session' },
+    { room: 'x' },
+    { script: 'hello' },
+    { rev: '' },
+  ]) {
+    assert.equal(
+      manual.safeParse({ op: 'text', room, id, rev, value: 'synthetic', ...override }).success,
+      false,
+    )
+  }
+  for (const data of [
+    { op: 'info', room },
+    { op: 'forget', room, origin },
+    { op: 'open', room, url: origin, mobile: true },
+    { op: 'frame', room, id },
+    { op: 'claim', room, id },
+    { op: 'stop', room, id },
+    { op: 'share', room, id, rev, remember: false },
+    { op: 'text', room, id, rev, value: 'synthetic' },
+    { op: 'scroll', room, id, rev, dy: -10 },
+    { op: 'tap', room, id, rev, x: 0, y: 2 },
+  ])
+    assert.deepEqual(manual.parse(data), data)
+})
+test('personal browser access, step-scoped decision and agent isolation', async (t) => {
+  await init()
+  save(
+    JSON.parse(
+      readFileSync(
+        new URL('../../infrastructure/personal/settings.personal.json', import.meta.url),
+        'utf8',
+      ),
+    ),
+  )
+  const ctx = context('owner'),
+    app = api()
+  t.after(async () => {
+    await app.close()
+    await closeDb()
+  })
+  const post = (path: string, payload: object, token?: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/v1/' + path,
+      payload,
+      headers: token ? { authorization: 'Bearer ' + token } : {},
+    })
+  const token = (await post('pair', { pin: (await pairCode('owner')).pin })).json().token
+  assert.equal((await post('browser', { room, op: 'info' })).statusCode, 401)
+  assert.equal((await post('browser', { room, op: 'info' }, token)).statusCode, 403)
+  process.env.TIMIFI_BROWSER = '1'
+  assert.equal((await post('browser', { room, op: 'visit' }, token)).statusCode, 400)
+  const signal = new AbortController().signal
+  const ref = 'c'.repeat(32)
+  const page = {
+    origin,
+    id,
+    text: 'untrusted',
+    controls: [{ ref, label: 'Search', kind: 'fill' as const }],
+  }
+  let calls = 0
+  const call: typeof browser = async (_, data) => {
+    calls++
+    assert.equal(data.room, room)
+    return page
+  }
+  const output = (target: string, args: unknown): Result => ({
+    target,
+    action: 'browser',
+    text: 'answer',
+    argumentsJson: JSON.stringify(args),
+    changes: null,
+    openSettings: false,
+  })
+  const model = async () => output('fill', { ref, value: 'today' })
+  const pending = await browserAnswer(
+    ctx,
+    room,
+    'today',
+    output('open', { url: origin }),
+    signal,
+    model,
+    defaults,
+    call,
+  )
+  assert.ok('pending' in pending && pending.pending.key === 'web.open')
+  assert.equal(calls, 0)
+  const action = await browserAnswer(ctx, room, 'today', pending.pending, signal, model, defaults, call)
+  assert.equal(calls, 1)
+  assert.ok('pending' in action && action.pending.key === 'web.act' && action.pending.args.ref === ref)
+  const ignored = await browserAnswer(
+    ctx,
+    room,
+    'today',
+    output('read', {}),
+    signal,
+    async () => ({ ...output('call', {}), action: 'call' }),
+    defaults,
+    call,
+  )
+  assert.ok(!('pending' in ignored))
+  const refused = await browserAnswer(
+    ctx,
+    room,
+    'today',
+    output('read', {}),
+    signal,
+    async () => output('fill', { ref, value: 'not from user' }),
+    defaults,
+    call,
+  )
+  assert.ok(!('pending' in refused))
+  const handoff = await browserAnswer(
+    ctx,
+    room,
+    'today',
+    output('read', {}),
+    signal,
+    async () => {
+      throw Error('never called')
+    },
+    defaults,
+    async () => ({ ...page, manual: true }),
+  )
+  assert.equal(handoff.browserOpen, true)
+  const job = randomUUID(),
+    stamp = Date.now()
+  await rows(
+    "INSERT INTO jobs(id,account,generation,room,payload,created,changed,status,pending,until_at,output) VALUES(?,?,?,?,?,?,?,'review',?,?,?)",
+    job,
+    ctx.name,
+    ctx.generation,
+    room,
+    JSON.stringify({ kind: 'text', text: 'today' }),
+    stamp,
+    stamp,
+    JSON.stringify(action.pending),
+    stamp + 300000,
+    JSON.stringify({ text: 'step', blocks: [] }),
+  )
+  const path = 'jobs/' + job + '/decision'
+  const get = () =>
+    app.inject({ method: 'GET', url: '/v1/jobs/' + job, headers: { authorization: 'Bearer ' + token } })
+  const version = (await get()).json().version
+  assert.equal(version, stamp + 300000)
+  assert.equal((await post(path, { approve: true, version: 1 }, token)).statusCode, 409)
+  assert.equal((await post(path, { approve: true, version }, token)).statusCode, 200)
+  await rows("UPDATE jobs SET status='review',until_at=? WHERE id=?", stamp + 310000, job)
+  assert.equal((await post(path, { approve: true, version }, token)).statusCode, 409)
+})
