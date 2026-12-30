@@ -56,6 +56,7 @@ export function BrowserWindow({ requested, token, room, close, status, days }: P
       : Math.min(width, height) >= 600)
   const mobile = !wide,
     color = useContext(Accent)
+  const [typing, setTyping] = useState(false)
   const [keyboard, keyboardHeight] = useState(0)
   const [state, set] = useState<State>(),
     [url, type] = useState(''),
@@ -511,7 +512,7 @@ export function BrowserWindow({ requested, token, room, close, status, days }: P
             {view && (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="اتصال به گفتگو"
+                accessibilityLabel="ادامه در چت"
                 disabled={busy || !!input}
                 onPress={() => {
                   Keyboard.dismiss()
@@ -521,19 +522,18 @@ export function BrowserWindow({ requested, token, room, close, status, days }: P
                   flexDirection: 'row-reverse',
                   alignItems: 'center',
                   gap: 7,
-                  paddingHorizontal: wide ? 11 : 9,
+                  paddingHorizontal: wide ? 11 : 8,
+                  opacity: busy || !!input ? 0.5 : 1,
                   marginHorizontal: wide ? 5 : 3,
                   height: 36,
                   borderRadius: 12,
                   backgroundColor: color + '10',
                 }}
               >
-                <Icon name="link" size={19} color={color} />
-                {wide && (
-                  <T bold style={{ color, fontSize: 13 }}>
-                    اتصال
-                  </T>
-                )}
+                {wide && <Icon name="chat" size={17} color={color} />}
+                <T bold style={{ color, fontSize: wide ? 13 : 12 }}>
+                  ادامه در چت
+                </T>
               </Pressable>
             )}
             {state?.live ? (
@@ -690,8 +690,8 @@ export function BrowserWindow({ requested, token, room, close, status, days }: P
                     {state?.locked
                       ? 'کنترل با دستگاه دیگری است'
                       : state?.other
-                        ? 'به گفتگوی دیگری متصل است'
-                        : 'به گفتگو متصل است'}
+                        ? 'این صفحه در گفتگوی دیگری در دسترس است'
+                        : 'دستیار به صفحه دسترسی دارد'}
                   </T>
                   {!state?.locked && (
                     <Btn label="کنترل صفحه" icon="cursor" go={() => void run('claim')} />
@@ -703,53 +703,135 @@ export function BrowserWindow({ requested, token, room, close, status, days }: P
           {focused && (
             <View
               style={{
+                paddingHorizontal: wide ? 18 : 8,
+                paddingVertical: wide ? 10 : 6,
+                backgroundColor: '#FAFBFE',
                 borderTopWidth: 1,
                 borderColor: edge,
-                paddingHorizontal: 8,
-                paddingVertical: 5,
-                gap: 3,
-                backgroundColor: 'white',
               }}
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                {tool('eye', visible ? 'پنهان کردن' : 'نمایش ورودی', () => see(!visible))}
-                <TextInput
-                  autoFocus
-                  value={input}
-                  onChangeText={write}
-                  secureTextEntry={!visible}
-                  textContentType="none"
-                  autoComplete="off"
-                  importantForAutofill="no"
-                  maxLength={1200}
-                  autoCorrect={false}
-                  autoCapitalize="none"
-                  accessibilityLabel="ورودی مستقیم سایت"
-                  placeholder="نوشتن در سایت"
-                  placeholderTextColor={dim}
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    fontSize: 16,
-                    backgroundColor: muted,
-                    color: ink,
-                    paddingHorizontal: 9,
-                    height: 40,
-                    borderRadius: 11,
-                    textAlign: 'right',
-                    fontFamily: 'Regular',
-                  }}
-                  onSubmitEditing={enter}
-                />
-                {input
-                  ? tool('send', 'درج در سایت', enter, busy, color)
-                  : tool('erase', 'پاک کردن یک حرف', () => void run('key', { key: 'Backspace' }), busy)}
-                {tool('tab', 'کادر بعدی', () => void run('key', { key: 'Tab' }), busy || !!input)}
-                {tool('enter', 'اینتر', () => void run('key', { key: 'Enter' }), busy || !!input)}
+              <View style={{ width: '100%', maxWidth: 720, alignSelf: 'center', gap: 5 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: wide ? 7 : 3 }}>
+                  <View
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      borderWidth: 1,
+                      borderColor: typing ? color + 'A0' : edge,
+                      ...(typing && Platform.OS === 'web'
+                        ? { boxShadow: '0 0 0 3px ' + color + '0C' }
+                        : {}),
+                      borderRadius: 16,
+                      backgroundColor: 'white',
+                      paddingHorizontal: 4,
+                      height: 48,
+                    }}
+                  >
+                    {tool(
+                      visible ? 'hide' : 'eye',
+                      visible ? 'پنهان کردن' : 'نمایش ورودی',
+                      () => see(!visible),
+                      false,
+                      dim,
+                    )}
+                    <TextInput
+                      autoFocus
+                      value={input}
+                      onChangeText={write}
+                      onFocus={() => setTyping(true)}
+                      onBlur={() => setTyping(false)}
+                      secureTextEntry={!visible}
+                      textContentType="none"
+                      autoComplete="off"
+                      importantForAutofill="no"
+                      maxLength={1200}
+                      autoCorrect={false}
+                      autoCapitalize="none"
+                      accessibilityLabel="ورودی مستقیم سایت"
+                      placeholder="نوشتن در سایت"
+                      placeholderTextColor={dim}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        fontSize: 16,
+                        color: ink,
+                        height: 44,
+                        paddingHorizontal: 5,
+                        textAlign: 'right',
+                        fontFamily: 'Regular',
+                        ...(Platform.OS === 'web'
+                          ? {
+                              outlineStyle: 'solid' as const,
+                              outlineColor: 'transparent',
+                              outlineWidth: 0,
+                            }
+                          : {}),
+                      }}
+                      returnKeyType="done"
+                      submitBehavior="submit"
+                      onSubmitEditing={enter}
+                    />
+                    {input ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="درج در سایت"
+                        disabled={busy}
+                        onPress={enter}
+                        style={({ pressed }) => ({
+                          flexDirection: 'row-reverse',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: color,
+                          borderRadius: 12,
+                          gap: 4,
+                          height: 36,
+                          minWidth: 36,
+                          paddingHorizontal: 9,
+                          opacity: pressed || busy ? 0.64 : 1,
+                        })}
+                      >
+                        <Icon name="check" size={18} color="white" />
+                        {width >= 360 && (
+                          <T bold style={{ fontSize: 12, color: 'white' }}>
+                            درج
+                          </T>
+                        )}
+                      </Pressable>
+                    ) : (
+                      tool(
+                        'erase',
+                        'پاک کردن یک حرف',
+                        () => void run('key', { key: 'Backspace' }),
+                        busy,
+                        dim,
+                      )
+                    )}
+                  </View>
+                  {!input && (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        backgroundColor: '#EFF0F6',
+                        borderRadius: 14,
+                        padding: 2,
+                      }}
+                    >
+                      {tool('tab', 'کادر بعدی', () => void run('key', { key: 'Tab' }), busy)}
+                      <View style={{ width: 1, height: 18, backgroundColor: '#D8DAE6' }} />
+                      {tool('enter', 'اینتر', () => void run('key', { key: 'Enter' }), busy)}
+                    </View>
+                  )}
+                </View>
+                <View style={[s.row, { justifyContent: 'center', gap: 5 }]}>
+                  <Icon name="lock" size={12} color={dim} />
+                  <T style={{ fontSize: 11, color: dim, textAlign: 'center' }}>
+                    ورودی از سرور می‌گذرد و در چت ذخیره نمی‌شود.
+                  </T>
+                </View>
               </View>
-              <T style={{ fontSize: 11, color: dim, textAlign: 'center' }}>
-                ورودی از سرور به سایت می‌رسد و در چت ثبت نمی‌شود.
-              </T>
             </View>
           )}
           {!!error && (
@@ -779,10 +861,11 @@ export function BrowserWindow({ requested, token, room, close, status, days }: P
                   {menu === 'share' ? (
                     <View style={{ padding: 5, gap: 12 }}>
                       <T bold style={{ fontSize: 15 }}>
-                        اتصال به این گفتگو
+                        ادامه با دستیار
                       </T>
                       <T style={{ fontSize: 13, color: dim, lineHeight: 22 }}>
-                        دستیار متن و گزینه‌های صفحهٔ {host} را می‌بیند. فقط پس از پایان ورود وصل کن.
+                        دستیار می‌تواند متن صفحهٔ {host} را بخواند و بخش‌های نمایشی را باز کند. اگر ورودت
+                        کامل شده، به چت برگرد.
                       </T>
                       <View style={s.row}>
                         <T style={{ fontSize: 13, flex: 1 }}>ذخیرهٔ ورود تا {fa(days)} روز</T>
@@ -797,8 +880,8 @@ export function BrowserWindow({ requested, token, room, close, status, days }: P
                       <View style={s.row}>
                         <Btn
                           primary
-                          label="اتصال"
-                          icon="link"
+                          label="اشتراک صفحه و ادامه"
+                          icon="chat"
                           disabled={busy || !!input}
                           go={() => void run('share', { remember })}
                           style={{ minHeight: 39, paddingHorizontal: 13 }}

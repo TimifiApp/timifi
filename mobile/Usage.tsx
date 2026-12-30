@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useContext } from 'react'
-import { View, ActivityIndicator } from 'react-native'
+import { View, Pressable, ActivityIndicator, Platform } from 'react-native'
 import { Accent } from './identity'
 import { api, NetworkError } from './net'
-import { Btn, T, s, dim } from './kit'
+import { Btn, T, s, dim, edge, Icon, ink } from './kit'
 import { Choice, Pane, Surface, ui } from './SettingsUI'
 type Counts = {
   calls: number
@@ -12,7 +12,13 @@ type Counts = {
   cached: number
   reasoning: number
 }
+type Bin = Counts & { date: number }
 type Report = {
+  now: number
+  hourly: Bin[]
+  daily: Bin[]
+  weekly: Bin[]
+  monthly: Bin[]
   today: number
   since: number | null
   lifetime: Counts
@@ -25,6 +31,301 @@ function sum(entries: Counts[]) {
   for (const e of entries) for (const k of Object.keys(counts) as (keyof Counts)[]) counts[k] += e[k]
   return counts
 }
+const groupLabels = { weekly: 'هفتگی', monthly: 'ماهانه' }
+type Period = keyof typeof periods
+type Interval = 'hourly' | 'daily' | keyof typeof groupLabels
+const calendar = (date: number, opts: Intl.DateTimeFormatOptions) =>
+  new Date(date).toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', ...opts })
+const hourOf = (date: number) => Math.floor((date + 12600000) / 3600000) % 24
+function timeLabel(date: number, unit: Interval, long = false) {
+  if (unit === 'hourly')
+    return (
+      (long ? 'ساعت ' : '') +
+      String(hourOf(date))
+        .padStart(2, '0')
+        .replace(/[0-9]/g, (n) => format(+n)) +
+      (long ? ':۰۰' : '')
+    )
+  if (unit === 'monthly') return calendar(date, { month: 'short', year: long ? 'numeric' : undefined })
+  if (unit === 'weekly' && long)
+    return 'هفتهٔ ' + calendar(date, { day: 'numeric', month: 'long', year: 'numeric' })
+  return calendar(
+    date,
+    long ? { day: 'numeric', month: 'long', weekday: 'long' } : { month: 'numeric', day: 'numeric' },
+  )
+}
+function axis(n: number) {
+  if (n < 10000) return format(n)
+  const base = n >= 1e6 ? 1e6 : 1000
+  return format(Math.round((n / base) * 10) / 10) + (base === 1000 ? 'K' : 'M')
+}
+const value = (v: Counts) => (v.calls > 0 && !v.measured ? '—' : format(v.input + v.output))
+function Chart({
+  report,
+  period,
+  group,
+  change,
+  stats,
+}: {
+  report: Report
+  period: Period
+  group: keyof typeof groupLabels
+  change: (g: keyof typeof groupLabels) => void
+  stats: Counts
+}) {
+  const accent = useContext(Accent)
+  const second = accent.toUpperCase() === '#087667' ? '#E79B3A' : '#16AE9E'
+  const unit: Interval = period === 'all' ? group : period === 'day' ? 'hourly' : 'daily'
+  const [index, pick] = useState<number | null>(null)
+  const [offset, move] = useState(0)
+  const bins = report[unit] ?? []
+  const count = period === 'all' ? 12 : period === 'week' ? 7 : period === 'day' ? 24 : 30
+  const end = bins.length - offset,
+    items = bins.slice(Math.max(0, end - count), end)
+  const peak = Math.max(1, ...items.map((b) => b.input + b.output))
+  const base = 10 ** Math.floor(Math.log10(peak))
+  const ceiling = Math.max(2, (Math.ceil((peak / base) * 2) / 2) * base)
+  const selected = index === null ? undefined : items[index]
+  const shown = selected || stats
+  const height = 135
+  const page = (by: number) => {
+    move(offset + by)
+    pick(null)
+  }
+  const arrows = period === 'all' && bins.length > count
+  const arrow = (by: number, label: string, enable: boolean) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={!enable}
+      onPress={() => page(by)}
+      style={{ height: 36, width: 34, alignItems: 'center', justifyContent: 'center' }}
+    >
+      <Icon name={by > 0 ? 'next' : 'prev'} color={enable ? ink : edge} size={17} />
+    </Pressable>
+  )
+  const ticks =
+    items.length <= 7
+      ? items.map((_, i) => i)
+      : Array.from({ length: 5 }, (_, i) => Math.round(((items.length - 1) * i) / 4))
+  return (
+    <View
+      style={{
+        borderRadius: 22,
+        borderWidth: 1,
+        borderColor: edge,
+        padding: 15,
+        gap: 8,
+        backgroundColor: '#fff',
+      }}
+    >
+      <View style={[s.row, { alignItems: 'flex-start' }]}>
+        <View style={{ flex: 1, gap: 3 }}>
+          <T style={{ color: dim, fontSize: 13 }}>
+            {selected ? timeLabel(selected.date, unit, true) : 'مجموع توکن‌ها'}
+          </T>
+          <T
+            bold
+            style={{ color: ink, fontSize: 27, lineHeight: 39 }}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {value(shown)}
+          </T>
+        </View>
+        {selected ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="نمایش مجموع بازه"
+            onPress={() => pick(null)}
+            style={[s.row, { padding: 7, gap: 5, backgroundColor: accent + '0D', borderRadius: 11 }]}
+          >
+            <Icon name="undo" size={15} color={accent} />
+            <T style={{ color: accent, fontSize: 12 }}>مجموع</T>
+          </Pressable>
+        ) : period === 'all' ? (
+          <View style={[s.row, { borderRadius: 11, gap: 2, padding: 3, backgroundColor: '#F4F5FA' }]}>
+            {(Object.keys(groupLabels) as (keyof typeof groupLabels)[]).map((g) => (
+              <Pressable
+                key={g}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: g === group }}
+                accessibilityLabel={groupLabels[g]}
+                onPress={() => change(g)}
+                style={{
+                  paddingHorizontal: 9,
+                  paddingVertical: 6,
+                  borderRadius: 9,
+                  backgroundColor: g === group ? 'white' : 'transparent',
+                }}
+              >
+                <T bold={g === group} style={{ fontSize: 12, color: g === group ? accent : dim }}>
+                  {groupLabels[g]}
+                </T>
+              </Pressable>
+            ))}
+          </View>
+        ) : (
+          <T style={{ fontSize: 12, color: dim, paddingTop: 3 }}>
+            {unit === 'hourly' ? 'ساعتی' : 'روزانه'}
+          </T>
+        )}
+      </View>
+      {arrows && (
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          {arrow(count, 'بازهٔ قدیمی‌تر', end > count)}
+          <T style={{ flex: 1, textAlign: 'center', fontSize: 12, color: dim }}>
+            {calendar(items[0].date, { year: 'numeric', month: 'long' })} تا{' '}
+            {calendar(items.at(-1)!.date, { year: 'numeric', month: 'long' })}
+          </T>
+          {arrow(-count, 'بازهٔ جدیدتر', offset > 0)}
+        </View>
+      )}
+      {items.length > 0 && (
+        <View style={{ paddingLeft: 38, marginTop: 7, direction: 'ltr' }}>
+          <View style={{ height }}>
+            {[1, 0.5, 0].map((r) => (
+              <View
+                key={r}
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  right: 0,
+                  bottom: height * r,
+                  borderBottomWidth: 1,
+                  borderColor: '#EBECF3',
+                }}
+              >
+                <T
+                  style={{
+                    position: 'absolute',
+                    fontSize: 10,
+                    color: dim,
+                    textAlign: 'left',
+                    writingDirection: 'ltr',
+                    width: 37,
+                    left: -38,
+                    top: -9,
+                  }}
+                >
+                  {axis(ceiling * r)}
+                </T>
+              </View>
+            ))}
+            <View style={{ flexDirection: 'row', height }}>
+              {items.map((b, i) => {
+                const total = b.input + b.output
+                const label = timeLabel(b.date, unit, true)
+                const future = b.date > report.now
+                const barH = total ? Math.max(3, (height * total) / ceiling) : 0
+                const missing = b.calls > 0 && !b.measured
+                const active = index === i
+                return (
+                  <Pressable
+                    key={b.date}
+                    disabled={future}
+                    accessibilityRole="button"
+                    accessibilityLabel={label + '، ' + (missing ? 'بدون گزارش' : value(b) + ' توکن')}
+                    accessibilityState={{ selected: active, disabled: future }}
+                    onPress={() => pick(active ? null : i)}
+                    {...(Platform.OS === 'web' ? { title: label + ' · ' + value(b) } : {})}
+                    style={(v) => ({
+                      flex: 1,
+                      height,
+                      justifyContent: 'flex-end',
+                      alignItems: 'center',
+                      borderRadius: 7,
+                      backgroundColor: active
+                        ? accent + '0E'
+                        : (v as { hovered?: boolean }).hovered && !future
+                          ? '#F3F4F8'
+                          : 'transparent',
+                      opacity: index === null || active ? 1 : 0.38,
+                    })}
+                  >
+                    {total > 0 ? (
+                      <View
+                        style={{
+                          borderRadius: items.length > 12 ? 3 : 6,
+                          width: items.length > 12 ? '70%' : '56%',
+                          maxWidth: 30,
+                          height: barH,
+                          overflow: 'hidden',
+                          backgroundColor: accent,
+                        }}
+                      >
+                        <View style={{ height: (barH * b.output) / total, backgroundColor: second }} />
+                      </View>
+                    ) : (
+                      <View
+                        style={{
+                          width: missing ? 6 : 4,
+                          height: missing ? 6 : 3,
+                          borderRadius: 3,
+                          backgroundColor: future
+                            ? '#ECEEF3'
+                            : missing
+                              ? '#E7A132'
+                              : active
+                                ? accent
+                                : '#CDD0DE',
+                        }}
+                      />
+                    )}
+                  </Pressable>
+                )
+              })}
+            </View>
+          </View>
+          <View style={{ height: 24, flexDirection: 'row', marginTop: 5 }}>
+            {ticks.map((i, j) => (
+              <T
+                key={i}
+                numberOfLines={1}
+                style={{
+                  position: 'absolute',
+                  fontSize: 10,
+                  color: dim,
+                  width: 48,
+                  textAlign: 'center',
+                  left: (((i + 0.5) / items.length) * 100 + '%') as `${number}%`,
+                  marginLeft: items.length > 8 && j === ticks.length - 1 ? -32 : -24,
+                }}
+              >
+                {timeLabel(items[i].date, unit)}
+              </T>
+            ))}
+          </View>
+        </View>
+      )}
+      <View style={[s.row, { gap: 16, borderTopWidth: 1, borderColor: edge, paddingTop: 11 }]}>
+        {(
+          [
+            ['ورودی', shown.input, accent],
+            ['خروجی', shown.output, second],
+          ] as const
+        ).map(([label, n, tint]) => (
+          <View key={label} style={[s.row, { gap: 6, flex: 1 }]}>
+            <View style={{ width: 8, height: 8, borderRadius: 3, backgroundColor: tint }} />
+            <T style={{ color: dim, fontSize: 13 }}>{label}</T>
+            <T bold numberOfLines={1} adjustsFontSizeToFit style={{ flexShrink: 1, fontSize: 14 }}>
+              {shown.calls && !shown.measured ? '—' : format(n)}
+            </T>
+          </View>
+        ))}
+      </View>
+      {selected && (
+        <T style={{ color: dim, fontSize: 12 }}>
+          {format(selected.calls)} فراخوانی
+          {selected.measured < selected.calls
+            ? ' · ' + format(selected.calls - selected.measured) + ' بدون گزارش'
+            : ''}
+        </T>
+      )}
+    </View>
+  )
+}
 export function Usage({
   token,
   back,
@@ -36,6 +337,7 @@ export function Usage({
 }) {
   const accent = useContext(Accent)
   const [period, select] = useState<keyof typeof periods>('week')
+  const [group, change] = useState<keyof typeof groupLabels>('monthly')
   const [report, set] = useState<Report>()
   const [error, fail] = useState('')
   const [reload, refresh] = useState(0)
@@ -87,30 +389,14 @@ export function Usage({
   return (
     <Pane title="مصرف · Usage" back={back}>
       <Choice label="بازهٔ مصرف" labels={periods} value={period} change={select} disabled={false} />
-      <View style={[ui.panel, { backgroundColor: accent + '0C', borderRadius: 22, gap: 10 }]}>
-        <T style={ui.hint}>مجموع توکن‌ها</T>
-        <T bold style={{ fontSize: 31, lineHeight: 46, color: accent }}>
-          {stats.calls && !stats.measured ? '—' : format(total)}
-        </T>
-        <View
-          style={{
-            flexDirection: 'row-reverse',
-            height: 9,
-            overflow: 'hidden',
-            backgroundColor: accent + '14',
-            borderRadius: 9,
-          }}
-        >
-          {!!total && (
-            <>
-              <View style={{ flex: stats.input, backgroundColor: accent }} />
-              <View style={{ flex: stats.output, backgroundColor: '#11A797' }} />
-            </>
-          )}
-        </View>
-        {row('ورودی', stats.input, accent)}
-        {row('خروجی', stats.output, '#11A797')}
-      </View>
+      <Chart
+        key={period + group}
+        stats={stats}
+        report={report}
+        period={period}
+        group={group}
+        change={change}
+      />
       {stats.calls ? (
         <Surface>
           <View style={ui.panel}>
@@ -130,7 +416,7 @@ export function Usage({
       {period !== 'all' && models.length > 0 && (
         <View style={{ gap: 9 }}>
           <T bold style={ui.title}>
-            مصرف هر مدل
+            مصرف هر مدل در بازه
           </T>
           {models.map((model) => {
             const tally = sum(entries.filter((x) => x.model === model))
@@ -139,16 +425,13 @@ export function Usage({
                 <T style={{ color: dim, flex: 1, writingDirection: 'ltr', textAlign: 'right' }}>
                   {model}
                 </T>
-                <T bold>{format(tally.input + tally.output)}</T>
+                <T bold>{value(tally)}</T>
               </View>
             )
           })}
         </View>
       )}
-      <T style={ui.hint}>
-        ساعت تهران · ورودی شامل دستورها و سابقهٔ ارسالی است. کش و استدلال در جمع دوباره حساب نمی‌شوند. هر
-        پیام ممکن است چند بار مدل را فراخوانی کند.
-      </T>
+      <T style={ui.hint}>زمان تهران · کش و استدلال در جمع دوباره حساب نمی‌شوند.</T>
       {report.since !== null && (
         <T style={ui.hint}>
           شروع ثبت مصرف {new Date(report.since).toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran' })}

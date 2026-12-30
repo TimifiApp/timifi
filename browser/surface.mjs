@@ -59,11 +59,16 @@ export function inspect() {
       .replace(/(https?:\/\/[^?\s#]+)[?#]\S*/gi, '$1')
       .replace(/[a-zA-Z0-9_\-]{34,}|\b\d{12,19}\b/g, '…')
   const selector =
-    'a[href],button,[role="button"],input[type=search],input[type=text],input:not([type]),textarea'
+    'a[href],button,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[routerlink],[onclick],nav li,aside li,[role="navigation"] li,[class*="menu-item" i],[class*="menuitem" i],[class*="listitembutton" i],[tabindex="0"],input[type=search],input[type=text],input:not([type]),textarea'
   const nodes = document.querySelectorAll(selector)
-  for (let i = 0; i < Math.min(nodes.length, 800) && controls.length < 38; i++) {
+  for (let i = 0; i < Math.min(nodes.length, 800) && controls.length < 72; i++) {
     const el = nodes[i]
     if (!visible(el) || el.disabled || el.getAttribute('aria-disabled') === 'true' || sensitive(el))
+      continue
+    if (
+      !el.matches('button,a') &&
+      el.querySelector('a[href],button,[role="button"],[role="menuitem"],[role="tab"],[role="link"]')
+    )
       continue
     const edit = el.matches('input,textarea')
     if (edit && (!['search', 'text', 'textarea'].includes(el.type) || el.readOnly)) continue
@@ -81,7 +86,9 @@ export function inspect() {
     if (
       !label ||
       signIn.test(label) ||
-      /log.?in|sign.?in|ورود|پرداخت|purchase|checkout|bank|خرید|حذف حساب|delete account/i.test(label)
+      /log.?in|sign.?in|ورود|پرداخت|purchase|checkout|bank|خرید|فروش|برداشت|واریز|ثبت سفارش|حذف حساب|delete account|\b(?:sell|buy|trade|withdraw|transfer|submit order)\b/i.test(
+        label,
+      )
     )
       continue
     let link = ''
@@ -100,7 +107,46 @@ export function inspect() {
         continue
       }
     }
-    controls.push({ index: i, label, kind: edit ? 'fill' : 'click', link })
+    const name = label.replace(/[\u200c\u200d\s]+/g, ' ').trim()
+    const section =
+      /^(?:(?:مشاهده|نمایش|گزارش|ترکیب|جزئیات) )?(?:سبد(?: سهام| دارایی| سرمایه گذاری)?|دارایی(?: ها| های من| من)?|پرتفوی|پرتفو|پورتفوی|پورتفو|سود و زیان|گزارش(?: ها)?|صورت حساب|داشبورد|گردش حساب|وضعیت دارایی|سرمایه گذاری|منو|portfolio|holdings|assets|positions|reports|dashboard|overview|menu)(?: من| لحظه ای| سپرده گذاری| سهام)?$/i.test(
+        name,
+      )
+    // Auto-navigation is reserved for recognized view destinations on this origin.
+    // Never authorize a form or an arbitrary scripted button by its text alone.
+    let browse = false
+    if (
+      section &&
+      !edit &&
+      !el.closest('form,[contenteditable]') &&
+      !el.hasAttribute('download') &&
+      !el.hasAttribute('onclick') &&
+      label.length < 82
+    ) {
+      if (link) {
+        const u = new URL(link)
+        const route = (u.pathname + '/' + u.hash.slice(1)).replace(/^\/+|\/+$/g, '')
+        browse =
+          !u.search &&
+          route.length > 0 &&
+          route
+            .split('/')
+            .filter(Boolean)
+            .every((segment) =>
+              /^(?:my|app|user|account|panel|home|main|reports?|investment|portfolio|assets?|stocks?|holdings|positions|dashboard|overview|balance|details|portfolio-summary|my-portfolio|profit-loss|client|wealth|basket|summary|securities|orders-history|portfolio-composition)$/i.test(
+                segment,
+              ),
+            )
+      } else {
+        browse =
+          el.matches(
+            '[role="tab"],[role="menuitem"],[role="link"],nav li,aside li,[role="navigation"] li,nav button,aside button,nav [role="button"],aside [role="button"],[role="navigation"] [role="button"],[class*="menu-item" i],[class*="menuitem" i],[class*="listitembutton" i],[routerlink]',
+          ) &&
+          !el.hasAttribute('form') &&
+          !el.hasAttribute('formaction')
+      }
+    }
+    controls.push({ index: i, label, kind: edit ? 'fill' : 'click', link, browse })
   }
   return { selector, text: clean(text.join(' · ')).slice(0, 6600), controls }
 }

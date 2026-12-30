@@ -69,7 +69,7 @@ export function explanation(e: unknown) {
   const key = e instanceof Error ? e.message : ''
   return Object.hasOwn(hints, key) ? hints[key] : 'مرورگر در دسترس نیست. کمی بعد دوباره امتحان کن.'
 }
-type Control = { ref: string; kind: 'fill' | 'click'; label: string }
+type Control = { browse?: boolean; ref: string; kind: 'fill' | 'click'; label: string }
 type Page = {
   id: string
   origin: string
@@ -185,8 +185,8 @@ export function siteHandoff(prompt: string, reply: Result, web?: { state?: strin
   return {
     ...show(
       wantsLogin
-        ? 'برای ورود، دکمهٔ زیر را بزن و اطلاعاتت را در خود سایت وارد کن. بعد «اتصال به گفتگو» را بزن.'
-        : 'این دکمه سایت درخواستی را باز می‌کند. برای ادامه با دستیار، «اتصال به گفتگو» را بزن.',
+        ? 'برای ورود، دکمهٔ زیر را بزن و اطلاعاتت را در خود سایت وارد کن. بعد «ادامه در چت» را بزن.'
+        : 'این دکمه سایت درخواستی را باز می‌کند. برای ادامه با دستیار، «ادامه در چت» را بزن.',
     ),
     browserTarget: target,
   }
@@ -194,7 +194,7 @@ export function siteHandoff(prompt: string, reply: Result, web?: { state?: strin
 function proposal(origin: string, title: string, args: Record<string, unknown>, opening = false) {
   const params = opening ? { نشانی: args.url } : args.value ? { متن: args.value } : null
   return {
-    text: opening ? 'این صفحه را در یک نشست تازه باز کنم؟' : 'این مرحله را روی سایت انجام بدهم؟',
+    text: opening ? 'این صفحه را در یک نشست تازه باز کنم؟' : title + ' را انجام بدهم؟',
     browserOpen: true,
     blocks: [{ type: 'mcpReview', browser: true, service: 'مرورگر من', title, url: origin, params }],
     pending: { key: opening ? 'web.open' : 'web.act', args },
@@ -237,41 +237,77 @@ export async function browserAnswer(
     } else if (step.target === 'read') page = await call(ctx, { room, op: 'read' })
     else
       return show(
-        'مرورگر را باز کن. بعد از ورود به سایت، «اتصال به گفتگو» را بزن. رمز و کد ورود را در چت نفرست.',
+        'مرورگر را باز کن. بعد از ورود به سایت، «ادامه در چت» را بزن. رمز و کد ورود را در چت نفرست.',
       )
   } catch (e) {
     return show(acting ? 'وضعیت این مرحله قطعی نیست. قبل از تکرار، صفحه را بررسی کن.' : explanation(e))
   }
-  if (page.manual)
-    return show(
-      'ادامهٔ کار در مرورگر با خودت است. پس از ورود یا بررسی سایت، صفحه را به همین گفتگو وصل کن.',
-    )
-  signal.throwIfAborted()
-  // Isolate untrusted site content from history, MCP and settings. Only one visible control can be proposed.
-  const out = await model(ctx, [], prompt, signal, preferences, {
-    browser: {
-      page,
-      recentRequests: preferences.context ? recentRequests : [],
-      previous: acting ? 'approved-step-completed' : 'read',
-    },
-    servers: [],
-    results: [],
-    canCall: false,
-    final: false,
-  })
-  if (out.action === 'none') return show(out.text)
-  if (out.action === 'browser' && ['click', 'fill'].includes(out.target)) {
-    try {
+
+  // Keep every page separate from the agent's tool catalog and settings. The engine
+  // revalidates the opaque ref and destination immediately before navigating.
+  const visited: string[] = []
+  const started = Date.now()
+  let refreshed = false
+  for (;;) {
+    signal.throwIfAborted()
+    if (page.manual)
+      return show(
+        'این صفحه به ورود یا بررسی شخصی نیاز دارد. مرحله را در سایت تمام کن و «ادامه در چت» را بزن.',
+      )
+    const exhausted = visited.length >= 4 || Date.now() - started > 88000
+    const out = await model(ctx, [], prompt, signal, preferences, {
+      browser: {
+        page,
+        recentRequests: preferences.context ? recentRequests : [],
+        visited,
+        exhausted,
+        previous: visited.length ? 'view-opened' : acting ? 'approved-step-completed' : 'read',
+      },
+      servers: [],
+      results: [],
+      canCall: false,
+      final: exhausted,
+    })
+    if (out.action === 'none') return show(out.text)
+    if (exhausted) return show('صفحه‌های مرتبط را بررسی کردم، اما نتوانستم نتیجهٔ درخواست را تأیید کنم.')
+    if (out.action === 'browser' && ['click', 'fill'].includes(out.target)) {
       const args = z
         .strictObject({ ref: id, value: z.string().min(1).max(500).optional() })
-        .parse(JSON.parse(out.argumentsJson))
-      const item = page.controls.find((c) => c.ref === args.ref && c.kind === out.target)
-      if (item && item.kind === page.completed?.kind && item.label === page.completed.label)
-        return show('این مرحله اجرا شد. برای جلوگیری از تکرار، نتیجه را در مرورگر بررسی کن.')
-      if (item && item.kind === 'click' && args.value === undefined)
-        return proposal(page.origin, 'انتخاب «' + item.label + '»', { id: page.id, ref: item.ref })
+        .safeParse(parseArguments(out.argumentsJson)).data
+      const item = args && page.controls.find((c) => c.ref === args.ref && c.kind === out.target)
+      if (!item) {
+        if (refreshed)
+          return show('گزینهٔ موردنظر در فهرست کنترل‌های فعلی سایت پیدا نشد. عملی انجام ندادم.')
+        refreshed = true
+        try {
+          page = await call(ctx, { room, op: 'read' })
+        } catch (e) {
+          return show(explanation(e))
+        }
+        continue
+      }
       if (
-        item &&
+        visited.includes(item.label) ||
+        (item.kind === page.completed?.kind && item.label === page.completed.label)
+      )
+        return show('گزینهٔ «' + item.label + '» را باز کردم، اما محتوای تازه‌ای برای ادامه پیدا نکردم.')
+      if (item.kind === 'click' && args.value === undefined) {
+        if (!item.browse)
+          return proposal(page.origin, 'انتخاب «' + item.label + '»', { id: page.id, ref: item.ref })
+        signal.throwIfAborted()
+        try {
+          page = await call(ctx, { op: 'browse', room, id: page.id, ref: item.ref })
+        } catch {
+          return show(
+            'نتوانستم باز شدن «' +
+              item.label +
+              '» را تأیید کنم. برای جلوگیری از تکرار، دوباره کلیک نکردم.',
+          )
+        }
+        visited.push(item.label)
+        continue
+      }
+      if (
         item.kind === 'fill' &&
         args.value &&
         prompt.includes(args.value) &&
@@ -282,7 +318,19 @@ export async function browserAnswer(
           ref: item.ref,
           value: args.value,
         })
-    } catch {}
+      return show(
+        'متن ورودی را در کنترل‌های مجاز صفحه پیدا نکردم. اطلاعات ورود را فقط در خود سایت وارد کن.',
+      )
+    }
+    return show(
+      'در صفحهٔ فعلی گزینهٔ قابل استفاده‌ای برای ادامهٔ خودکار پیدا نکردم. در مرورگر می‌توانی بخش موردنظر را باز کنی و «ادامه در چت» را بزنی.',
+    )
   }
-  return show('برای این مرحله کنترل صفحه را بگیر. بعد می‌توانی آن را دوباره به همین گفتگو وصل کنی.')
+}
+function parseArguments(value: string) {
+  try {
+    return JSON.parse(value)
+  } catch {
+    return null
+  }
 }

@@ -172,6 +172,34 @@ test(
     await assert.rejects(run('share', { id: next.id, rev: next.rev }), /stale/)
     await run('share', { id: next.id, rev: (await run('info')).rev })
     assert.match((await run('read')).text, /Ready/)
+    await restored.setContent(`<nav>
+     <button>خروج از حساب</button>
+     <a href="/portfolio">سبد سهام</a>
+     <a href="/trade/submit">دارایی</a>
+     <form><button>پرتفو</button></form>
+     <span role="tab" id="section">ترکیب پرتفوی</span>
+     </nav><section id="summary"></section>
+     <script>document.querySelector('#section').addEventListener('click',()=>document.querySelector('#summary').textContent='Portfolio report 405')</script>`)
+    assert.equal((await run('status')).login, 'logout')
+    assert.equal((await run('status', { room: 'other' })).login, undefined)
+    const account = await run('read')
+    assert.deepEqual(
+      account.controls.filter((x) => x.browse).map((x) => x.label),
+      ['سبد سهام', 'ترکیب پرتفوی'],
+    )
+    await assert.rejects(
+      run('browse', { id: next.id, ref: account.controls.find((x) => x.label === 'دارایی').ref }),
+      /stale/,
+    )
+    const report = await run('read')
+    const pick = report.controls.find((x) => x.label === 'ترکیب پرتفوی').ref
+    await assert.rejects(run('browse', { room: 'other', id: next.id, ref: pick }), /other/)
+    const section = await run('browse', { id: next.id, ref: pick })
+    assert.match(section.text, /Portfolio report 405/)
+    await assert.rejects(run('browse', { id: next.id, ref: pick }), /stale/)
+    const link = section.controls.find((x) => x.label === 'سبد سهام')
+    await run('browse', { id: next.id, ref: link.ref })
+    assert.equal(new URL(restored.url()).pathname, '/portfolio')
     await run('forget', { origin: url })
     await run('stop', { id: next.id })
     const previous = await run('open', { url: 'https://www.example.com/' })

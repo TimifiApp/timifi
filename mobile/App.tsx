@@ -944,6 +944,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                         </>
                       )}
                       <Hero
+                        paused={!!dialog || voice}
                         size={
                           ongoing.length ? (small ? 44 : wide ? 70 : 58) : wide ? 88 : small ? 58 : 74
                         }

@@ -365,6 +365,8 @@ function AssistantProfile({
     revision: number
   }>()
   const [saved, mark] = useState(false)
+  const [replay, animate] = useState(0)
+  const play = () => animate((n) => n + 1)
   const [focus, selectField] = useState('')
   const original = {
     name: values.assistantName || 'تیمیفی',
@@ -445,7 +447,10 @@ function AssistantProfile({
           { padding: 21, borderRadius: 23, backgroundColor: accent + '0C', gap: 15, overflow: 'hidden' },
         ]}
       >
-        <View
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={'تکرار حرکت ' + companions[current.avatar]}
+          onPress={play}
           style={{
             width: 70,
             height: 70,
@@ -455,8 +460,8 @@ function AssistantProfile({
             justifyContent: 'center',
           }}
         >
-          <Brand size={56} avatar={current.avatar} />
-        </View>
+          <Brand size={56} avatar={current.avatar} replay={replay} />
+        </Pressable>
         <View style={{ flex: 1, gap: 3 }}>
           <T bold style={{ fontSize: 21 }} numberOfLines={2}>
             {name}
@@ -493,6 +498,7 @@ function AssistantProfile({
                     onPress={() => {
                       Keyboard.dismiss()
                       update({ ...current, avatar: id })
+                      play()
                     }}
                     style={({ pressed }) => ({
                       alignItems: 'center',

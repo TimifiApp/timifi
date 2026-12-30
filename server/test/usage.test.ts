@@ -45,6 +45,32 @@ test('meter each model call, isolate usage, count cached and reasoning once, res
   assert.equal(u.lifetime.input + u.lifetime.output, 140)
   assert.equal(u.lifetime.cached, 42)
   assert.equal(u.lifetime.reasoning, 8)
+  assert.equal(u.hourly.length, 24)
+  assert.equal(u.hourly[0].input, 6)
+  assert.equal(u.hourly[0].calls, 2)
+  assert.equal(u.hourly[0].measured, 1)
+  assert.equal(u.daily.length, 30)
+  assert.equal(u.daily.at(-2)?.input, 100)
+  assert.equal(u.weekly.length, 5)
+  assert.equal(u.monthly.length, 2)
+  for (const buckets of [u.weekly, u.monthly]) {
+    assert.equal(
+      buckets.reduce((n, b) => n + b.input + b.output, 0),
+      140,
+    )
+    assert.equal(buckets[1].calls === 0 || buckets.length === 2, true)
+  }
+  assert.equal(u.monthly[0].input, 4)
+  const edge = Date.parse('2026-03-20T20:30:00Z')
+  await recordUsage('edge', 'sol', { input: 5, output: 10 }, edge - 1)
+  await recordUsage('edge', 'sol', { input: 7, output: 10 }, edge)
+  const march = await usageFor('edge', edge)
+  for (const series of [march.monthly, march.weekly]) {
+    assert.equal(series.length, 2)
+    assert.equal(series[1].date, edge)
+    assert.equal(series[1].input, 7)
+  }
+  assert.equal((await usageFor('empty', now)).lifetime.calls, 0)
   process.env.TIMIFI_MEMBER_MODEL = 'owner_chat'
   assert.equal(context(name).chat, null)
   await assert.rejects(personalChat(context(name), [], 'test', new AbortController().signal), /DENIED/)
@@ -87,5 +113,6 @@ test('meter each model call, isolate usage, count cached and reasoning once, res
     cached: 10,
     reasoning: 1,
   })
+  assert.equal(read.json().monthly.at(-1).input, 41)
   assert.ok(!read.body.includes('owner') && !read.body.includes('sol'))
 })

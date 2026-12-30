@@ -191,7 +191,7 @@ export async function runPersonal(
   }
   const recentRequests = past
     .filter((h) => JSON.parse(h.output).browserOpen)
-    .slice(-2)
+    .slice(-5)
     .map((h) => String(JSON.parse(h.payload).text || '').slice(0, 900))
     .filter((v) => !hasCredential(v))
   const seen = new Set<string>()

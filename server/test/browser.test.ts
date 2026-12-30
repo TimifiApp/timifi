@@ -63,7 +63,7 @@ test('a named login destination wins over history, current page and model sugges
   )
 })
 test('client operations never impersonate an agent, owner, or device', () => {
-  for (const op of ['execute', 'read', 'status', 'visit', 'logout', 'prune'])
+  for (const op of ['execute', 'browse', 'read', 'status', 'visit', 'logout', 'prune'])
     assert.equal(manual.safeParse({ room, op }).success, false)
   for (const override of [
     { owner: 'owner' },
@@ -141,6 +141,49 @@ test('personal browser access, step-scoped decision and agent isolation', async 
     changes: null,
     openSettings: false,
   })
+  const route: string[] = []
+  const views = ['سبد سهام', 'ترکیب پرتفوی']
+  const inspect: typeof browser = async (_, data) => {
+    assert.equal(data.room, room)
+    route.push(String(data.op))
+    const label = views[route.length - 1]
+    return {
+      ...page,
+      text: label || 'profit 405',
+      controls: label ? [{ kind: 'click' as const, label, ref, browse: true }] : [],
+    }
+  }
+  const agent = await browserAnswer(
+    ctx,
+    room,
+    'وارد شدم. بررسی کن',
+    output('read', {}),
+    signal,
+    async (_ctx, h, _prompt, _signal, _prefs, mcp) => {
+      assert.deepEqual(h, [])
+      assert.deepEqual(mcp?.servers, [])
+      assert.equal(mcp?.canCall, false)
+      return route.length < 3
+        ? output('click', { ref })
+        : { ...output('', {}), action: 'none', text: 'profit 405' }
+    },
+    defaults,
+    inspect,
+    ['وضعیت سبد را ببین'],
+  )
+  assert.deepEqual(route, ['read', 'browse', 'browse'])
+  assert.equal(agent.text, 'profit 405')
+  const uncertain = await browserAnswer(
+    ctx,
+    room,
+    'بررسی کن',
+    output('read', {}),
+    signal,
+    async () => output('click', { ref }),
+    defaults,
+    async () => ({ ...page, controls: [{ kind: 'click', ref, label: 'تغییر اطلاعات', browse: false }] }),
+  )
+  assert.ok('pending' in uncertain && uncertain.pending.key === 'web.act')
   const model = async () => output('fill', { ref, value: 'today' })
   const pending = await browserAnswer(
     ctx,

@@ -49,6 +49,36 @@ for (const width of [390, 1240]) {
           })
       }
       const now = Date.now()
+      const today = Date.parse('2026-12-29T20:30:00Z')
+      const sample = (date, n) => ({
+        date,
+        input: Math.floor(n * 0.78),
+        output: n - Math.floor(n * 0.78),
+        cached: 0,
+        reasoning: 0,
+        calls: n ? 1 : 0,
+        measured: n ? 1 : 0,
+      })
+      const daily = Array.from({ length: 30 }, (_, i) =>
+        sample(
+          today - (29 - i) * 86400000,
+          i < 23 ? 0 : [1013, 2130, 640, 1495, 2310, 1010, 3196][i - 23],
+        ),
+      )
+      const hours = [
+        0, 0, 0, 0, 0, 0, 33, 70, 286, 440, 250, 171, 189, 431, 312, 164, 516, 334, 0, 0, 0, 0, 0, 0,
+      ]
+      const usage = {
+        today,
+        now: today + 17.7 * 3600000,
+        since: today - 6 * 86400000,
+        daily,
+        entries: daily.filter((b) => b.calls).map((b) => ({ ...b, model: 'gpt-6.2-sol' })),
+        lifetime: { ...sample(today, 11794), calls: 7, measured: 7 },
+        hourly: hours.map((n, i) => sample(today + i * 3600000, n)),
+        weekly: [sample(today - 11 * 86400000, 3143), sample(today - 4 * 86400000, 8651)],
+        monthly: [sample(today - 8 * 86400000, 11794)],
+      }
       let jobs = [
         ['برنامه‌ریزی سفر به شیراز', 'روز اول را از باغ ارم شروع کنیم.', 0],
         ['ایده برای نام برند', 'چند اسم کوتاه و خوش‌آهنگ پیدا کردم.', 1],
@@ -175,30 +205,7 @@ for (const width of [390, 1240]) {
               },
               'v1/me': me,
               'v1/jobs': jobs,
-              'v1/usage': {
-                today: Date.now(),
-                since: Date.now(),
-                lifetime: {
-                  input: 11689,
-                  output: 105,
-                  reasoning: 0,
-                  cached: 300,
-                  calls: 1,
-                  measured: 1,
-                },
-                entries: [
-                  {
-                    date: Date.now(),
-                    model: 'gpt-6.2-sol',
-                    input: 11689,
-                    output: 105,
-                    cached: 300,
-                    reasoning: 0,
-                    calls: 1,
-                    measured: 1,
-                  },
-                ],
-              },
+              'v1/usage': usage,
               'v1/sessions': {
                 items: ['Safari · iPhone', 'Chrome · Windows'].map((label, i) => ({
                   id: String(i),
@@ -235,7 +242,26 @@ for (const width of [390, 1240]) {
         await pin.press('Enter')
         await page.getByRole('button', { name: 'تنظیمات', exact: true }).click()
         if (width < 850) await page.getByRole('button', { name: 'دستیار من', exact: true }).click()
-        await page.getByRole('button', { name: 'آیکن تیمو', exact: true }).click()
+        for (const bot of ['مدار', 'درخشش', 'پیکسل', 'اکو', 'نوا', 'خلبان', 'تیمو']) {
+          await page.getByRole('button', { name: 'آیکن ' + bot, exact: true }).click()
+          await page.getByRole('button', { name: 'تکرار حرکت ' + bot, exact: true }).waitFor()
+        }
+        const hero = page.getByRole('button', { name: 'تکرار حرکت تیمو' })
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await hero.click()
+        const still = await hero.locator('svg').innerHTML()
+        await page.evaluate(
+          () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+        )
+        assert.equal(await hero.locator('svg').innerHTML(), still)
+        await page.emulateMedia({ reducedMotion: 'no-preference' })
+        await hero.click()
+        await page.waitForFunction(
+          ([name, still]) =>
+            document.querySelector('[aria-label="' + name + '"] svg')?.innerHTML !== still,
+          ['تکرار حرکت تیمو', still],
+          { timeout: 2500 },
+        )
         await page.getByLabel('نام دستیار', { exact: true }).fill('نوا')
         await page.getByLabel('عنوان دستیار', { exact: true }).fill('همیار روزانه')
         await choose('ذخیره تغییرات')
@@ -247,7 +273,20 @@ for (const width of [390, 1240]) {
         await page.getByRole('button', { name: 'مصرف · Usage', exact: true }).click()
         await page.getByText('۱۱٬۷۹۴', { exact: true }).first().waitFor()
         await shot('usage')
+        await choose('امروز')
+        await page.getByText('ساعتی', { exact: true }).waitFor()
+        await shot('hourly')
+        await page.getByRole('button', { name: /ساعت ۰۹/ }).click()
+        await page.getByText('۴۴۰', { exact: true }).first().waitFor()
+        await shot('detail')
+        await page.getByRole('button', { name: 'نمایش مجموع بازه' }).click()
+        await choose('۳۰ روز')
+        await shot('daily')
         await choose('کل')
+        await page.getByRole('radio', { name: 'هفتگی' }).click()
+        await shot('weekly')
+        await page.getByRole('radio', { name: 'ماهانه' }).click()
+        await shot('monthly')
         await page.getByText('۱۱٬۷۹۴', { exact: true }).first().waitFor()
         if (width < 850) await page.getByLabel('برگشت', { exact: true }).click()
         await page.getByRole('button', { name: 'مدیریت نشست‌ها', exact: true }).click()
@@ -340,12 +379,15 @@ for (const width of [390, 1240]) {
         if (width < 500) await screen.tap({ position: { x: 52, y: 50 } })
         else await screen.click({ position: { x: 52, y: 50 } })
         const field = page.getByLabel('ورودی مستقیم سایت')
+        await shot('input')
         await field.fill('sample')
+        await shot('typing')
         assert.equal(await field.getAttribute('type'), 'password')
         await page.getByRole('button', { name: 'درج در سایت', exact: true }).click()
-        await page.getByRole('button', { name: 'اتصال به گفتگو', exact: true }).click()
+        await page.getByRole('button', { name: 'ادامه در چت', exact: true }).click()
         await page.getByText('ذخیرهٔ ورود تا ۱ روز').waitFor()
-        await choose('اتصال')
+        await shot('handoff')
+        await choose('اشتراک صفحه و ادامه')
         await screen.waitFor({ state: 'hidden' })
         await page.getByText('example.org', { exact: true }).waitFor()
         assert.ok(events.includes('text') && events.includes('share'))

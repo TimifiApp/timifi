@@ -24,6 +24,7 @@ function revision(s) {
   s.controls = null
 }
 function take(s) {
+  s.browsing = false
   s.room = ''
   s.allowed = ''
   revision(s)
@@ -42,7 +43,9 @@ function loginHint() {
     )
   )
     return 'login'
-  const controls = document.querySelectorAll('button,a,[role="button"]')
+  const controls = document.querySelectorAll(
+    'button,a,[role="button"],[role="menuitem"],nav li,aside li',
+  )
   for (let i = 0; i < Math.min(controls.length, 300); i++) {
     const c = controls[i]
     if (
@@ -123,6 +126,16 @@ export class Engine {
         const req = route.request()
         try {
           const target = address(req.url())
+          if (
+            s.browsing &&
+            (!['GET', 'HEAD', 'OPTIONS'].includes(req.method()) ||
+              (req.isNavigationRequest() &&
+                (target.origin !== s.allowed ||
+                  /(?:logout|signout|delete|submit|checkout|payment|placeorder|trade|withdraw|transfer|cancel|confirm|buy|sell)(?:\b|_)/i.test(
+                    target.href,
+                  ))))
+          )
+            return route.abort()
           if (req.resourceType() === 'media') return route.abort()
           if (
             req.isNavigationRequest() &&
@@ -243,9 +256,15 @@ export class Engine {
     const controls = view.controls.map((item) => {
       const ref = nonce()
       s.controls.set(ref, { ...item, href: p.url(), at: Date.now() })
-      return { ref, kind: item.kind, label: item.label }
+      return { ref, kind: item.kind, label: item.label, browse: item.browse }
     })
-    return { id: s.id, origin: s.allowed, text: view.text, controls }
+    return {
+      id: s.id,
+      origin: s.allowed,
+      text: view.text,
+      controls,
+      login: await p.evaluate(loginHint).catch(() => 'unknown'),
+    }
   }
   async handle(q) {
     const { owner, op, session } = q
@@ -264,7 +283,13 @@ export class Engine {
       return !s
         ? { state: 'ready' }
         : s.room === q.room && s.allowed === origin(s)
-          ? { state: 'connected', origin: s.allowed }
+          ? {
+              state: 'connected',
+              origin: s.allowed,
+              login: await current(s)
+                .evaluate(loginHint)
+                .catch(() => 'unknown'),
+            }
           : { state: s.room ? 'other' : 'manual' }
     if (op === 'logout') {
       if (s && s.session === session) await this.drop(owner)
@@ -323,8 +348,8 @@ export class Engine {
       return this.info(s, q)
     }
     if (!s) fail('gone')
-    if (op === 'read' || op === 'execute') {
-      if (s.room !== q.room) fail('other')
+    if (op === 'read' || op === 'execute' || op === 'browse') {
+      if (!s.room || s.room !== q.room) fail('other')
       s.at = Date.now()
       if (op === 'read') return this.read(s, q)
       const item = s.controls?.get(q.ref),
@@ -346,6 +371,7 @@ export class Engine {
         !target ||
         target.kind !== item.kind ||
         target.label !== item.label ||
+        (op === 'browse' && (!target.browse || !item.browse || item.kind !== 'click')) ||
         target.link !== item.link ||
         p.url() !== item.href ||
         current(s) !== p ||
@@ -354,10 +380,12 @@ export class Engine {
         fail('stale')
       const el = await p.locator(view.selector).nth(item.index).elementHandle({ timeout: 1500 })
       if (s.rev !== rev || origin(s) !== s.allowed) fail('stale')
-      if (item.kind === 'click') await el.click()
+      s.browsing = op === 'browse'
+      if (s.browsing && item.link) await p.goto(item.link, { waitUntil: 'domcontentloaded' })
+      else if (item.kind === 'click') await el.click()
       else if (typeof q.value === 'string' && q.value.length <= 500) await el.fill(q.value)
       else fail('stale')
-      await pause(550)
+      await pause(s.browsing ? 750 : 550)
       return { ...(await this.read(s, q)), completed: { kind: item.kind, label: item.label } }
     }
     if (!session || q.id !== s.id) fail('gone')
