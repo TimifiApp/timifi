@@ -1,3 +1,5 @@
+import { Review } from './Review'
+import { reviewBlock } from './permissionRules'
 import React, { useState } from 'react'
 import { Pressable, View, TextInput, ScrollView } from 'react-native'
 import { T, Btn, Icon, Sheet, green, dim, s } from './kit'
@@ -242,65 +244,10 @@ function Form({ fields, send, disabled }: { fields: Field[]; send: Props['send']
 export function Cards({ job, disabled, send, decide }: Props) {
   const { output } = job
   if (!output || !output.blocks.length || job.version !== 1) return null
+  if (reviewBlock(job)) return <Review job={job} disabled={disabled} decide={decide} />
   return (
     <View style={s.card}>
       {output.blocks.map((b, i) => {
-        if (b.type === 'mcpReview')
-          return (
-            <View key={i} style={{ gap: 10 }}>
-              <View style={s.row}>
-                <Icon name="plug" />
-                <T bold style={{ flex: 1 }}>
-                  {b.service}
-                </T>
-              </View>
-              <T
-                selectable
-                style={[s.sub, { direction: 'ltr', writingDirection: 'ltr', textAlign: 'left' }]}
-              >
-                {b.url}
-              </T>
-              <T
-                selectable
-                bold
-                style={
-                  b.params ? { direction: 'ltr', writingDirection: 'ltr', textAlign: 'left' } : undefined
-                }
-              >
-                {b.title}
-              </T>
-              {b.params && (
-                <View style={{ borderRadius: 14, backgroundColor: '#F5F5FA', padding: 11 }}>
-                  <T
-                    selectable
-                    style={{
-                      fontFamily: 'monospace',
-                      fontSize: 14,
-                      lineHeight: 22,
-                      direction: 'ltr',
-                      writingDirection: 'ltr',
-                      textAlign: 'left',
-                    }}
-                  >
-                    {JSON.stringify(b.params, null, 2)}
-                  </T>
-                </View>
-              )}
-              {job.status === 'review' && (
-                <View style={[s.row, { marginTop: 5 }]}>
-                  <Btn
-                    primary
-                    icon="check"
-                    label="تأیید و اجرا"
-                    disabled={disabled}
-                    style={{ flex: 1 }}
-                    go={() => decide(job, true)}
-                  />
-                  <Btn label="لغو" disabled={disabled} go={() => decide(job, false)} />
-                </View>
-              )}
-            </View>
-          )
         if (b.type === 'mcpReceipt')
           return (
             <View key={i} style={{ gap: 6 }}>

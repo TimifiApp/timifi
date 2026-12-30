@@ -1,145 +1,520 @@
-import React, { useContext } from 'react'
-import { View, Pressable, Switch, ActivityIndicator } from 'react-native'
-import { Accent, colors } from './identity'
-import { Sheet, T, s, Icon, dim, edge } from './kit'
-import type { Options } from './net'
-const labels = { iris: 'بنفش', blue: 'آبی', jade: 'یشمی', rose: 'صورتی', graphite: 'ذغالی' }
+import React, { useRef, useState, useContext, useEffect } from 'react'
+import {
+  View,
+  Pressable,
+  Switch,
+  Modal,
+  StyleSheet,
+  Platform,
+  KeyboardAvoidingView,
+  ScrollView,
+  useWindowDimensions,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Accent, colors, Brand, heading } from './identity'
+import { T, Btn, s, Icon, dim, edge, ink } from './kit'
+import { Pane, Layout, Glyph, Choice, Surface, Notice, amber, muted, ui, red } from './SettingsUI'
+import { Connections } from './Connections'
+import { Review } from './Review'
+import { settingsLayout } from './permissionRules'
+import { fa, type Job, type McpPage, type Options } from './net'
+
+const colorsFa = { iris: 'بنفش', blue: 'آبی', jade: 'یشمی', rose: 'صورتی', graphite: 'ذغالی' }
+const nav = {
+  connections: { label: 'اتصال‌های MCP', hint: 'سرویس‌ها و دسترسی ابزارها', icon: 'plug' },
+  pending: { label: 'درخواست‌های تأیید', hint: 'بررسی و تأیید یا رد درخواست‌ها', icon: 'shield' },
+  appearance: { label: 'ظاهر برنامه', hint: 'رنگ دستیار و اندازهٔ نوشته‌ها', icon: 'palette' },
+  conversation: { label: 'گفتگو و پاسخ‌ها', hint: 'لحن، زبان، سابقه و ارسال پیام', icon: 'chat' },
+  account: { label: 'حساب من', hint: 'وضعیت حساب و خروج', icon: 'account' },
+}
+type Section = keyof typeof nav
+const sections = Object.keys(nav) as Section[]
 type Props = {
-  mcp: () => void
+  token: string
+  initial?: McpPage
+  start?: Section
   values: Options
   close: () => void
+  logout: () => void
   save: (patch: Partial<Options>) => void
   saving: boolean
   error: string
+  reviews: Job[]
+  busy: boolean
+  decide: (j: Job, yes: boolean) => void
+  store: string
+  assistant: string
+  voice: boolean
+  refresh: () => void
 }
-export function Settings({ values, close, save, saving, error, mcp }: Props) {
-  const color = useContext(Accent)
+function menuColor(section: Section) {
+  return {
+    connections: '#6944CE',
+    pending: '#B36A0C',
+    appearance: '#CE4679',
+    conversation: '#246AC9',
+    account: '#0E806A',
+  }[section]
+}
+function Navigation({
+  current,
+  open,
+  count,
+  desktop,
+}: {
+  current: Section
+  open: (k: Section) => void
+  count: number
+  desktop: boolean
+}) {
+  const accent = useContext(Accent)
+  return (
+    <View style={{ gap: desktop ? 6 : 14 }}>
+      <View
+        style={[
+          s.row,
+          {
+            paddingHorizontal: desktop ? 7 : 2,
+            paddingVertical: desktop ? 16 : 8,
+            marginBottom: desktop ? 16 : 2,
+            gap: 12,
+          },
+        ]}
+      >
+        <View
+          style={{
+            width: 51,
+            height: 51,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: 17,
+            backgroundColor: accent + '12',
+          }}
+        >
+          <Brand size={34} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <T bold style={{ fontSize: 18 }}>
+            {desktop ? 'تنظیمات' : 'تیمیفی شخصی'}
+          </T>
+          <T style={s.sub}>{desktop ? 'تیمیفی شخصی' : 'دستیار شخصی تو'}</T>
+        </View>
+      </View>
+      {sections.map((key) => {
+        const item = nav[key],
+          selected = desktop && current === key,
+          review = key === 'pending'
+        return (
+          <Pressable
+            key={key}
+            onPress={() => open(key)}
+            accessibilityRole="button"
+            accessibilityLabel={item.label}
+            accessibilityState={{ selected }}
+            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+              s.row,
+              {
+                gap: desktop ? 8 : 11,
+                paddingHorizontal: desktop ? 10 : 14,
+                paddingVertical: desktop ? 10 : 15,
+                borderWidth: desktop ? 0 : 1,
+                borderColor: edge,
+                borderRadius: desktop ? 15 : 19,
+                minHeight: desktop ? 51 : 73,
+                backgroundColor: selected
+                  ? accent + '12'
+                  : pressed || hovered
+                    ? '#EFF0F6'
+                    : 'transparent',
+              },
+            ]}
+          >
+            {desktop ? (
+              <Icon name={item.icon} size={21} color={selected ? accent : dim} />
+            ) : (
+              <Glyph name={item.icon} color={menuColor(key)} size={43} />
+            )}
+            <View style={{ flex: 1, gap: 3 }}>
+              <T
+                bold={selected || !desktop}
+                style={{ fontSize: desktop ? 15 : 16, color: selected ? accent : ink }}
+              >
+                {item.label}
+              </T>
+              {!desktop && (
+                <T style={[s.sub, { lineHeight: 21 }]}>
+                  {review && !count ? 'درخواستی منتظر تأیید نیست' : item.hint}
+                </T>
+              )}
+            </View>
+            {review && count > 0 && (
+              <View
+                style={{
+                  minWidth: 25,
+                  paddingHorizontal: 6,
+                  borderRadius: 15,
+                  backgroundColor: '#FFF0D3',
+                }}
+              >
+                <T bold style={{ textAlign: 'center', color: amber, fontSize: 14 }}>
+                  {fa(count)}
+                </T>
+              </View>
+            )}
+            {!desktop && <Icon name="next" color={dim} size={18} />}
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+function Preferences({
+  values,
+  save,
+  saving,
+  appearance,
+}: {
+  values: Options
+  save: Props['save']
+  saving: boolean
+  appearance: boolean
+}) {
+  const accent = useContext(Accent)
   function group<K extends 'language' | 'replyStyle' | 'tone' | 'fontSize'>(
     key: K,
     title: string,
     choices: Record<Options[K], string>,
   ) {
     return (
-      <View style={{ gap: 7 }}>
-        <T bold style={{ fontSize: 14 }}>
+      <View style={ui.section}>
+        <T bold style={ui.title}>
           {title}
         </T>
-        <View style={[s.row, { padding: 4, gap: 4, borderRadius: 15, backgroundColor: '#F5F5F9' }]}>
-          {(Object.keys(choices) as Options[K][]).map((value) => {
-            const selected = values[key] === value
-            return (
-              <Pressable
-                key={value}
-                disabled={saving}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
-                accessibilityLabel={title + '، ' + choices[value]}
-                onPress={() => !selected && save({ [key]: value })}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  minHeight: 40,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  borderRadius: 12,
-                  opacity: pressed ? 0.62 : 1,
-                  backgroundColor: selected ? 'white' : 'transparent',
-                })}
-              >
-                <T bold={selected} style={{ fontSize: 14, color: selected ? color : dim }}>
-                  {choices[value]}
-                </T>
-              </Pressable>
-            )
-          })}
-        </View>
-      </View>
-    )
-  }
-  function toggle(key: 'enterToSend' | 'context', title: string, hint: string) {
-    return (
-      <View style={[s.row, { paddingVertical: 4 }]}>
-        <View style={{ flex: 1 }}>
-          <T bold style={{ fontSize: 14 }}>
-            {title}
-          </T>
-          <T style={s.sub}>{hint}</T>
-        </View>
-        <Switch
-          accessibilityLabel={title}
-          disabled={saving}
+        <Choice
+          label={title}
+          labels={choices}
           value={values[key]}
-          onValueChange={(v) => save({ [key]: v })}
-          trackColor={{ true: color, false: edge }}
-          thumbColor="#fff"
+          change={(v) => save({ [key]: v })}
+          disabled={saving}
         />
       </View>
     )
   }
-  return (
-    <Sheet title="تنظیمات شخصی" close={close}>
-      <View style={{ gap: 16 }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="اتصال‌های MCP"
-          onPress={mcp}
-          style={({ pressed }) => [
-            s.row,
-            { backgroundColor: color + '0D', padding: 14, borderRadius: 16, opacity: pressed ? 0.6 : 1 },
-          ]}
-        >
-          <Icon name="plug" />
-          <T bold style={{ flex: 1, color }}>
-            اتصال‌های MCP
+  function toggle(key: 'enterToSend' | 'context', title: string, body: string) {
+    return (
+      <View style={s.row}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <T bold style={ui.title}>
+            {title}
           </T>
-          <Icon name="next" size={18} />
-        </Pressable>
-        <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
-          <T bold style={{ fontSize: 14 }}>
-            رنگ دستیار
-          </T>
-          <View style={[s.row, { gap: 1 }]}>
-            {(Object.keys(colors) as Options['accent'][]).map((key) => (
-              <Pressable
-                key={key}
-                disabled={saving}
-                accessibilityRole="radio"
-                accessibilityLabel={labels[key]}
-                accessibilityState={{ checked: values.accent === key }}
-                onPress={() => values.accent !== key && save({ accent: key })}
-                style={{ width: 43, height: 44, alignItems: 'center', justifyContent: 'center' }}
-              >
-                <View
-                  style={{
-                    width: 32,
-                    height: 32,
-                    backgroundColor: colors[key],
-                    borderRadius: 18,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  {values.accent === key && <Icon name="check" size={19} color="white" />}
-                </View>
-              </Pressable>
-            ))}
-          </View>
+          <T style={ui.hint}>{body}</T>
         </View>
-        {group('fontSize', 'اندازهٔ متن', { small: 'کوچک', medium: 'معمولی', large: 'بزرگ' })}
-        {toggle(
-          'enterToSend',
-          'ارسال با Enter',
-          values.enterToSend
-            ? 'برای سطر بعدی از Shift + Enter استفاده کن.'
-            : 'با Enter به سطر بعدی برو.',
-        )}
-        <View style={{ height: 1, backgroundColor: edge }} />
-        {group('replyStyle', 'طول پاسخ', { concise: 'کوتاه', balanced: 'متعادل', detailed: 'مفصل' })}
-        {group('tone', 'لحن دستیار', { friendly: 'صمیمی', formal: 'رسمی' })}
-        {group('language', 'زبان پاسخ', { auto: 'خودکار', fa: 'فارسی', en: 'انگلیسی' })}
-        {toggle('context', 'ادامهٔ گفتگو', 'تا ۶ پرسش و پاسخ قبلی همین گفتگو برای دستیار فرستاده می‌شه.')}
-        {saving && <ActivityIndicator color={color} />}
-        {!!error && <T style={{ color: '#B33745' }}>{error}</T>}
+        <Switch
+          accessibilityLabel={title}
+          value={values[key]}
+          disabled={saving}
+          onValueChange={(v) => save({ [key]: v })}
+          trackColor={{ true: accent, false: '#DDDFEA' }}
+          thumbColor="white"
+          {...(Platform.OS === 'web' ? { activeThumbColor: 'white' } : {})}
+        />
       </View>
-    </Sheet>
+    )
+  }
+  const size = heading[values.fontSize]
+  return (
+    <>
+      {appearance ? (
+        <View style={{ gap: 23 }}>
+          <View style={{ padding: 19, borderRadius: 21, gap: 13, backgroundColor: muted }}>
+            <View
+              style={{
+                paddingHorizontal: 15,
+                paddingVertical: 9,
+                borderRadius: 17,
+                borderBottomRightRadius: 5,
+                alignSelf: 'flex-end',
+                backgroundColor: accent + '17',
+              }}
+            >
+              <T style={{ fontSize: size }}>امروز چه برنامه‌ای داریم؟</T>
+            </View>
+            <View style={[s.row, { alignItems: 'flex-start' }]}>
+              <Brand size={25} />
+              <T style={{ flex: 1, fontSize: size, lineHeight: size * 1.85 }}>
+                ساعت ۱۰ جلسه داری. بعدش برای پیاده‌روی وقت داری.
+              </T>
+            </View>
+          </View>
+          <View style={ui.section}>
+            <View style={s.row}>
+              <T bold style={[ui.title, { flex: 1 }]}>
+                رنگ دستیار
+              </T>
+              <T style={{ color: accent }}>{colorsFa[values.accent]}</T>
+            </View>
+            <View
+              style={[
+                s.row,
+                {
+                  justifyContent: 'space-between',
+                  maxWidth: 340,
+                  width: '100%',
+                  alignSelf: 'flex-end',
+                  gap: 2,
+                },
+              ]}
+            >
+              {(Object.keys(colors) as Options['accent'][]).map((k) => {
+                const selected = k === values.accent
+                return (
+                  <Pressable
+                    key={k}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: selected }}
+                    accessibilityLabel={colorsFa[k]}
+                    disabled={saving}
+                    onPress={() => !selected && save({ accent: k })}
+                    style={{
+                      height: 48,
+                      width: 48,
+                      borderRadius: 24,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      borderColor: selected ? accent : 'transparent',
+                      borderWidth: 2,
+                    }}
+                  >
+                    <View
+                      style={{
+                        height: 36,
+                        width: 36,
+                        borderRadius: 20,
+                        backgroundColor: colors[k],
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                      }}
+                    >
+                      {selected && <Icon name="check" color="white" />}
+                    </View>
+                  </Pressable>
+                )
+              })}
+            </View>
+          </View>
+          {group('fontSize', 'اندازهٔ نوشته‌ها', { small: 'کوچک', medium: 'معمولی', large: 'بزرگ' })}
+        </View>
+      ) : (
+        <>
+          {group('replyStyle', 'طول پاسخ', { concise: 'کوتاه', balanced: 'متعادل', detailed: 'مفصل' })}
+          {group('tone', 'لحن دستیار', { friendly: 'صمیمی', formal: 'رسمی' })}
+          {group('language', 'زبان پاسخ', { auto: 'خودکار', fa: 'فارسی', en: 'انگلیسی' })}
+          <View style={ui.sep} />
+          {toggle(
+            'context',
+            'استفاده از سابقهٔ گفتگو',
+            'دستیار تا ۶ پرسش و پاسخ قبلی همین گفتگو را می‌خواند.',
+          )}
+          <View style={ui.sep} />
+          {toggle(
+            'enterToSend',
+            'ارسال با Enter',
+            values.enterToSend
+              ? 'برای رفتن به خط بعد، Shift + Enter را بزن.'
+              : 'با Enter به خط بعد برو و با دکمهٔ ارسال پیام بده.',
+          )}
+        </>
+      )}
+      <View style={s.row}>
+        <Icon name="check" size={16} color={dim} />
+        <T style={s.sub}>{saving ? 'در حال ذخیره…' : 'تغییرات خودکار ذخیره می‌شوند.'}</T>
+      </View>
+    </>
+  )
+}
+export function Settings(props: Props) {
+  const { initial, close, logout, reviews, busy, decide, store, assistant, refresh } = props
+  const { width, height } = useWindowDimensions()
+  const { desktop, pad } = settingsLayout(width, height)
+  const insets = useSafeAreaInsets()
+  const [section, select] = useState<Section | 'home'>(
+    props.start || (initial ? 'connections' : desktop ? 'connections' : 'home'),
+  )
+  const [entry, setEntry] = useState(initial)
+  const [connectionVisit, reopen] = useState(0)
+  const [confirm, leave] = useState(false)
+  const backRef = useRef<undefined | (() => void)>(undefined)
+  const [keyboard, setKeyboard] = useState(0)
+  useEffect(() => {
+    if (Platform.OS !== 'web') return
+    const viewport = window.visualViewport
+    function resize() {
+      setKeyboard(
+        viewport && viewport.scale === 1
+          ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+          : 0,
+      )
+    }
+    resize()
+    viewport?.addEventListener('resize', resize)
+    viewport?.addEventListener('scroll', resize)
+    return () => {
+      viewport?.removeEventListener('resize', resize)
+      viewport?.removeEventListener('scroll', resize)
+    }
+  }, [])
+  const page = section === 'home' && desktop ? 'connections' : section
+  function go(k: Section | 'home') {
+    if (page === 'connections' && k === 'connections') reopen((v) => v + 1)
+    setEntry(undefined)
+    select(k)
+    leave(false)
+  }
+  const back = desktop ? undefined : () => go('home')
+  const pending = () => go('pending')
+  const navigation = (
+    <Navigation
+      current={page === 'home' ? 'connections' : page}
+      count={reviews.length}
+      open={go}
+      desktop={desktop}
+    />
+  )
+  function content() {
+    if (page === 'home') return <Pane title="تنظیمات">{navigation}</Pane>
+    if (page === 'connections')
+      return (
+        <Connections
+          key={connectionVisit}
+          token={props.token}
+          initial={entry || { page: 'list' }}
+          close={close}
+          logout={logout}
+          back={back}
+          pending={reviews.length}
+          review={pending}
+        />
+      )
+    if (page === 'pending')
+      return (
+        <Pane title={nav.pending.label} back={back}>
+          {!reviews.length ? (
+            <View style={{ paddingVertical: 40, alignItems: 'center', gap: 13 }}>
+              <Glyph name="shield" size={60} />
+              <T bold style={{ fontSize: 18 }}>
+                درخواستی منتظر تأیید نیست
+              </T>
+              <T style={[ui.hint, { textAlign: 'center', maxWidth: 325 }]}>
+                وقتی دستیار برای اجرای ابزاری اجازه بخواهد، درخواستش هم اینجا و هم در گفتگو ظاهر می‌شود.
+              </T>
+              <Btn label="بازگشت به گفتگو" icon="chat" go={close} />
+            </View>
+          ) : (
+            reviews.map((j) => <Review key={j.id} job={j} context disabled={busy} decide={decide} />)
+          )}
+        </Pane>
+      )
+    if (page === 'account')
+      return (
+        <Pane title={nav.account.label} back={back}>
+          <Surface>
+            <View style={[s.row, ui.panel]}>
+              <Glyph name="account" size={49} />
+              <View style={{ flex: 1 }}>
+                <T bold style={ui.title}>
+                  {store}
+                </T>
+                <T style={ui.hint}>{assistant}</T>
+              </View>
+            </View>
+          </Surface>
+          <View style={s.row}>
+            <Icon name="mic" />
+            <T style={[ui.title, { flex: 1 }]}>پیام صوتی</T>
+            <T style={ui.hint}>{props.voice ? 'فعال' : 'غیرفعال'}</T>
+          </View>
+          <Btn label="به‌روزرسانی دسترسی‌ها" icon="retry" go={refresh} />
+          {confirm ? (
+            <Notice
+              color={red}
+              icon="logout"
+              title="از این دستگاه خارج می‌شی؟"
+              body="برای ورود دوباره کد یک‌بارمصرف لازم داری."
+              action={
+                <View style={s.row}>
+                  <Btn label="خروج از حساب" color={red} go={logout} />
+                  <Btn label="لغو" go={() => leave(false)} />
+                </View>
+              }
+            />
+          ) : (
+            <Btn label="خروج از حساب" icon="logout" color={red} go={() => leave(true)} />
+          )}
+        </Pane>
+      )
+    return (
+      <Pane key={page} title={nav[page].label} back={back} busy={props.saving} error={props.error}>
+        <Preferences {...props} appearance={page === 'appearance'} />
+      </Pane>
+    )
+  }
+  return (
+    <Modal
+      transparent
+      animationType={desktop ? 'fade' : 'slide'}
+      onRequestClose={() => {
+        ;(backRef.current || close)()
+      }}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
+        style={{
+          flex: 1,
+          direction: 'ltr',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#19193164',
+          paddingBottom: keyboard,
+        }}
+      >
+        {desktop && (
+          <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="بستن" onPress={close} />
+        )}
+        <Layout.Provider value={{ desktop, pad, close, navigateBack: backRef }}>
+          <View
+            style={{
+              width: desktop ? Math.min(975, width - (width < 940 ? 32 : 72)) : '100%',
+              height: desktop ? Math.min(736, height - (height < 620 ? 32 : 74)) : '100%',
+              maxHeight: '100%',
+              flexDirection: 'row-reverse',
+              backgroundColor: 'white',
+              borderRadius: desktop ? 27 : 0,
+              overflow: 'hidden',
+              paddingTop: desktop ? 0 : insets.top,
+              paddingBottom: desktop ? 0 : insets.bottom,
+              paddingLeft: desktop ? 0 : insets.left,
+              paddingRight: desktop ? 0 : insets.right,
+            }}
+          >
+            {desktop && (
+              <View
+                style={{
+                  width: 255,
+                  paddingHorizontal: 15,
+                  paddingTop: 12,
+                  paddingBottom: 20,
+                  borderLeftWidth: 1,
+                  borderColor: edge,
+                  backgroundColor: '#FAFAFD',
+                }}
+              >
+                <ScrollView contentContainerStyle={{ paddingBottom: 15 }}>{navigation}</ScrollView>
+              </View>
+            )}
+            {content()}
+          </View>
+        </Layout.Provider>
+      </KeyboardAvoidingView>
+    </Modal>
   )
 }

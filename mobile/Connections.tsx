@@ -1,52 +1,58 @@
-import React, { useEffect, useState, useRef, useContext } from 'react'
-import { ActivityIndicator, Pressable, Switch, TextInput, View, Keyboard } from 'react-native'
+import React, { useContext, useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, Keyboard, Platform, Pressable, Switch, TextInput, View } from 'react-native'
 import { Accent } from './identity'
-import { T, Btn, Sheet, s, Icon, dim, edge, ink } from './kit'
+import { T, Icon, Btn, s, dim, edge, ink } from './kit'
+import { Layout, Pane, Notice, Glyph, Choice, ui, ltr, muted, ok, red } from './SettingsUI'
+import { PendingButton } from './Review'
+import { permissions, offeredModes, filterTools, countTools, type Mode } from './permissionRules'
 import { api, fa, NetworkError, type McpLink, type McpPage, type McpRegistry, type McpTool } from './net'
-
 type Props = {
   token: string
   initial: McpPage
   close: () => void
   logout: () => void
   back?: () => void
+  pending: number
+  review: () => void
 }
-const ltr = { textAlign: 'left', direction: 'ltr', writingDirection: 'ltr' } as const
+type FormProps = { busy: boolean; save: (data: object) => void; back: () => void; error: string }
 const names = { none: 'بدون کلید', bearer: 'Bearer', apiKey: 'X-API-Key' }
-const modes = { off: 'خاموش', ask: 'با تأیید', auto: 'خودکار' }
-type PickProps<K extends string> = {
-  labels: Record<K, string>
-  value: K
-  change: (next: K) => void
-  disabled: boolean
-}
-function Choice<K extends string>({ labels, value, change, disabled }: PickProps<K>) {
+function Steps({ second = false }: { second?: boolean }) {
   const color = useContext(Accent)
   return (
-    <View style={[s.row, { padding: 4, borderRadius: 14, backgroundColor: '#F4F4F8', gap: 3 }]}>
-      {(Object.keys(labels) as K[]).map((key) => (
-        <Pressable
-          key={key}
-          disabled={disabled}
-          accessibilityRole="radio"
-          accessibilityState={{ checked: value === key }}
-          onPress={() => key !== value && change(key)}
-          style={({ pressed }) => ({
-            flex: 1,
-            minHeight: 40,
-            padding: 3,
-            alignItems: 'center',
-            justifyContent: 'center',
-            borderRadius: 11,
-            backgroundColor: value === key ? 'white' : 'transparent',
-            opacity: pressed ? 0.6 : 1,
-          })}
-        >
-          <T style={{ fontSize: 13, color: value === key ? color : dim }} bold={value === key}>
-            {labels[key]}
-          </T>
-        </Pressable>
-      ))}
+    <View style={[s.row, { gap: 10 }]}>
+      {['اتصال به سرویس', 'دسترسی ابزارها'].map((label, i) => {
+        const active = second === !!i,
+          done = second && !i
+        return (
+          <React.Fragment key={label}>
+            {i === 1 && <View style={{ flex: 1, height: 1, backgroundColor: edge }} />}
+            <View style={[s.row, { gap: 6 }]}>
+              <View
+                style={{
+                  borderRadius: 16,
+                  backgroundColor: active ? color : done ? ok + '13' : muted,
+                  height: 27,
+                  width: 27,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {done ? (
+                  <Icon name="check" color={ok} size={17} />
+                ) : (
+                  <T bold style={{ color: active ? 'white' : dim, fontSize: 13 }}>
+                    {fa(i + 1)}
+                  </T>
+                )}
+              </View>
+              <T bold={active} style={{ color: active ? color : dim, fontSize: 13 }}>
+                {label}
+              </T>
+            </View>
+          </React.Fragment>
+        )
+      })}
     </View>
   )
 }
@@ -73,7 +79,7 @@ function Field({
   const [focused, focus] = useState(false)
   return (
     <View style={{ gap: 6 }}>
-      <T bold style={{ fontSize: 14 }}>
+      <T bold style={{ fontSize: 15 }}>
         {label}
       </T>
       <TextInput
@@ -93,7 +99,7 @@ function Field({
         placeholderTextColor={dim}
         maxLength={limit}
         style={[
-          s.field,
+          ui.field,
           { backgroundColor: '#FCFCFE', borderColor: focused ? color : edge },
           (secret || url) && ltr,
         ]}
@@ -101,59 +107,125 @@ function Field({
     </View>
   )
 }
+
 function Editor({
   original,
   initial,
   busy,
   save,
-}: {
-  original?: McpLink
-  initial: McpPage
-  busy: boolean
-  save: (data: object) => void
-}) {
+  back,
+  error,
+}: FormProps & { original?: McpLink; initial: McpPage }) {
   const [name, setName] = useState(initial.name || original?.name || '')
   const [url, setUrl] = useState(initial.url || original?.url || '')
   const [auth, select] = useState<McpLink['auth']>(original?.auth || 'none')
   const [secret, write] = useState('')
+  const [remove, confirm] = useState(false)
   const reusable = original && original.url === url.trim() && original.auth === auth
   const key = secret.trim().replace(/^Bearer\s+/i, '')
-  const valid = name.trim() && url.trim() && (auth === 'none' || reusable || key)
+  const valid = !!(name.trim() && url.trim() && (auth === 'none' || reusable || key))
+  const submit = () =>
+    save({
+      action: 'save',
+      id: original?.id,
+      name: name.trim(),
+      url: url.trim(),
+      auth,
+      secret: auth !== 'none' && key ? key : undefined,
+    })
+  if (remove && original)
+    return (
+      <Pane
+        key="remove"
+        title="حذف اتصال"
+        back={() => confirm(false)}
+        error={error}
+        busy={busy}
+        footer={
+          <View style={s.row}>
+            <Btn
+              label="حذف اتصال"
+              icon="trash"
+              color={red}
+              style={{ flex: 1 }}
+              disabled={busy}
+              go={() => save({ action: 'remove', id: original.id })}
+            />
+            <Btn label="انصراف" go={() => confirm(false)} disabled={busy} />
+          </View>
+        }
+      >
+        <Notice
+          icon="trash"
+          color={red}
+          title={'اتصال «' + original.name + '» حذف شود؟'}
+          body="کلید ذخیره‌شده هم حذف می‌شود. برای اتصال دوباره باید اطلاعات سرویس را وارد کنی."
+        />
+        <T selectable style={[ltr, ui.hint]}>
+          {original.url}
+        </T>
+      </Pane>
+    )
   return (
-    <View style={{ gap: 15 }}>
+    <Pane
+      title={original ? 'ویرایش اتصال' : 'افزودن اتصال'}
+      busy={busy}
+      error={error}
+      back={back}
+      footer={
+        <Btn
+          primary
+          disabled={busy || !valid}
+          icon="plug"
+          label={
+            busy ? 'در حال شناسایی ابزارها…' : original ? 'ذخیره و بررسی اتصال' : 'اتصال و دیدن ابزارها'
+          }
+          go={submit}
+        />
+      }
+    >
+      {!original && <Steps />}
       <Field
-        label="نام اتصال"
+        label="نام سرویس"
+        placeholder="مثلاً تقویم من"
         value={name}
         change={setName}
-        placeholder="مثلاً تقویم من"
         limit={55}
         disabled={busy}
       />
       <Field
         label="نشانی MCP"
+        placeholder="https://example.com/mcp"
         value={url}
         change={(v) => {
           if (secret) write('')
           setUrl(v)
         }}
-        placeholder="https://example.com/mcp"
         limit={600}
         url
         disabled={busy}
       />
-      <View style={{ gap: 7 }}>
-        <T bold style={{ fontSize: 14 }}>
+      <View style={ui.section}>
+        <T bold style={ui.title}>
           روش اتصال
         </T>
         <Choice
+          label="روش اتصال"
           labels={names}
           value={auth}
+          disabled={busy}
           change={(v) => {
             select(v)
             write('')
           }}
-          disabled={busy}
         />
+        <T style={ui.hint}>
+          {auth === 'none'
+            ? 'برای سرویس عمومی از «بدون کلید» استفاده کن.'
+            : auth === 'bearer'
+              ? 'توکن پس از کلمهٔ Bearer را وارد کن.'
+              : 'کلید مربوط به X-API-Key را وارد کن.'}
+        </T>
       </View>
       {auth !== 'none' && (
         <Field
@@ -166,127 +238,240 @@ function Editor({
           disabled={busy}
         />
       )}
-      <View style={s.row}>
-        <Icon name="shield" color={dim} size={18} />
-        <T style={[s.sub, { flex: 1, lineHeight: 23 }]}>
-          فقط سرویس مورداعتماد خودت رو وصل کن. کلید روی سرور رمزگذاری می‌شه. ابزارهای جدید برای اجرا
-          تأیید می‌خوان.
-        </T>
-      </View>
-      <Btn
-        label={busy ? 'در حال شناسایی ابزارها…' : original ? 'بررسی و ذخیره' : 'اتصال و شناسایی ابزارها'}
-        icon="plug"
-        primary
-        disabled={busy || !valid}
-        go={() =>
-          save({
-            action: 'save',
-            id: original?.id,
-            name: name.trim(),
-            url: url.trim(),
-            auth,
-            secret: auth !== 'none' && key ? key : undefined,
-          })
-        }
+      <Notice
+        icon="lock"
+        body="فقط به سرویس مورداعتماد وصل شو. کلید روی سرور رمزگذاری می‌شود. ابزارهای جدید قبل از هر اجرا در چت اجازه می‌گیرند."
       />
-    </View>
+      {original && (
+        <Btn
+          icon="trash"
+          label="حذف اتصال"
+          color={red}
+          disabled={busy}
+          go={() => confirm(true)}
+          style={{ borderWidth: 0 }}
+        />
+      )}
+    </Pane>
   )
 }
-function ToolRow({
+function ToolAccess({
   tool,
+  link,
   busy,
   save,
-}: {
-  tool: McpTool
-  busy: boolean
-  save: (mode: McpTool['mode']) => void
-}) {
+  back,
+  error,
+}: FormProps & { tool: McpTool; link: McpLink }) {
   const color = useContext(Accent)
-  const [expanded, toggle] = useState(false)
-  const [trust, ask] = useState(false)
+  const [chosen, choose] = useState(tool.mode)
+  const [expand, more] = useState(false)
+  const changed = chosen !== tool.mode
   return (
-    <View style={{ borderWidth: 1, borderColor: edge, borderRadius: 16, padding: 12, gap: 10 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded }}
-        style={s.row}
-        onPress={() => {
-          toggle(!expanded)
-          ask(false)
-        }}
-      >
-        <Icon name={expanded ? 'minus' : 'plus'} size={18} />
-        <T style={{ fontSize: 12, color: tool.mode === 'off' ? dim : color }}>{modes[tool.mode]}</T>
-        <T
-          selectable={false}
-          bold
-          numberOfLines={expanded ? undefined : 1}
-          style={[ltr, { fontSize: 14, flex: 1 }]}
-        >
+    <Pane
+      title="دسترسی ابزار"
+      back={back}
+      error={error}
+      busy={busy}
+      footer={
+        <Btn
+          primary
+          label={
+            !changed
+              ? 'برگشت به ابزارها'
+              : chosen === 'auto'
+                ? 'اعتماد و فعال‌سازی خودکار'
+                : 'ذخیرهٔ دسترسی'
+          }
+          icon={changed ? 'check' : 'prev'}
+          disabled={busy}
+          go={() =>
+            changed ? save({ action: 'mode', id: link.id, tool: tool.name, mode: chosen }) : back()
+          }
+        />
+      }
+    >
+      <View style={{ gap: 7 }}>
+        <View style={s.row}>
+          <Icon name="plug" size={18} />
+          <T style={{ color }}>{link.name}</T>
+        </View>
+        <T bold selectable style={[ltr, { fontSize: 17, lineHeight: 26 }]}>
           {tool.name}
         </T>
-      </Pressable>
-      {expanded && (
-        <>
-          {!!tool.description && (
-            <T selectable style={[s.sub, { lineHeight: 22 }, !/[آ-ی]/.test(tool.description) && ltr]}>
+        {tool.description !== '' && (
+          <Pressable
+            onPress={() => more(!expand)}
+            accessibilityRole="button"
+            accessibilityLabel="توضیحات ابزار"
+          >
+            <T
+              style={[ui.hint, !/[آ-ی]/.test(tool.description) && ltr]}
+              numberOfLines={expand ? undefined : 3}
+            >
               {tool.description}
             </T>
-          )}
-          <Choice<McpTool['mode']>
-            value={tool.mode}
-            labels={tool.readOnly ? modes : ({ ask: modes.ask, off: modes.off } as typeof modes)}
-            disabled={busy}
-            change={(mode) => {
-              ask(mode === 'auto')
-              if (mode !== 'auto') save(mode)
-            }}
-          />
-          {trust && (
-            <View style={{ gap: 9 }}>
-              <T style={[s.sub, { lineHeight: 22 }]}>
-                سرویس این ابزار رو فقط‌خواندنی معرفی کرده. با اجرای خودکار، دستیار می‌تونه ورودی رو بدون
-                تأیید به همین ابزار بفرسته و نتیجه رو برای پاسخ‌گویی بخونه.
-              </T>
-              <View style={s.row}>
-                <Btn
-                  label="اعتماد و فعال‌سازی"
-                  primary
-                  disabled={busy}
-                  style={{ flex: 1 }}
-                  go={() => {
-                    ask(false)
-                    save('auto')
-                  }}
-                />
-                <Btn label="لغو" disabled={busy} go={() => ask(false)} />
+            {tool.description.length > 115 && (
+              <T style={{ color, fontSize: 13 }}>{expand ? 'کمتر' : 'توضیحات بیشتر'}</T>
+            )}
+          </Pressable>
+        )}
+      </View>
+      <View style={ui.section}>
+        <T bold style={ui.title}>
+          دستیار چطور از این ابزار استفاده کند؟
+        </T>
+        {offeredModes(tool.readOnly).map((mode) => {
+          const selected = chosen === mode,
+            p = permissions[mode]
+          return (
+            <Pressable
+              accessibilityRole="radio"
+              key={mode}
+              disabled={busy}
+              accessibilityState={{ checked: selected }}
+              accessibilityLabel={p.label + '، ' + p.hint}
+              onPress={() => choose(mode)}
+              style={({ pressed }) => [
+                s.row,
+                {
+                  borderWidth: 1,
+                  borderColor: selected ? color : edge,
+                  borderRadius: 17,
+                  padding: 14,
+                  backgroundColor: selected ? color + '09' : 'white',
+                  gap: 12,
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              <Icon name={p.icon} size={22} color={selected ? color : dim} />
+              <View style={{ flex: 1, gap: 4 }}>
+                <T bold style={{ color: selected ? color : ink, fontSize: 15 }}>
+                  {p.label}
+                </T>
+                <T style={ui.hint}>{p.hint}</T>
               </View>
-            </View>
-          )}
-        </>
+              <View
+                style={{
+                  width: 21,
+                  height: 21,
+                  borderRadius: 11,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderWidth: selected ? 6 : 1.5,
+                  borderColor: selected ? color : '#BDC0CE',
+                  backgroundColor: 'white',
+                }}
+              />
+            </Pressable>
+          )
+        })}
+      </View>
+      {!tool.readOnly ? (
+        <Notice icon="lock" body="این ابزار ممکن است اطلاعات را تغییر دهد. امکان اجرای خودکار ندارد." />
+      ) : (
+        chosen === 'auto' && (
+          <Notice
+            icon="shield"
+            body="خود سرویس این ابزار را فقط‌خواندنی معرفی کرده. فقط اگر به آن اعتماد داری اجرای خودکار را فعال کن."
+          />
+        )
       )}
-    </View>
+    </Pane>
   )
 }
-
-export function Connections({ token, initial, close, logout, back }: Props) {
+function ToolRow({ tool, open, disabled }: { tool: McpTool; open: () => void; disabled: boolean }) {
+  const accent = useContext(Accent)
+  const mode = permissions[tool.mode]
+  const color = tool.mode === 'auto' ? ok : tool.mode === 'off' ? dim : accent
+  const { desktop } = useContext(Layout)
+  return (
+    <Pressable
+      disabled={disabled}
+      onPress={open}
+      accessibilityRole="button"
+      accessibilityLabel={tool.name + '، ' + mode.label + '، تغییر دسترسی'}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
+        gap: 9,
+        paddingVertical: 14,
+        paddingHorizontal: 15,
+        flexDirection: desktop ? 'row' : 'column',
+        borderColor: edge,
+        borderWidth: 1,
+        borderRadius: 17,
+        backgroundColor: pressed || hovered ? muted : 'white',
+        alignItems: desktop ? 'center' : 'stretch',
+      })}
+    >
+      <View style={{ gap: 5, flex: desktop ? 1 : undefined, minWidth: 0 }}>
+        <T bold style={[ltr, { fontSize: 15, lineHeight: 23 }]}>
+          {tool.name}
+        </T>
+        {!!tool.description && (
+          <T
+            style={[s.sub, { lineHeight: 21 }, !/[آ-ی]/.test(tool.description) && ltr]}
+            numberOfLines={2}
+          >
+            {tool.description}
+          </T>
+        )}
+      </View>
+      <View style={[s.row, { justifyContent: 'space-between' }]}>
+        <View
+          style={[
+            s.row,
+            {
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 12,
+              backgroundColor: color + '10',
+              gap: 6,
+            },
+          ]}
+        >
+          <Icon name={mode.icon} size={17} color={color} />
+          <T bold style={{ color, fontSize: 13 }}>
+            {mode.label}
+          </T>
+          {desktop && <Icon name="next" size={16} color={color} />}
+        </View>
+        {!desktop && (
+          <View style={[s.row, { gap: 4 }]}>
+            <T style={{ fontSize: 13, color: accent }}>تغییر دسترسی</T>
+            <Icon name="next" size={16} />
+          </View>
+        )}
+      </View>
+    </Pressable>
+  )
+}
+export function Connections({ token, initial, logout, back, close, pending, review }: Props) {
   const color = useContext(Accent)
+  const { desktop } = useContext(Layout)
   const [page, go] = useState(initial)
   const [data, set] = useState<McpRegistry>()
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
   const [notice, note] = useState('')
   const [query, filter] = useState('')
-  const [remove, confirm] = useState(false)
+  const [mode, selectMode] = useState<Mode | 'all'>('all')
+  const [toolName, pick] = useState('')
+  const [connected, showSteps] = useState(false)
   const lock = useRef(false)
   const active = useRef(true)
+  const scroll = useRef(0)
   const link = data?.links.find((l) => l.id === page.id)
+  const tool = link?.tools.find((t) => t.name === toolName)
   function move(dest: McpPage) {
     go(dest)
     fail('')
     note('')
     filter('')
-    confirm(false)
+    selectMode('all')
+    pick('')
+    showSteps(false)
+    scroll.current = 0
   }
   async function load(body?: object) {
     if (lock.current) return
@@ -307,13 +492,20 @@ export function Connections({ token, initial, close, logout, back }: Props) {
       if (action === 'save') {
         const id = page.id || next.links.at(-1)?.id
         move({ page: 'detail', id })
-        note('اتصال ذخیره شد.')
+        showSteps(!page.id)
+        if (page.id) note('تغییرات اتصال ذخیره شد.')
       } else if (action === 'remove') {
         move({ page: 'list' })
         note('اتصال حذف شد.')
-      } else if (action === 'refresh') note('فهرست ابزارها به‌روز شد.')
-      else if (action === 'mode') note('مجوز ابزار ذخیره شد.')
-      else if (action) confirm(false)
+      } else if (action === 'refresh' || action === 'enable') {
+        filter('')
+        selectMode('all')
+        note(action === 'enable' ? 'اتصال فعال شد.' : 'فهرست ابزارها به‌روز شد.')
+      } else if (action === 'mode') {
+        pick('')
+        selectMode('all')
+        note('دسترسی ابزار ذخیره شد.')
+      }
     } catch (e) {
       if (e instanceof NetworkError && e.status === 401) {
         logout()
@@ -339,212 +531,310 @@ export function Connections({ token, initial, close, logout, back }: Props) {
       active.current = false
     }
   }, [])
-  const list = page.page === 'list'
-  const editing = page.page === 'edit' || page.page === 'new'
-  const title = list
-    ? 'اتصال‌های MCP'
-    : page.page === 'new'
-      ? 'افزودن اتصال'
-      : editing
-        ? 'ویرایش اتصال'
-        : 'مدیریت اتصال'
-  const tools =
-    link?.tools.filter((t) =>
-      (t.name + ' ' + t.description).toLowerCase().includes(query.trim().toLowerCase()),
-    ) || []
+  useEffect(() => {
+    if (!notice) return
+    const n = setTimeout(() => note(''), 3500)
+    return () => clearTimeout(n)
+  }, [notice])
+  const list = () => move({ page: 'list' })
+  const details = () => move({ page: 'detail', id: page.id })
   const edit = (action: string) => void load({ action, id: link?.id })
-  return (
-    <Sheet title={title} close={close}>
-      {(!list || back) && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy}
-          style={[s.row, { minHeight: 36, alignSelf: 'flex-end' }]}
-          onPress={() =>
-            list
-              ? back?.()
-              : move({
-                  page: page.page === 'edit' ? 'detail' : 'list',
-                  id: page.page === 'edit' ? page.id : undefined,
-                })
-          }
-        >
-          <Icon name="back" size={17} />
-          <T style={{ fontSize: 13, color }}>
-            {list ? 'تنظیمات' : page.page === 'edit' ? 'جزئیات' : 'همهٔ اتصال‌ها'}
-          </T>
-        </Pressable>
-      )}
-      {busy && <ActivityIndicator color={color} />}
-      {!!notice && (
-        <T accessibilityLiveRegion="polite" style={[s.sub, { color }]}>
-          {notice}
-        </T>
-      )}
-      {!!error && (
-        <T accessibilityLiveRegion="polite" style={{ fontSize: 14, lineHeight: 24, color: '#A72C4A' }}>
-          {error}
-        </T>
-      )}
-      {!data && !busy && <Btn icon="retry" label="تلاش دوباره" go={() => void load()} />}
-      {data && list && (
-        <>
-          {!data.links.length && (
-            <View style={{ alignItems: 'center', paddingVertical: 24, gap: 12 }}>
-              <View style={{ padding: 16, borderRadius: 25, backgroundColor: color + '10' }}>
-                <Icon name="plug" size={34} />
-              </View>
-              <T bold style={{ fontSize: 18 }}>
-                ابزارهای خودت رو وصل کن
-              </T>
-              <T style={[s.sub, { textAlign: 'center', lineHeight: 23 }]}>
-                دستیار ابزارهای هر سرویس رو می‌شناسه و روی سرور اجرا می‌کنه.
-              </T>
-            </View>
-          )}
-          {data.links.map((l) => (
-            <Pressable
-              key={l.id}
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={() => move({ page: 'detail', id: l.id })}
-              style={({ pressed }) => [
-                s.row,
-                {
-                  padding: 12,
-                  borderWidth: 1,
-                  borderColor: edge,
-                  borderRadius: 17,
-                  opacity: pressed ? 0.6 : 1,
-                },
-              ]}
-            >
-              <View
-                style={{
-                  padding: 11,
-                  borderRadius: 15,
-                  backgroundColor: (l.enabled ? color : dim) + '10',
-                }}
-              >
-                <Icon name="plug" color={l.enabled ? color : dim} />
-              </View>
-              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-                <T bold numberOfLines={1}>
-                  {l.name}
-                </T>
-                <T numberOfLines={1} style={s.sub}>
-                  {l.enabled ? 'فعال' : 'غیرفعال'} · {fa(l.tools.length)} ابزار
-                </T>
-              </View>
-              <Icon name="next" size={19} color={dim} />
-            </Pressable>
-          ))}
+  const status = { busy, error, notice }
+  const pendingLink = pending > 0 ? <PendingButton count={pending} go={review} /> : null
+  if (!data)
+    return (
+      <Pane title="اتصال‌های MCP" back={back} error={error}>
+        {busy ? (
+          <ActivityIndicator color={color} />
+        ) : (
+          <Btn icon="retry" label="تلاش دوباره" go={() => void load()} />
+        )}
+      </Pane>
+    )
+  if (page.id && !link)
+    return (
+      <Pane title="اتصال‌های MCP" back={list}>
+        <Notice body="این اتصال دیگر وجود ندارد." />
+      </Pane>
+    )
+  if (page.page === 'new' || page.page === 'edit')
+    return (
+      <Editor {...status} original={link} initial={page} back={page.id ? details : list} save={load} />
+    )
+  if (link && tool)
+    return (
+      <ToolAccess
+        {...status}
+        link={link}
+        tool={tool}
+        save={load}
+        back={() => {
+          pick('')
+          fail('')
+        }}
+      />
+    )
+  if (!link || page.page === 'list')
+    return (
+      <Pane
+        key="list"
+        title="اتصال‌های MCP"
+        back={back}
+        {...status}
+        footer={
           <Btn
+            primary
             label="افزودن اتصال"
             icon="plus"
-            primary
-            disabled={busy}
             go={() => move({ page: 'new' })}
+            disabled={busy}
           />
-        </>
-      )}
-      {data && page.id && !link && <T>این اتصال دیگر موجود نیست.</T>}
-      {data && editing && (!page.id || link) && (
-        <Editor
-          key={page.id || 'new'}
-          original={link}
-          initial={page}
-          save={(b) => void load(b)}
-          busy={busy}
+        }
+      >
+        {pendingLink}
+        {data.links.length === 0 ? (
+          <View style={{ gap: 15, paddingVertical: desktop ? 33 : 17, alignItems: 'center' }}>
+            <Glyph name="plug" size={64} />
+            <T bold style={{ fontSize: 19 }}>
+              ابزارهایت را به دستیار وصل کن
+            </T>
+            <T style={[ui.hint, { textAlign: 'center', maxWidth: 360 }]}>
+              با نشانی MCP یک سرویس، دستیار می‌تواند از ابزارهایش در گفتگو استفاده کند.
+            </T>
+          </View>
+        ) : (
+          <View style={{ gap: 12 }}>
+            <T bold style={ui.title}>
+              سرویس‌های من · {fa(data.links.length)}
+            </T>
+            {data.links.map((l) => {
+              const counts = countTools(l.tools)
+              const n = counts.ask + counts.auto
+              const enabled = l.enabled && n > 0
+              return (
+                <Pressable
+                  key={l.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={'مدیریت دسترسی‌های ' + l.name}
+                  onPress={() => move({ page: 'detail', id: l.id })}
+                  style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+                    s.row,
+                    {
+                      padding: desktop ? 17 : 13,
+                      borderRadius: 19,
+                      borderColor: edge,
+                      borderWidth: 1,
+                      backgroundColor: pressed || hovered ? muted : 'white',
+                    },
+                  ]}
+                >
+                  <Glyph name="plug" size={43} color={enabled ? color : dim} />
+                  <View style={{ flex: 1, gap: 5 }}>
+                    <View style={s.row}>
+                      <T numberOfLines={1} bold style={{ fontSize: 16, flexShrink: 1 }}>
+                        {l.name}
+                      </T>
+                      <View
+                        style={{
+                          height: 7,
+                          width: 7,
+                          borderRadius: 4,
+                          backgroundColor: enabled ? ok : '#A4A7B6',
+                        }}
+                      />
+                      <T style={{ color: enabled ? ok : dim, fontSize: 13 }}>
+                        {l.enabled ? 'متصل' : 'غیرفعال'}
+                      </T>
+                    </View>
+                    <T style={s.sub}>
+                      {l.enabled ? fa(n) + ' ابزار فعال' : 'اتصال متوقف است'} · مدیریت دسترسی‌ها
+                    </T>
+                  </View>
+                  <Icon name="next" size={19} color={dim} />
+                </Pressable>
+              )
+            })}
+          </View>
+        )}
+        <Notice
+          icon="shield"
+          title="تأیید دسترسی کجاست؟"
+          body="تأیید اولیه لازم نیست. ابزارهای جدید قبل از هر اجرا در گفتگو اجازه می‌گیرند. برای اجازه دادن، «تأیید همین اجرا» را بزن."
         />
-      )}
-      {data && !list && !editing && link && (
-        <>
-          <View style={[s.row, { gap: 10 }]}>
-            <Icon name="plug" />
-            <T bold style={{ flex: 1, fontSize: 18 }}>
+      </Pane>
+    )
+  const counts = countTools(link.tools)
+  const tools = filterTools(link.tools, query, mode)
+  const n = counts.ask + counts.auto
+  const summary = !link.enabled
+    ? 'اتصال غیرفعال است'
+    : !link.tools.length
+      ? 'ابزاری پیدا نشد'
+      : !n
+        ? 'همهٔ ابزارها خاموش‌اند'
+        : connected
+          ? 'اتصال آماده است'
+          : fa(n) + ' ابزار فعال'
+  const guidance = !link.enabled
+    ? 'برای استفاده، کلید بالای صفحه را روشن کن.'
+    : !link.tools.length
+      ? 'اتصال برقرار شد، اما سرویس هنوز ابزاری معرفی نکرده است.'
+      : !n
+        ? 'یک ابزار را انتخاب کن و دسترسی‌اش را تغییر بده.'
+        : counts.ask === n
+          ? 'تأیید اولیه لازم نیست. موقع استفاده، در چت روی «تأیید همین اجرا» بزن.'
+          : counts.ask === 0
+            ? 'همهٔ ابزارهای فعال بدون پرسیدن اجرا می‌شوند.'
+            : fa(counts.ask) +
+              (counts.ask === 1
+                ? ' ابزار در گفتگو اجازه می‌گیرد. '
+                : ' ابزار در گفتگو اجازه می‌گیرند. ') +
+              fa(counts.auto) +
+              ' ابزار بدون پرسیدن اجرا ' +
+              (counts.auto === 1 ? 'می‌شود.' : 'می‌شوند.')
+  return (
+    <Pane
+      key={'detail' + link.id}
+      title="دسترسی ابزارها"
+      back={list}
+      scroll={scroll}
+      {...status}
+      footer={
+        link.enabled && n > 0 ? (
+          <Btn icon="chat" label={connected ? 'رفتن به گفتگو' : 'بازگشت به گفتگو'} primary go={close} />
+        ) : undefined
+      }
+    >
+      {connected && <Steps second />}
+      <View style={{ gap: 12 }}>
+        <View style={s.row}>
+          <Glyph name="plug" color={link.enabled ? color : dim} size={45} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <T bold style={{ fontSize: 18 }}>
               {link.name}
             </T>
-            <T style={s.sub}>{link.enabled ? 'فعال' : 'غیرفعال'}</T>
-            <Switch
-              accessibilityLabel="فعال بودن اتصال"
-              disabled={busy}
-              value={link.enabled}
-              onValueChange={(v) => edit(v ? 'enable' : 'disable')}
-              trackColor={{ true: color, false: edge }}
-              thumbColor="white"
-            />
+            <T style={s.sub}>
+              {link.enabled ? 'متصل' : 'غیرفعال'} · {names[link.auth]}
+            </T>
           </View>
-          <T selectable style={[ltr, { fontSize: 14, color: dim }]}>
-            {link.url}
-          </T>
+          <Switch
+            accessibilityLabel="فعال بودن اتصال"
+            disabled={busy}
+            value={link.enabled}
+            onValueChange={(v) => edit(v ? 'enable' : 'disable')}
+            trackColor={{ true: color, false: edge }}
+            thumbColor="white"
+            {...(Platform.OS === 'web' ? { activeThumbColor: 'white' } : {})}
+          />
+        </View>
+        <T selectable style={[ltr, { color: dim, fontSize: 13, lineHeight: 21 }]}>
+          {link.url}
+        </T>
+        <View style={s.row}>
+          <Btn
+            style={{ flex: 1, minHeight: 44 }}
+            disabled={busy}
+            icon="retry"
+            label="به‌روزرسانی"
+            go={() => edit('refresh')}
+          />
+          <Btn
+            style={{ minHeight: 44 }}
+            label="ویرایش"
+            icon="edit"
+            disabled={busy}
+            go={() => move({ page: 'edit', id: link.id })}
+          />
+        </View>
+      </View>
+      <Notice
+        icon={link.enabled && n ? 'shield' : 'info'}
+        color={link.enabled && n ? ok : dim}
+        title={summary}
+        body={guidance}
+      />
+      {link.tools.length > 0 && (
+        <View style={{ gap: 12 }}>
           <View style={s.row}>
-            <Btn
-              label="به‌روزرسانی"
-              icon="retry"
-              style={{ flex: 1 }}
-              disabled={busy}
-              go={() => edit('refresh')}
-            />
-            <Btn
-              label="ویرایش"
-              icon="edit"
-              disabled={busy}
-              go={() => move({ page: 'edit', id: link.id })}
-            />
-            <Btn
-              round
-              label="حذف اتصال"
-              color="#B12B47"
-              icon="trash"
-              disabled={busy}
-              go={() => confirm(!remove)}
-            />
-          </View>
-          {remove && (
-            <View style={{ gap: 12, backgroundColor: '#FFF1F3', padding: 12, borderRadius: 15 }}>
-              <T>اتصال «{link.name}» و کلید ذخیره‌شده‌اش حذف بشه؟</T>
-              <View style={s.row}>
-                <Btn
-                  label="حذف اتصال"
-                  icon="trash"
-                  color="#B12B47"
-                  go={() => edit('remove')}
-                  disabled={busy}
-                />
-                <Btn label="لغو" go={() => confirm(false)} />
-              </View>
-            </View>
-          )}
-          <View style={[s.row, { marginTop: 10 }]}>
-            <T bold style={{ flex: 1 }}>
+            <T bold style={[ui.title, { flex: 1 }]}>
               ابزارها · {fa(link.tools.length)}
             </T>
-            <T style={s.sub}>{names[link.auth]}</T>
+            <T style={s.sub}>برای تغییر، ابزار را انتخاب کن</T>
           </View>
-          {link.tools.length > 6 && (
-            <TextInput
-              style={[s.field, { backgroundColor: '#FAFAFC' }]}
-              value={query}
-              onChangeText={filter}
-              placeholder="جست‌وجوی ابزار"
-              accessibilityLabel="جست‌وجوی ابزار"
-              placeholderTextColor={dim}
-            />
+          {link.tools.length > 5 && (
+            <>
+              <View style={[s.row, { backgroundColor: muted, borderRadius: 15, paddingHorizontal: 12 }]}>
+                <Icon name="find" color={dim} size={20} />
+                <TextInput
+                  style={[
+                    ui.field,
+                    {
+                      flex: 1,
+                      minWidth: 0,
+                      borderWidth: 0,
+                      paddingHorizontal: 2,
+                      backgroundColor: 'transparent',
+                    },
+                  ]}
+                  placeholderTextColor={dim}
+                  placeholder="جست‌وجوی ابزار"
+                  accessibilityLabel="جست‌وجوی ابزار"
+                  value={query}
+                  onChangeText={filter}
+                />
+                {!!query && (
+                  <Pressable
+                    accessibilityLabel="پاک کردن جست‌وجو"
+                    accessibilityRole="button"
+                    hitSlop={9}
+                    onPress={() => filter('')}
+                  >
+                    <Icon name="close" color={dim} size={18} />
+                  </Pressable>
+                )}
+              </View>
+              <View style={[s.row, { flexWrap: 'wrap', gap: 6 }]}>
+                {(['all', 'ask', 'auto', 'off'] as const).map((key) => {
+                  if (key !== 'all' && !counts[key] && mode !== key) return null
+                  const selected = key === mode
+                  return (
+                    <Pressable
+                      key={key}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => selectMode(key)}
+                      style={{
+                        backgroundColor: selected ? color + '12' : muted,
+                        paddingHorizontal: 11,
+                        minHeight: 39,
+                        borderRadius: 16,
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <T bold={selected} style={{ color: selected ? color : dim, fontSize: 13 }}>
+                        {key === 'all' ? 'همه' : permissions[key].label + ' ' + fa(counts[key])}
+                      </T>
+                    </Pressable>
+                  )
+                })}
+              </View>
+            </>
           )}
-          {!tools.length && (
-            <T style={s.sub}>{query ? 'ابزاری پیدا نشد.' : 'سرویس فعلاً ابزاری معرفی نکرده.'}</T>
-          )}
-          {tools.map((tool) => (
+          {tools.map((t) => (
             <ToolRow
-              key={tool.name}
-              tool={tool}
-              busy={busy}
-              save={(mode) => void load({ action: 'mode', id: link.id, tool: tool.name, mode })}
+              tool={t}
+              key={t.name}
+              disabled={busy}
+              open={() => {
+                note('')
+                fail('')
+                pick(t.name)
+              }}
             />
           ))}
-        </>
+          {!tools.length && <T style={ui.hint}>ابزاری با این مشخصات پیدا نشد.</T>}
+        </View>
       )}
-    </Sheet>
+    </Pane>
   )
 }

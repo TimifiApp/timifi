@@ -95,6 +95,8 @@ export const storage = {
 export class NetworkError extends Error {
   status = 0
 }
+let offset = 0
+export const serverNow = () => Date.now() + offset
 export async function api<T>(
   path: string,
   token: string,
@@ -119,6 +121,8 @@ export async function api<T>(
       },
       body: mime ? (body as any) : body === undefined ? undefined : JSON.stringify(body),
     })
+    const stamp = Date.parse(res.headers.get('date') || '')
+    if (Number.isFinite(stamp)) offset = stamp - Date.now()
     const json = await res.json().catch(() => null)
     if (!res.ok || !json) {
       const e = new NetworkError(json?.error || 'پاسخ سرور معتبر نیست.')

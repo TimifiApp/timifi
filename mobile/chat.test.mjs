@@ -1,3 +1,4 @@
+import { countTools, offeredModes, filterTools, outstanding, settingsLayout } from './permissionRules.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { submitKey, fieldHeight, rtl, safeHref } from './chatRules.ts'
@@ -61,4 +62,45 @@ test('Syntax highlighting never alters code and unsupported tags fall back to pl
   ])
     assert.equal(safeHref(bad), false)
   assert.equal(safeHref('https://example.org/mcp'), true)
+})
+
+test('Only read-only tools offer automatic access. Counts and filters use the saved modes', () => {
+  const tools = [
+    { name: 'get_calendar', description: 'صورت‌حساب', mode: 'ask' },
+    { name: 'save', description: 'ثبت', mode: 'off' },
+    { name: 'find', description: 'خواندن', mode: 'auto' },
+  ]
+  assert.deepEqual(offeredModes(false), ['ask', 'off'])
+  assert.deepEqual(offeredModes(true), ['ask', 'auto', 'off'])
+  assert.deepEqual(countTools(tools), { ask: 1, auto: 1, off: 1 })
+  assert.deepEqual(filterTools(tools, 'get cal', 'all'), tools.slice(0, 1))
+  assert.deepEqual(filterTools(tools, 'صورتحساب', 'ask'), tools.slice(0, 1))
+  assert.deepEqual(filterTools(tools, '', 'off'), tools.slice(1, 2))
+})
+test('Only live MCP confirmations are shown and the oldest is first', () => {
+  const job = {
+    created: 7,
+    status: 'review',
+    version: 1,
+    until: 1000,
+    output: { blocks: [{ type: 'mcpReview' }] },
+  }
+  const rows = [
+    job,
+    { ...job, until: 50 },
+    { ...job, version: 2 },
+    { ...job, created: 3 },
+    { ...job, output: { blocks: [{ type: 'confirmation' }] } },
+    { ...job, status: 'done' },
+  ]
+  assert.deepEqual(
+    outstanding(rows, 50).map((j) => j.created),
+    [3, 7],
+  )
+  assert.equal(outstanding(rows, 1000).length, 0)
+})
+test('settings navigation switches with usable width and height', () => {
+  assert.equal(settingsLayout(390, 844).desktop, false)
+  assert.equal(settingsLayout(960, 430).desktop, false)
+  assert.equal(settingsLayout(1200, 800).desktop, true)
 })

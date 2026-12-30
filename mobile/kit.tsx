@@ -20,6 +20,19 @@ export const green = primary,
   edge = personal ? '#E6E6EE' : '#e2ebe5',
   paper = personal ? '#FCFCFE' : '#fafbf8'
 const paths: Record<string, string> = {
+  palette:
+    'M21 12a9 9 0 1 0-9 9h1.5a2 2 0 0 0 1.6-3.2l-.4-.6a2 2 0 0 1 1.6-3.2H19a2 2 0 0 0 2-2ZM7 12h.2M9 8.5h.2M13 7h.2M16.5 9.5h.2',
+  chat: 'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3.4A2 2 0 0 1 3 16V6a2 2 0 0 1 2-2ZM8 9h8m-8 4h5',
+  account: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0zM4 21a8 6 0 0 1 16 0',
+  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2',
+  down: 'M6 9l6 6 6-6',
+  prev: 'M9 5l7 7-7 7',
+  info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 11v5m0-9v.4',
+  flash: 'M13 2 4 14h7l-1 8 10-13h-8Z',
+  off: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM6 6l12 12',
+  lock: 'M7 10V8a5 5 0 0 1 10 0v2M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM12 14v3',
+  sliders:
+    'M4 7h8m4 0h4M4 17h4m4 0h8M16 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM12 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
   plug: 'M8 3v5m8-5v5M5 8h14v3a7 7 0 0 1-14 0V8Zm7 10v3',
   next: 'M15 5l-7 7 7 7',
   shield: 'M12 2l8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5l8-3Zm-3 10 2 2 4-5',

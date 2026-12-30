@@ -4,7 +4,8 @@ import { Composer } from './Composer'
 import { rtl } from './chatRules'
 import { languageOf } from './markdown'
 import { Settings } from './Settings'
-import { Connections } from './Connections'
+import { useOutstanding, PendingButton } from './Review'
+import { reviewBlock } from './permissionRules'
 import type { Options, Preferences, McpPage } from './net'
 import React, { useEffect, useRef, useState } from 'react'
 import {
@@ -46,7 +47,7 @@ const palette: Record<string, string> = {
   bag: '#b27621',
 }
 type Account = { token: string; user: User }
-type Dialog = 'voice' | 'history' | 'account' | 'settings' | 'mcp' | ''
+type Dialog = 'voice' | 'history' | 'account' | 'settings' | 'mcp' | 'pending' | ''
 const errorText = (e: unknown) =>
   e instanceof NetworkError ? e.message : 'ارتباط با برنامه برقرار نشد. دوباره امتحان کن.'
 export default function App() {
@@ -179,9 +180,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     [kbd, key] = useState(false)
   const [saving, setSaving] = useState(false)
   const [mcp, setMcp] = useState<McpPage>({ page: 'list' })
-  const [fromSettings, setFromSettings] = useState(false)
   function connections(page: McpPage = { page: 'list' }) {
-    setFromSettings(dialog === 'settings')
+    setSettingsError('')
     Keyboard.dismiss()
     setMcp(page)
     show('mcp')
@@ -228,7 +228,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       if (e instanceof NetworkError && e.status === 401) logout()
       else {
         setSettingsError(errorText(e))
-        if (dialog !== 'settings') fail(errorText(e))
+        if (!dialog) fail(errorText(e))
         await syncPreferences().catch(() => {})
       }
     } finally {
@@ -237,10 +237,20 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     }
   }
   function openSettings() {
+    Keyboard.dismiss()
     setSettingsError('')
     show('settings')
-    void syncPreferences().catch((e) => setSettingsError(errorText(e)))
   }
+  const inSettings = !!prefs && ['settings', 'mcp', 'account', 'pending'].includes(dialog)
+  const reviews = useOutstanding(jobs)
+  useEffect(() => {
+    if (!inSettings) return
+    void refresh()
+    const id = setInterval(() => {
+      if (AppState.currentState === 'active' && !lock.current) void refresh()
+    }, 18000)
+    return () => clearInterval(id)
+  }, [inSettings])
   const lock = useRef(false),
     active = useRef(true),
     log = useRef<React.ComponentRef<typeof ScrollView>>(null)
@@ -443,7 +453,13 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     }
   }
   async function decide(j: Job, approve: boolean) {
-    if (disabled || lock.current) return
+    if (
+      busy ||
+      lock.current ||
+      (!reviewBlock(j) && jobs.some((other) => other.room === j.room && live(other)))
+    )
+      return
+    if (inSettings) switchRoom(j.room)
     lock.current = true
     working(true)
     fail('')
@@ -451,9 +467,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       await storage.set('.pending', j.id)
       update(await apiCall<Job>('jobs/' + j.id + '/decision', { approve, version: 1 }))
     } catch (e) {
-      await problem(e)
       lock.current = false
-      await refresh()
+      if (!(e instanceof NetworkError && e.status === 401)) await refresh()
+      await problem(e)
     } finally {
       lock.current = false
       working(false)
@@ -550,7 +566,10 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               accessibilityLabel="حساب من"
               disabled={voice}
               style={[s.row, { flex: 1, minWidth: 0, gap: small ? 4 : 9 }]}
-              onPress={() => show('account')}
+              onPress={() => {
+                Keyboard.dismiss()
+                show('account')
+              }}
             >
               <View style={[styles.mark, { backgroundColor: green + '0D' }]}>
                 <Hero size={29} />
@@ -589,6 +608,25 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               go={() => switchRoom(uuid())}
             />
           </View>
+          {prefs && !voice && reviews.length > 0 && (
+            <View
+              style={{
+                alignSelf: 'center',
+                width: '100%',
+                maxWidth: 780,
+                paddingHorizontal: 14,
+                paddingBottom: 6,
+              }}
+            >
+              <PendingButton
+                count={reviews.length}
+                go={() => {
+                  Keyboard.dismiss()
+                  show('pending')
+                }}
+              />
+            </View>
+          )}
           {wide && front && <View style={{ flex: 1 }} />}
           {front ? (
             <View
@@ -717,7 +755,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                         </>
                       )}
                     </View>
-                    {!!j.output?.text && (
+                    {!!j.output?.text && !reviewBlock(j) && (
                       <>
                         <RichText body={j.output.text} size={size} />
                         <View style={[s.row, { flexWrap: 'wrap', gap: 5 }]}>
@@ -768,7 +806,12 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                       </>
                     )}
                   </View>
-                  <Cards job={j} disabled={disabled || voice} send={send} decide={decide} />
+                  <Cards
+                    job={j}
+                    disabled={voice || (reviewBlock(j) ? busy : disabled)}
+                    send={send}
+                    decide={decide}
+                  />
                 </View>
               ))}
               {busy && !items.some((j) => j.status === 'sending') && <ActivityIndicator color={green} />}
@@ -796,30 +839,32 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
           {wide && front && <View style={{ flex: 1 }} />}
         </KeyboardAvoidingView>
       </SafeAreaView>
-      {dialog === 'settings' && prefs && (
+      {inSettings && prefs && (
         <Settings
-          mcp={() => connections()}
-          values={prefs.values}
-          close={dismiss}
-          save={apply}
-          saving={saving}
-          error={settingsError}
-        />
-      )}
-      {dialog === 'mcp' && prefs && (
-        <Connections
           token={token}
-          initial={mcp}
+          initial={dialog === 'mcp' ? mcp : undefined}
+          start={dialog === 'account' ? 'account' : dialog === 'pending' ? 'pending' : undefined}
+          values={prefs.values}
+          save={apply}
+          error={settingsError}
+          saving={saving}
           close={dismiss}
           logout={logout}
-          back={fromSettings ? openSettings : undefined}
+          reviews={reviews}
+          busy={busy}
+          decide={decide}
+          store={me.store}
+          assistant={me.assistant}
+          voice={me.voice}
+          refresh={() => {
+            dismiss()
+            void refresh()
+          }}
         />
       )}
-      {dialog === 'account' && (
+      {dialog === 'account' && !prefs && (
         <Sheet title={customer?.name || me.store} close={dismiss}>
           <T>{me.assistant}</T>
-          {prefs && <Btn label="تنظیمات شخصی" icon="settings" go={openSettings} />}
-          {prefs && <Btn label="اتصال‌های MCP" icon="plug" go={() => connections()} />}
           <T style={s.sub}>
             {me.chat ? 'گفتگو فعال است' : 'فعلاً میان‌برها فعال‌اند'} ·{' '}
             {me.voice ? 'گفتار فعال است' : 'گفتار غیرفعال است'}
@@ -853,7 +898,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   {live(j)
                     ? 'در حال انجام'
                     : j.status === 'review'
-                      ? 'منتظر تأیید'
+                      ? reviewBlock(j) && !reviews.some((pending) => pending.id === j.id)
+                        ? 'مهلت تأیید تمام شد'
+                        : 'منتظر تأیید'
                       : j.output?.text.replace(/[\x60*_#]/g, '')}
                 </T>
               </View>
