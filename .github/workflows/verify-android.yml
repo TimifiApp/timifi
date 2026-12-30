@@ -1,0 +1,69 @@
+name: Verify an existing Android test APK
+on:
+  push:
+    tags: ['verify-apk-*']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    if: github.event.created && github.repository == 'TimifiApp/timifi'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 11
+    steps:
+      - name: Fetch a private build and verify integrity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="${GITHUB_REF_NAME#verify-apk-}"
+          [[ "$run" =~ ^[0-9]+$ ]]
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq .path)" = .github/workflows/internal-android.yml
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n timifi-personal-internal
+          sha256sum -c Timifi-Personal.sha256
+          sha256sum Timifi-Personal.apk
+      - name: Start an isolated emulator with ARM translation
+        run: |
+          set -e
+          sudo chown "$(id -u)" /dev/kvm
+          image='system-images;android-35;google_apis;x86_64'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'emulator' "$image" > sdk-install.txt
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n timifi -k "$image" --device pixel_5
+          nohup "$ANDROID_HOME/emulator/emulator" @timifi -no-window -gpu swiftshader_indirect -no-audio -no-snapshot -no-boot-anim -camera-back none -camera-front none -memory 2304 > emulator.txt 2>&1 < /dev/null &
+          for i in {1..100}; do
+            if [[ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell getprop ro.product.cpu.abilist
+          adb shell input keyevent 82
+          adb shell settings put system font_scale 1.0
+          adb shell settings put global window_animation_scale 0
+      - name: Install, launch and check the actual packaged login screen
+        run: |
+          adb install -r Timifi-Personal.apk
+          adb logcat -c
+          adb shell am start -W -n ir.timifi.app/.MainActivity
+          for i in {1..18}; do
+            sleep 3
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null || continue
+            adb exec-out cat /sdcard/ui.xml > screen.xml
+            if grep -q 'android.widget.EditText' screen.xml && grep -q 'ir.timifi.app' screen.xml; then break; fi
+          done
+          adb exec-out screencap -p > sign-in.png
+          adb shell pidof ir.timifi.app
+          grep -q 'android.widget.EditText' screen.xml
+          grep -q 'ir.timifi.app' screen.xml
+          grep -q 'Authenticator' screen.xml
+          echo 'Android rendered login and a native text input'
+      - name: Diagnostics on this fresh device only
+        if: failure()
+        run: |
+          tail -15 emulator.txt || true
+          tail -c 1000 sdk-install.txt || true
+          timeout 8 adb logcat -d -s ReactNativeJS:E AndroidRuntime:E | tail -35 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: sign-in-smoke
+          path: sign-in.png
+          retention-days: 1
+          if-no-files-found: ignore
