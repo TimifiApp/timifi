@@ -854,7 +854,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         <SafeAreaView style={{ flex: 1, flexDirection: 'row-reverse' }}>
           {docked && conversations(true)}
           <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            behavior="padding"
             style={{ flex: 1, minWidth: 0 }}
           >
             <View
