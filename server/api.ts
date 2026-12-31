@@ -24,10 +24,17 @@ import {
   change,
   organizationSettings,
   changeOrganizationSettings,
+  availableModels,
 } from './preferences.ts'
 import { actionOf } from './views.ts'
 async function meFor(ctx: Ctx) {
-  if (isPersonal(ctx)) return { ...ctx.me, phone: true, preferences: await settingsFor(ctx.name) }
+  if (isPersonal(ctx))
+    return {
+      ...ctx.me,
+      phone: true,
+      modelChoices: availableModels(ctx),
+      preferences: await settingsFor(ctx.name),
+    }
   if (!ctx.organization) return ctx.me
   const { own, ...settings } = await organizationSettings(ctx)
   return { ...ctx.me, settings }
@@ -349,8 +356,16 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
   app.post('/v1/preferences', async (req, r) => {
     const ctx = sessions.get(req)!
     let saved
-    if (isPersonal(ctx)) saved = await change(ctx.name, update.parse(req.body))
-    else
+    if (isPersonal(ctx)) {
+      const input = update.parse(req.body)
+      const choices: readonly string[] = availableModels(ctx)
+      if (
+        (input.patch.modelChoice && !choices.includes(input.patch.modelChoice)) ||
+        (input.patch.effort && !choices.length)
+      )
+        return r.code(403).send({ error: 'مدل برای این حساب فعال نیست.' })
+      saved = await change(ctx.name, input)
+    } else
       try {
         if (!ctx.organization) throw Error('DENIED')
         saved = await changeOrganizationSettings(ctx, req.body)

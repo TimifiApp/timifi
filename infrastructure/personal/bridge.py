@@ -196,11 +196,25 @@ def usage(log):
     return totals if found else None
 
 
-def reply(prompt, photos=()):
+def selected_options(inference):
+    options = list(OPTIONS)
+    if inference is not None:
+        if not isinstance(inference, dict) or set(inference) != {'model', 'effort'}:
+            raise ValueError()
+        if inference['model'] not in ('gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.3-astra'):
+            raise ValueError()
+        if inference['effort'] not in ('low', 'medium', 'high'):
+            raise ValueError()
+        for key in ('model', 'effort'):
+            options[options.index('--' + key)+1] = inference[key]
+    return options
+
+
+def reply(prompt, photos=(), inference=None):
     lookup = prompt.startswith(SEARCH_CONTEXT.encode())
     if lookup and photos:
         raise ValueError()
-    options = list(OPTIONS)
+    options = selected_options(inference)
     if lookup:
         options[options.index('--web-search')+1] = 'live'
     status = subprocess.run([CLI, 'login', 'status'], stdin=subprocess.DEVNULL,
@@ -224,7 +238,7 @@ def reply(prompt, photos=()):
         result = subprocess.run([CLI, *options, '--json', *structured, '--output-last-message', str(dest), *media, '-'],
                                 input=prompt, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 cwd='/opt/timifi/empty', env=ENV, timeout=138)
-        report = {'usage': usage(result.stdout), 'model': OPTIONS[OPTIONS.index('--model') + 1]}
+        report = {'usage': usage(result.stdout), 'model': options[options.index('--model') + 1], 'effort': options[options.index('--effort') + 1]}
         if result.returncode or not dest.is_file():
             err = (result.stderr + result.stdout).lower()
             if b'usage limit' in err or b'rate limit' in err:
@@ -259,7 +273,7 @@ def reply(prompt, photos=()):
                 'action':data['action'],'target':data['target'],'argumentsJson':data['argumentsJson']}
 
 
-def serial_reply(prompt, photos, peer, lock_path=HOME+'/.inference.lock', wait=145):
+def serial_reply(prompt, photos, peer, lock_path=HOME+'/.inference.lock', wait=145, inference=None):
     # The socket may have multiple clients, but only one CLI runs at a time.
     # A process exiting (including on timeout) automatically releases its lock.
     deadline = time.monotonic() + wait
@@ -277,7 +291,7 @@ def serial_reply(prompt, photos, peer, lock_path=HOME+'/.inference.lock', wait=1
                 if time.monotonic() >= deadline:
                     return {'error':'BUSY'}
                 time.sleep(0.15)
-        return reply(prompt, photos)
+        return reply(prompt, photos, inference)
 
 
 def main():
@@ -291,12 +305,13 @@ def main():
         if not raw.endswith(b'\n') or len(raw)>6100000:
             raise ValueError()
         request = json.loads(raw)
+        inference = request.pop('inference', None)
         photos = request.pop('photos', [])
         if not isinstance(photos, list) or len(photos)>3:
             raise ValueError()
         message = (json.dumps(request, ensure_ascii=False)+'\n').encode()
         with socket.fromfd(0, socket.AF_UNIX, socket.SOCK_STREAM) as peer:
-            result = serial_reply(parse(message), photos, peer)
+            result = serial_reply(parse(message), photos, peer, inference=inference)
     except subprocess.TimeoutExpired:
         result = {'error': 'TIMEOUT'}
     except Exception:

@@ -159,8 +159,15 @@ export function personalChat(
 ) {
   if (!isPersonal(ctx)) throw Error('DENIED')
   signal.throwIfAborted()
+  const { modelChoice, effort, ...display } = preferences
   const data =
-    JSON.stringify({ history: preferences.context ? history : [], prompt, preferences, mcp }) + '\n'
+    JSON.stringify({
+      history: preferences.context ? history : [],
+      prompt,
+      preferences: display,
+      mcp,
+      ...(!ctx.member && { inference: { model: modelChoice, effort } }),
+    }) + '\n'
   if (Buffer.byteLength(data) > 384000) throw Error('CODEX_LIMIT')
   if (ctx.member) return sharedChat(ctx, data, signal, photos, !!mcp.watchCheck)
   if (ctx.name !== 'owner') throw Error('DENIED')

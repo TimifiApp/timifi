@@ -175,3 +175,22 @@ form.onsubmit = async (e) => {
     submit.textContent = english ? 'Send request' : 'ثبت درخواست'
   }
 }
+
+// Keep the stable download link working without JavaScript or a metadata response.
+const download = $('.get-app')
+if (download)
+  fetch('/downloads/android/latest.json', { cache: 'no-store', credentials: 'omit' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((release) => {
+      if (
+        !release ||
+        !/^\d+\.\d+\.\d+$/.test(release.version) ||
+        !Number.isSafeInteger(release.bytes)
+      )
+        return
+      const info =
+        'Timifi ' + release.version + ' · APK · ' + Math.ceil(release.bytes / 1000000) + ' MB'
+      download.title = info
+      download.setAttribute('aria-label', download.innerText + ' · ' + info)
+    })
+    .catch(() => {})

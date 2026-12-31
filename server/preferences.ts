@@ -13,7 +13,9 @@ const identity = {
 function label(limit: number, fallback: string) {
   return z
     .string()
-    .refine((v) => !/[\p{Cc}\p{Cs}\u061C\u200B\u200E\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/u.test(v))
+    .refine(
+      (v) => !/[\p{Cc}\p{Cs}\u061C\u200B\u200E\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/u.test(v),
+    )
     .transform((v) => v.trim().normalize('NFC') || fallback)
     .pipe(
       z
@@ -22,7 +24,13 @@ function label(limit: number, fallback: string) {
         .regex(/[\p{L}\p{N}\p{Extended_Pictographic}]/u),
     )
 }
+export const models = ['gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.3-astra'] as const
+export function availableModels(ctx: Ctx) {
+  return !ctx.member && ctx.chat?.baseUrl === 'local:codex' && ctx.name === 'owner' ? models : []
+}
 const schema = z.strictObject({
+  modelChoice: z.enum(models),
+  effort: z.enum(['low', 'medium', 'high']),
   assistantIcon: z.enum(['timifi', 'robot', 'orbit', 'spark', 'pixel', 'echo', 'nova', 'pilot']),
   browserDays: z.enum(['1', '7', '30']),
   assistantName: label(32, identity.assistantName),
@@ -38,12 +46,21 @@ const schema = z.strictObject({
 type Values = z.infer<typeof schema>
 // The part of the same choices that an organization can preset or open to its people.
 const shared = schema
-  .omit({ assistantIcon: true, browserDays: true, assistantName: true, assistantTitle: true })
+  .omit({
+    modelChoice: true,
+    effort: true,
+    assistantIcon: true,
+    browserDays: true,
+    assistantName: true,
+    assistantTitle: true,
+  })
   .extend({ accent: z.enum(['brand', ...schema.shape.accent.options]) })
 export const personalizable = shared.keyof()
 export const organizationDefaults = shared.partial()
 type Shared = z.infer<typeof shared>
 export const defaults: Values = {
+  modelChoice: 'gpt-6.2-sol',
+  effort: 'low',
   browserDays: '7',
   ...identity,
   accent: 'iris',
@@ -62,7 +79,7 @@ export async function settingsFor(account: string): Promise<Snapshot> {
   return row
     ? {
         revision: row.revision,
-        values: schema.parse({ ...identity, browserDays: '7', ...JSON.parse(row.body) }),
+        values: schema.parse({ ...defaults, ...JSON.parse(row.body) }),
       }
     : { revision: 0, values: { ...defaults } }
 }
@@ -94,10 +111,15 @@ export async function applySuggestion(
 ) {
   const { text, changes, openSettings } = result
   if (changes === null) return { text, openSettings }
+  // Cost-affecting changes always come from the account controls.
+  if (typeof changes === 'object' && ('modelChoice' in changes || 'effort' in changes))
+    return { text: 'مدل و میزان تلاش را در تنظیمات گفتگو انتخاب کن.', openSettings: true }
   const checked = patch.safeParse(changes)
   if (
     !checked.success &&
-    checked.error.issues.some((i) => i.path[0] === 'assistantName' || i.path[0] === 'assistantTitle')
+    checked.error.issues.some(
+      (i) => i.path[0] === 'assistantName' || i.path[0] === 'assistantTitle',
+    )
   )
     return {
       text: 'تغییری انجام نشد. نام دستیار تا ۳۲ و عنوانش تا ۶۴ نویسه و هر دو در یک خط باشند.',
@@ -138,7 +160,8 @@ export const organizationUpdate = z.strictObject({
 export async function changeOrganizationSettings(ctx: Ctx, input: unknown) {
   const { revision, patch } = organizationUpdate.parse(input)
   const now = await organizationSettings(ctx)
-  if (Object.keys(patch).some((k) => !now.allowed.includes(k as keyof Shared))) throw Error('DENIED')
+  if (Object.keys(patch).some((k) => !now.allowed.includes(k as keyof Shared)))
+    throw Error('DENIED')
   if (revision !== now.revision) return null
   const body = JSON.stringify({ ...now.own, ...patch })
   const saved = revision

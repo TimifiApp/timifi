@@ -11,12 +11,24 @@ import bridge
 
 
 class Admission(unittest.TestCase):
+    def test_model_and_effort_are_per_request(self):
+        original = list(bridge.OPTIONS)
+        for model in ('gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.3-astra'):
+            for effort in ('low', 'medium', 'high'):
+                args = bridge.selected_options(dict(model=model, effort=effort))
+                self.assertEqual(args[args.index('--model')+1], model)
+                self.assertEqual(args[args.index('--effort')+1], effort)
+                self.assertEqual(bridge.OPTIONS, original)
+        for bad in [dict(model='--config', effort='low'),dict(model=model,effort='max'),{},[]]:
+            with self.assertRaises(ValueError):
+                bridge.selected_options(bad)
+
     def test_chat_and_check_are_serial_and_expired_clients_do_not_run(self):
         entered = threading.Event()
         release = threading.Event()
         calls = []
 
-        def run(task, _):
+        def run(task, _, inference):
             calls.append(task)
             if task == 'monitor':
                 entered.set()

@@ -62,6 +62,10 @@ test('the ChatGPT connector only works in the isolated owner profile', async (t)
   const post = (revision: number, patch: object) =>
     app.inject({ method: 'POST', url: '/v1/preferences', headers, payload: { revision, patch } })
   assert.equal(login.me.preferences.values.accent, 'iris')
+  assert.deepEqual(login.me.modelChoices, ['gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.3-astra'])
+  assert.equal(login.me.preferences.values.modelChoice, 'gpt-6.2-sol')
+  assert.equal((await post(0, { modelChoice: '--config' })).statusCode, 400)
+  assert.equal((await post(0, { effort: 'max' })).statusCode, 400)
   assert.equal(
     (await app.inject({ method: 'POST', url: '/v1/preferences', payload: {} })).statusCode,
     401,
@@ -72,7 +76,11 @@ test('the ChatGPT connector only works in the isolated owner profile', async (t)
   assert.equal((await post(0, { accent: 'jade' })).statusCode, 409)
   const before = await settingsFor(owner.name)
   assert.equal(before.values.context, false)
-  const result = { text: 'ok', openSettings: false, changes: { accent: 'jade', replyStyle: 'concise' } }
+  const result = {
+    text: 'ok',
+    openSettings: false,
+    changes: { accent: 'jade', replyStyle: 'concise' },
+  }
   const bad = await applySuggestion(owner.name, before, {
     ...result,
     changes: { servers: [], accent: 'rose' },
@@ -90,7 +98,11 @@ test('the ChatGPT connector only works in the isolated owner profile', async (t)
   assert.equal((await me()).scope, login.me.scope)
   const defaults = { assistantName: 'تیمیفی', assistantTitle: 'دستیار شخصی' }
   const { assistantName, assistantTitle, ...old } = before.values
-  await rows('UPDATE personal_preferences SET body=? WHERE account=?', JSON.stringify(old), owner.name)
+  await rows(
+    'UPDATE personal_preferences SET body=? WHERE account=?',
+    JSON.stringify(old),
+    owner.name,
+  )
   const legacy = (await me()).preferences
   assert.deepEqual(legacy.values, { ...old, ...defaults })
   for (const bad of [
@@ -101,10 +113,17 @@ test('the ChatGPT connector only works in the isolated owner profile', async (t)
   ]) {
     assert.equal((await post(legacy.revision, bad)).statusCode, 400)
   }
-  const patch = { assistantName: ' آیلا ', assistantTitle: 'همراه من' }
+  const patch = {
+    assistantName: ' آیلا ',
+    assistantTitle: 'همراه من',
+    modelChoice: 'gpt-6.3-astra',
+    effort: 'high',
+  }
   const saved = (await post(legacy.revision, patch)).json()
   assert.equal(saved.values.assistantName, 'آیلا')
   assert.equal(saved.values.assistantTitle, patch.assistantTitle)
+  assert.equal((await me()).preferences.values.modelChoice, patch.modelChoice)
+  assert.equal((await me()).preferences.values.effort, patch.effort)
   assert.equal(saved.values.context, false)
   const reply = await runPersonal(
     owner,
@@ -138,8 +157,15 @@ test('the ChatGPT connector only works in the isolated owner profile', async (t)
   assert.equal((await me()).preferences.values.assistantName, 'نوا')
   assert.equal((await post(applied.revision, applied.undo)).statusCode, 200)
   assert.deepEqual((await me()).preferences.values, saved.values)
-  const reset = await post((await me()).preferences.revision, { assistantName: '', assistantTitle: '' })
-  assert.deepEqual(reset.json().values, legacy.values)
+  const reset = await post((await me()).preferences.revision, {
+    assistantName: '',
+    assistantTitle: '',
+  })
+  assert.deepEqual(reset.json().values, {
+    ...legacy.values,
+    modelChoice: patch.modelChoice,
+    effort: patch.effort,
+  })
   assert.equal(legacy.values.assistantIcon, 'timifi')
   assert.equal(
     (await post(reset.json().revision, { assistantIcon: 'https://example.org/p.png' })).statusCode,
@@ -181,7 +207,9 @@ test('the ChatGPT connector only works in the isolated owner profile', async (t)
   })
   assert.equal(archive.json()[0].id, id)
   assert.ok(
-    !archive.body.includes('13571') && !archive.body.includes(data) && !archive.body.includes(digest),
+    !archive.body.includes('13571') &&
+      !archive.body.includes(data) &&
+      !archive.body.includes(digest),
   )
   const response = await runPersonal(
     owner,
