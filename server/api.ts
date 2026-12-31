@@ -34,6 +34,7 @@ async function meFor(ctx: Ctx) {
     return {
       ...ctx.me,
       phone: true,
+      browserAutoSave: enabled(ctx),
       modelChoices: availableModels(ctx),
       preferences: await settingsFor(ctx.name),
     }
@@ -301,9 +302,10 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     if (!enabled(ctx)) return r.code(403).send({ error: 'مرورگر برای این حساب فعال نیست.' })
     const data = manual.parse(req.body)
     try {
-      const command = ['open', 'navigate', 'claim', 'share'].includes(data.op)
-        ? { ...data, days: Number((await settingsFor(ctx.name)).values.browserDays) }
-        : data
+      const command =
+        'remember' in data && data.remember
+          ? { ...data, days: Number((await settingsFor(ctx.name)).values.browserDays) }
+          : data
       const result = await browser(ctx, command, hash(req.headers.authorization!.slice(7)))
       if (data.op !== 'share') return result
       const { grant, ...info } = result

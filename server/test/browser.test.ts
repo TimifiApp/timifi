@@ -89,11 +89,17 @@ test('client operations never impersonate an agent, owner, or device', () => {
     { op: 'claim', room, id },
     { op: 'stop', room, id },
     { op: 'share', room, id, rev, remember: false },
+    { op: 'share', room, id, rev, remember: true },
+    { op: 'share', room, id, rev, remember: 'auto' },
+    { op: 'claim', room, id, remember: 'auto' },
+    { op: 'navigate', room, url: origin, mobile: false, remember: 'auto' },
     { op: 'text', room, id, rev, value: 'synthetic' },
     { op: 'scroll', room, id, rev, dy: -10 },
     { op: 'tap', room, id, rev, x: 0, y: 2 },
   ])
     assert.deepEqual(manual.parse(data), data)
+  for (const extra of [{ days: 30 }, { remember: true }, { remember: 'false' }])
+    assert.equal(manual.safeParse({ op: 'claim', room, id, ...extra }).success, false)
 })
 test('personal browser access, step-scoped decision and agent isolation', async (t) => {
   await init()

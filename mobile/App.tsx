@@ -1802,6 +1802,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         </ThreadDrawer>
         {dialog === 'browser' && prefs && (
           <BrowserWindow
+            autoSave={!!me.browserAutoSave}
             token={token}
             room={room}
             requested={requested}

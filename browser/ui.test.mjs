@@ -30,6 +30,7 @@ for (const width of [390, 1240]) {
       }
       const me = {
         assistant: 'تیمیفی',
+        browserAutoSave: true,
         name: 'آزمایش',
         scope: 'test',
         chat: true,
@@ -164,6 +165,8 @@ for (const width of [390, 1240]) {
         if (path === 'v1/browser') {
           const body = r.request().postDataJSON()
           events.push(body.op)
+          if (['open', 'navigate', 'claim', 'share'].includes(body.op))
+            assert.equal(body.remember, 'auto')
           if (body.op === 'open' || body.op === 'navigate') mobile = body.mobile
           if (body.op === 'open' || body.op === 'navigate')
             state = {

@@ -13,6 +13,8 @@ const id = z.string().regex(/^[a-f0-9]{32}$/),
   url = z.string().min(1).max(1200)
 const base = { room, id },
   live = { ...base, rev }
+// Legacy clients decide at handoff. An omitted field never opts into saving.
+const auto = z.literal('auto')
 const viewport = z
   .strictObject({ width: z.int().min(300).max(1600), height: z.int().min(240).max(1100) })
   .optional()
@@ -26,9 +28,11 @@ export const manual = z.discriminatedUnion('op', [
     mobile: z.boolean(),
     viewport,
     restore: z.boolean().optional(),
+    remember: auto.optional(),
   }),
   z.strictObject({ op: z.literal('forget'), room, origin: url }),
-  ...(['claim', 'stop'] as const).map((op) => z.strictObject({ op: z.literal(op), ...base })),
+  z.strictObject({ op: z.literal('claim'), ...base, remember: auto.optional() }),
+  z.strictObject({ op: z.literal('stop'), ...base }),
   z.strictObject({
     op: z.literal('frame'),
     ...base,
@@ -52,7 +56,7 @@ export const manual = z.discriminatedUnion('op', [
   z.strictObject({
     op: z.literal('share'),
     ...live,
-    remember: z.boolean(),
+    remember: z.union([z.boolean(), auto]),
     resumeJob: z.uuid().optional(),
   }),
 ])

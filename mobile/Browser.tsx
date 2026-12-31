@@ -5,6 +5,7 @@ import {
   View,
   Pressable,
   TextInput,
+  Switch,
   Modal,
   KeyboardAvoidingView,
   Image,
@@ -40,6 +41,7 @@ type State = {
   saved: { origin: string; until: number }[]
 }
 type Props = {
+  autoSave: boolean
   waiting?: Job
   resumed: (j: Job) => void
   days: string
@@ -52,6 +54,7 @@ type Props = {
 }
 const domain = (url: string) => url.replace(/^https:\/\//, '')
 export function BrowserWindow({
+  autoSave,
   waiting,
   resumed,
   requested,
@@ -80,6 +83,7 @@ export function BrowserWindow({
   const [show, manual] = useState(false),
     [input, write] = useState(''),
     [visibility, see] = useState<boolean>()
+  const [saveOrigin, setSaveOrigin] = useState('')
   const [active, foreground] = useState(true),
     [busy, load] = useState(false),
     [switching, chooseSite] = useState(false)
@@ -167,6 +171,7 @@ export function BrowserWindow({
     close()
   }
   function sync(v: State) {
+    if (v.origin !== latest.current?.origin || v.shared) setSaveOrigin('')
     if (
       v.origin !== latest.current?.origin ||
       v.field?.id !== latest.current?.field?.id ||
@@ -190,8 +195,19 @@ export function BrowserWindow({
       load(true)
       setMenu('')
     }
-    const request = (body: object) =>
-      api<State>('browser', token, { room, ...body }, undefined, controller.signal)
+    const request = (body: { op: string } & Record<string, unknown>) => {
+      const policy =
+        autoSave && ['open', 'navigate', 'claim', 'share'].includes(body.op)
+          ? { remember: 'auto' }
+          : {}
+      return api<State>(
+        'browser',
+        token,
+        { room, ...body, ...policy },
+        undefined,
+        controller.signal,
+      )
+    }
     try {
       const prev = latest.current
       const meta = ['info', 'open', 'forget', 'navigate'].includes(op)
@@ -981,22 +997,42 @@ export function BrowserWindow({
                             {task.input}»
                           </T>
                         )}
-                        <T style={s.sub}>
-                          {isFa
-                            ? 'ورودت رمزگذاری‌شده تا ' +
-                              fa(days) +
-                              ' روز می‌ماند و در همهٔ گفتگوها استفاده می‌شود. از «تنظیمات ← مدیریت نشست‌ها» حذفش کن.'
-                            : 'Your encrypted sign-in stays for ' +
-                              days +
-                              ' days and works in every chat. Remove it in Settings, Sessions.'}
-                        </T>
+                        {autoSave ? (
+                          <T style={s.sub}>
+                            {isFa
+                              ? 'ورودت رمزگذاری‌شده تا ' +
+                                fa(days) +
+                                ' روز می‌ماند و در همهٔ گفتگوها استفاده می‌شود. از «تنظیمات ← مدیریت نشست‌ها» حذفش کن.'
+                              : 'Your encrypted sign-in stays for ' +
+                                days +
+                                ' days and works in every chat. Remove it in Settings, Sessions.'}
+                          </T>
+                        ) : (
+                          <View style={s.row}>
+                            <T style={{ flex: 1 }}>
+                              {isFa
+                                ? 'ذخیرهٔ ورود تا ' + fa(days) + ' روز'
+                                : 'Save sign-in for ' + days + ' days'}
+                            </T>
+                            <Switch
+                              value={!!host && saveOrigin === host}
+                              accessibilityLabel={isFa ? 'ذخیرهٔ ورود' : 'Save sign-in'}
+                              onValueChange={(on) => setSaveOrigin(on ? host : '')}
+                            />
+                          </View>
+                        )}
                         <View style={s.row}>
                           <Btn
                             primary
                             label={tr('اشتراک صفحه و ادامه')}
                             icon="chat"
                             disabled={busy || !!input}
-                            go={() => void run('share', { remember: false, resumeJob: task?.id })}
+                            go={() =>
+                              void run('share', {
+                                remember: !!host && saveOrigin === host,
+                                resumeJob: task?.id,
+                              })
+                            }
                             style={{ minHeight: 39, paddingHorizontal: 13 }}
                           />
                           <Btn label={tr('انصراف')} go={goBack} style={{ borderWidth: 0 }} />

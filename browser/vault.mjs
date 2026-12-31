@@ -23,14 +23,24 @@ const sessionOf = (entries = []) =>
       !/password|passcode|passwd|otp|secret|credit.card|draft/i.test(k) &&
       !/"(?:password|passwd|passcode|otp|secret)"\s*:/i.test(v),
   )
-// One comparable form of what a site keeps in its own storage.
-export const stored = (local, session) =>
-  JSON.stringify([
-    localOf(local)
-      .map((p) => [p.name, p.value])
-      .sort(),
-    [...sessionOf(session)].sort(),
-  ])
+export const stored = (local, session) => ({
+  local: new Map(localOf(local).map(({ name, value }) => [name, value])),
+  session: new Map(sessionOf(session)),
+})
+// Apply just this page's edits, and only if the saved value is still the one
+// the page saw. A stale page cannot overwrite another chat's renewal or logout.
+function mergeStorage(saved, before, after) {
+  let dirty = false
+  for (const [key, value] of after) {
+    if (before.get(key) === value || saved.get(key) !== before.get(key)) continue
+    saved.set(key, value)
+    dirty = true
+  }
+  for (const [key, value] of before) {
+    if (!after.has(key) && saved.get(key) === value) dirty = saved.delete(key) || dirty
+  }
+  return dirty
+}
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 // Save only first-party session data for an exact origin. No screenshots, passwords,
@@ -161,12 +171,16 @@ export class Vault {
     }
   }
   // Sites that keep their sign-in in page storage renew it there. The entry keeps its lifetime.
-  refreshStorage(owner, origin, until, { local, session }) {
+  refreshStorage(owner, origin, until, before, after) {
     const entry = this.find(owner, origin)
     if (!entry || entry.until !== until) return
-    const localStorage = localOf(local)
+    const saved = stored(entry.state.origins[0]?.localStorage || [], entry.session)
+    const localChanged = mergeStorage(saved.local, before.local, after.local)
+    const sessionChanged = mergeStorage(saved.session, before.session, after.session)
+    if (!localChanged && !sessionChanged) return
+    const localStorage = Array.from(saved.local, ([name, value]) => ({ name, value }))
     entry.state.origins = localStorage.length ? [{ origin, localStorage }] : []
-    entry.session = sessionOf(session)
+    entry.session = [...saved.session]
     if (!entry.state.cookies.length && !entry.session.length && !localStorage.length)
       this.forget(owner, origin)
     else this.write(owner, entry)

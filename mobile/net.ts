@@ -59,6 +59,7 @@ export type McpLink = {
 }
 export type McpRegistry = { revision: number; links: McpLink[] }
 export type User = {
+  browserAutoSave?: boolean
   // The server can hand a step to the phone this app runs on.
   phone?: boolean
   modelChoices?: NonNullable<Options['modelChoice']>[]

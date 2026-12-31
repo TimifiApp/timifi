@@ -44,6 +44,12 @@ const handoff = (s) => {
   return { manual: true, origin: origin(s) }
 }
 const idle = 600000
+const working = (tab) => !!tab.room && Date.now() - tab.at < 60000
+function retention(s, q) {
+  s.autoSave = q.remember === 'auto'
+  s.days = q.days
+  if (!s.autoSave) s.signed.clear()
+}
 // A page that stopped answering must not hold up the other chats.
 const ask = (p, fn) =>
   Promise.race([p.evaluate(fn), pause(2500).then(() => Promise.reject(Error('loading')))])
@@ -115,24 +121,28 @@ export class Engine {
     const now = stored(storage.local, storage.session)
     const before = s.storage
     s.storage = { host, value: now }
-    if (s.sites.has(host) && before?.host === host && before.value !== now)
-      this.vault.refreshStorage(s.owner, host, s.sites.get(host), storage)
-    if (!s.session || hint === 'login') return
-    const known = s.forgotten.has(host) || !!this.vault.find(s.owner, host)
+    if (s.sites.has(host) && before?.host === host && !s.forgotten.has(host))
+      this.vault.refreshStorage(s.owner, host, s.sites.get(host), before.value, now)
+    if (!s.session || !s.autoSave || hint === 'login') return
+    const known = s.forgotten.has(host) || s.sites.has(host) || !!this.vault.find(s.owner, host)
     // Sites without a password field or a sign-out button still show a session of their own.
     const session =
       shared &&
       ([...s.cookies.values()].some((c) => c.httpOnly && applies(c, new URL(host).hostname)) ||
+        now.session.size > 0 ||
         storage.local.some((v) => /token|auth|session|logged.?in/i.test(v.name)))
     if (!s.signed.size && (known || (hint !== 'logout' && !session))) return
     const state = await s.context.storageState()
     if (current(s) !== p || origin(s) !== host) return
     state.session = storage.session
     for (const site of new Set([...s.signed, host])) {
-      if (s.forgotten.has(site)) continue
+      // Credentials entered elsewhere cannot reauthorize this origin or
+      // replace a newer saved session with the current tab's snapshot.
+      if (!s.signed.has(site) && known) continue
       try {
         const session = site === host ? state.session : []
         s.sites.set(site, this.vault.put(s.owner, site, { ...state, session }, s.days))
+        s.forgotten.delete(site)
       } catch {
         // A site without any sign-in data, or no more room. The tab itself keeps working.
       }
@@ -179,6 +189,7 @@ export class Engine {
   async create(q, user, saved, profile) {
     const { owner, url, mobile = true, restore } = q
     const u = address(url)
+    if (restore && !saved) fail('expired')
     if (this.tabs.size >= 2) {
       // Sign-ins are kept, so a page left behind in another chat can make room. The person is
       // in one place at a time, so their own page there counts as left behind at once.
@@ -186,13 +197,13 @@ export class Engine {
         .filter(
           (tab) =>
             tab.owner === owner &&
+            !working(tab) &&
             (Date.now() - tab.at > 20000 || (user && !tab.room && tab.session === q.session)),
         )
         .sort((a, b) => a.at - b.at)[0]
       if (!left) fail('busy')
       await this.drop(left.slot)
     }
-    if (restore && !saved) fail('expired')
     // Chromium enforces domain, path, SameSite and Secure on each request,
     // including redirects. Never copy a live page or its grant between chats.
     const storageState = {
@@ -216,6 +227,7 @@ export class Engine {
       mobile,
       originalMobile: mobile,
       days: q.days,
+      autoSave: user && q.remember === 'auto',
       signed: new Set(),
       forgotten: new Set(),
       storage: saved && {
@@ -472,11 +484,13 @@ export class Engine {
         ? await this.sync(owner, mine)
         : null
     const saved = opening ? this.vault.find(owner, targetOrigin) : null
-    if (q.days) for (const tab of mine) tab.days = q.days
     // Other unsaved cookies stay in memory only while a manual browser is live.
     // They are never silently granted to an agent or written to the vault.
     if (opening && op !== 'visit') {
       for (const tab of mine) {
+        // A second device running a newer client cannot promote a temporary
+        // sign-in from a legacy client to a saved account session.
+        if (q.remember === 'auto' && !tab.autoSave) continue
         for (const [key, c] of tab.cookies) {
           if (!belongs(c, tab.sites) && !belongs(c, profile.allowed) && !profile.cookies.has(key))
             profile.cookies.set(key, c)
@@ -487,8 +501,6 @@ export class Engine {
       (!tab.session || tab.session === session || (op === 'visit' && tab.room === q.room)) &&
       (tab.room || tab.space) === q.room
     const elsewhere = (tab) => (tab.room || tab.space) !== q.room
-    // The assistant is reading this page for another chat at this moment.
-    const working = (tab) => !!tab.room && Date.now() - tab.at < 60000
     let s = q.id
       ? mine.find((tab) => tab.id === q.id)
       : mine.find((tab) => compatible(tab) && (!opening || origin(tab) === targetOrigin)) ||
@@ -586,6 +598,7 @@ export class Engine {
       if (!same && s.context.pages().length >= 3) fail('tabs')
       take(s)
       s.session = session
+      retention(s, q)
       s.space = q.room
       s.at = Date.now()
       if (same) await this.fit(s, current(s), q)
@@ -700,6 +713,7 @@ export class Engine {
     if (op === 'claim') {
       take(s)
       s.session = session
+      retention(s, q)
       s.space = q.room
       return this.info(s, q)
     }
@@ -711,7 +725,8 @@ export class Engine {
     if (op === 'share') {
       const host = origin(s)
       if ((await p.evaluate(inspect)).private) fail('private')
-      if (q.remember) {
+      retention(s, q)
+      if (q.remember === true) {
         const state = await s.context.storageState()
         state.session = await p
           .evaluate(() =>
@@ -729,7 +744,7 @@ export class Engine {
         s.sites.set(host, until)
         s.forgotten.delete(host)
         s.cookies = cookieMap(state.cookies)
-      } else await this.keep(s, true).catch(() => {})
+      } else if (s.autoSave) await this.keep(s, true).catch(() => {})
       if (q.rev !== s.rev || origin(s) !== host) fail('stale')
       revision(s)
       s.space = q.room
@@ -756,11 +771,9 @@ export class Engine {
         current(s) !== p
       )
         fail('stale')
-      if (focus.secret) {
-        s.signed.add(origin(s))
-        s.forgotten.clear()
-      }
+      const site = origin(s)
       await p.keyboard.insertText(q.value)
+      if (focus.secret && s.autoSave && site) s.signed.add(site)
     } else if (op === 'back') {
       if (s.context.pages().length > 1) await p.close()
       else await p.goBack({ waitUntil: 'domcontentloaded' })

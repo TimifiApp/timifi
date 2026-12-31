@@ -551,7 +551,15 @@ test(
       proxy.close()
     })
     const run = (op, extra = {}) =>
-      engine.dispatch({ owner, session, room: 'first', url: app + '/', op, ...extra })
+      engine.dispatch({
+        owner,
+        session,
+        room: 'first',
+        url: app + '/',
+        op,
+        ...(op === 'open' ? { remember: 'auto', days: 7 } : {}),
+        ...extra,
+      })
     const page = (id) =>
       [...engine.tabs.values()]
         .find((x) => x.id === id)
