@@ -34,6 +34,7 @@ async function meFor(ctx: Ctx) {
     return {
       ...ctx.me,
       phone: true,
+      browserAutoSave: enabled(ctx),
       modelChoices: availableModels(ctx),
       preferences: await settingsFor(ctx.name),
     }
@@ -302,7 +303,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     const data = manual.parse(req.body)
     try {
       const command =
-        data.op === 'share' && data.remember
+        'remember' in data && data.remember
           ? { ...data, days: Number((await settingsFor(ctx.name)).values.browserDays) }
           : data
       const result = await browser(ctx, command, hash(req.headers.authorization!.slice(7)))
