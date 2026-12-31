@@ -23,6 +23,27 @@ class Admission(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bridge.selected_options(bad)
 
+    def test_cli_receives_and_reports_selection(self):
+        import json
+        import subprocess
+        from pathlib import Path
+
+        for model in ('gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.3-astra'):
+            for effort in ('low', 'medium', 'high'):
+                def fake_cli(args, **kwargs):
+                    if 'login' in args:
+                        return subprocess.CompletedProcess(args, 0, b'Logged in using ChatGPT')
+                    self.assertEqual(args[args.index('--model')+1], model)
+                    self.assertEqual(args[args.index('--effort')+1], effort)
+                    dest = Path(args[args.index('--output-last-message')+1])
+                    dest.write_text(json.dumps(dict(text='ok', action='none', target='',
+                        openSettings=False, progress='', finding='', roomTitle='', argumentsJson='{}')))
+                    return subprocess.CompletedProcess(args, 0, b'', b'')
+
+                with patch.object(bridge.subprocess, 'run', fake_cli):
+                    result = bridge.reply(b'synthetic', inference=dict(model=model, effort=effort))
+                    self.assertEqual((result['model'], result['effort']), (model, effort))
+
     def test_chat_and_check_are_serial_and_expired_clients_do_not_run(self):
         entered = threading.Event()
         release = threading.Event()
