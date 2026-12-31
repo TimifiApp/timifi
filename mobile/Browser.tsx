@@ -788,7 +788,17 @@ export function BrowserWindow({
                           : tr('دستیار به صفحه دسترسی دارد')}
                     </T>
                     {!state?.locked && (
-                      <Btn label={tr('کنترل صفحه')} icon="cursor" go={() => void run('claim')} />
+                      <View style={[s.row, { gap: 8 }]}>
+                        <Btn label={tr('کنترل صفحه')} icon="cursor" go={() => void run('claim')} />
+                        {state?.other && (
+                          <Btn
+                            label={isFa ? 'سایت دیگر' : 'Another site'}
+                            icon="globe"
+                            go={openInput}
+                            style={{ borderWidth: 0 }}
+                          />
+                        )}
+                      </View>
                     )}
                   </>
                 )}

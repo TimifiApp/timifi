@@ -180,9 +180,14 @@ export class Engine {
     const { owner, url, mobile = true, restore } = q
     const u = address(url)
     if (this.tabs.size >= 2) {
-      // Sign-ins are kept, so a page left behind in another chat can make room.
+      // Sign-ins are kept, so a page left behind in another chat can make room. The person is
+      // in one place at a time, so their own page there counts as left behind at once.
       const left = [...this.tabs.values()]
-        .filter((tab) => tab.owner === owner && Date.now() - tab.at > 20000)
+        .filter(
+          (tab) =>
+            tab.owner === owner &&
+            (Date.now() - tab.at > 20000 || (user && !tab.room && tab.session === q.session)),
+        )
         .sort((a, b) => a.at - b.at)[0]
       if (!left) fail('busy')
       await this.drop(left.slot)
@@ -481,6 +486,9 @@ export class Engine {
     const compatible = (tab) =>
       (!tab.session || tab.session === session || (op === 'visit' && tab.room === q.room)) &&
       (tab.room || tab.space) === q.room
+    const elsewhere = (tab) => (tab.room || tab.space) !== q.room
+    // The assistant is reading this page for another chat at this moment.
+    const working = (tab) => !!tab.room && Date.now() - tab.at < 60000
     let s = q.id
       ? mine.find((tab) => tab.id === q.id)
       : mine.find((tab) => compatible(tab) && (!opening || origin(tab) === targetOrigin)) ||
@@ -508,9 +516,16 @@ export class Engine {
         s &&
         !compatible(s) &&
         (op === 'open' ||
-          (op === 'visit' && !mine.some((tab) => tab.room === q.room) && profile.allowed.size)))
+          (op === 'visit' &&
+            !mine.some((tab) => tab.room === q.room) &&
+            (profile.allowed.size || elsewhere(s))) ||
+          (op === 'navigate' && elsewhere(s) && (working(s) || s.session !== session))))
     )
       s = null
+    // One browser for the whole account: the page that is open in another chat of this device
+    // continues here. Only the assistant's current work keeps its page until the person takes it.
+    if (op === 'info' && s && elsewhere(s) && (!s.session || s.session === session))
+      return { ...this.info(s, q), shared: false, other: working(s) }
     if (
       op === 'info' &&
       s &&
@@ -529,6 +544,8 @@ export class Engine {
     if (op === 'status' && (!s || s.room !== q.room)) {
       const savedOrigins = this.vault.list(owner).map((v) => v.origin)
       if (savedOrigins.length) return { state: 'ready', savedOrigins }
+      // A page in another chat never blocks this one.
+      if (s && elsewhere(s)) return { state: 'ready' }
     }
     if (op === 'status')
       return !s
@@ -683,6 +700,7 @@ export class Engine {
     if (op === 'claim') {
       take(s)
       s.session = session
+      s.space = q.room
       return this.info(s, q)
     }
     if (op === 'share' && !s.room && !s.session) s.session = session

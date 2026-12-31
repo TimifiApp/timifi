@@ -602,3 +602,78 @@ test(
     assert.equal(v.find(owner, app), null)
   },
 )
+
+test(
+  'Chrome lets every chat use the open browser without ending it in the first chat',
+  { skip: process.env.TIMIFI_CHROME_TEST !== '1' },
+  async (t) => {
+    const proxy = await relay()
+    const engine = new Engine(async () => {
+      const b = await launch(proxy)
+      const make = b.newContext.bind(b)
+      b.newContext = async (options) => {
+        const c = await make(options)
+        const route = c.route.bind(c)
+        c.route = async (...args) => {
+          await route(...args)
+          await route('https://**/*', (r) =>
+            r.fulfill({
+              contentType: 'text/html',
+              body: '<body><p>Ready</p><input id="q"></body>',
+            }),
+          )
+        }
+        return c
+      }
+      return b
+    }, vault(t))
+    t.after(async () => {
+      for (const slot of [...engine.tabs.keys()]) await engine.drop(slot)
+      proxy.close()
+    })
+    const run = (op, extra = {}) =>
+      engine.dispatch({ owner, session, room: 'first', url: url + '/', op, ...extra })
+    const page = (id) =>
+      [...engine.tabs.values()]
+        .find((x) => x.id === id)
+        .context.pages()
+        .at(-1)
+
+    // The same live page, with what was typed, continues in the second chat.
+    const first = await run('open')
+    await page(first.id).locator('#q').fill('half written')
+    let there = await run('info', { room: 'second' })
+    assert.deepEqual(
+      [there.live, there.id, there.other, there.shared, there.locked],
+      [true, first.id, false, false, false],
+    )
+    there = await run('claim', { room: 'second', id: there.id })
+    assert.equal(await page(there.id).locator('#q').inputValue(), 'half written')
+    const shared = await run('share', { room: 'second', id: there.id, rev: there.rev })
+    assert.match((await run('read', { room: 'second' })).text, /Ready/)
+    // The first chat has no access until the person takes the page back there.
+    await assert.rejects(run('read'), /other/)
+
+    // While the assistant works on it, a third chat is told so and can still open its own site.
+    assert.equal((await run('info', { room: 'third' })).other, true)
+    assert.equal((await run('status', { room: 'third', session: '' })).state, 'ready')
+    const own = await run('navigate', { room: 'third', url: 'https://www.example.com/' })
+    assert.notEqual(own.id, first.id)
+    assert.match((await run('read', { room: 'second', grant: shared.grant })).text, /Ready/)
+    // The assistant of a fourth chat, with nothing saved, is not refused either.
+    for (const s of engine.tabs.values()) if (s.id === own.id) s.at -= 30000
+    assert.match((await run('visit', { room: 'fourth', session: '' })).text, /Ready/)
+    assert.match((await run('read', { room: 'second', grant: shared.grant })).text, /Ready/)
+
+    // After the work is done the page opens anywhere, but never on another account or device.
+    for (const s of engine.tabs.values()) s.at -= 61000
+    const back = await run('info')
+    assert.equal(back.live, true)
+    assert.equal(back.other, false)
+    assert.equal((await run('info', { owner: 'c'.repeat(64) })).live, false)
+    const taken = await run('claim', { id: first.id })
+    await assert.rejects(run('read', { room: 'second', grant: shared.grant }), /other/)
+    assert.equal(taken.live, true)
+    await assert.rejects(run('claim', { id: first.id, session: 'x' }), /locked/)
+  },
+)
