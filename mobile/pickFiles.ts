@@ -1,3 +1,4 @@
+import { tr } from './locale.ts'
 import * as Docs from 'expo-document-picker'
 import * as Photos from 'expo-image-picker'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
@@ -12,12 +13,12 @@ export async function pickFiles(source: Source, max: number): Promise<Upload[]> 
       multiple: true,
     })
     if (result.canceled) return []
-    if (result.assets.length > max) throw Error('برای هر پیام حداکثر ۳ پیوست انتخاب کن.')
+    if (result.assets.length > max) throw Error(tr('برای هر پیام حداکثر ۳ پیوست انتخاب کن.'))
     const list: Upload[] = []
     for (const data of result.assets) {
       const item = new File(data.uri)
       try {
-        if (item.size > 4194304) throw Error('حجم فایل بیشتر از ۴ مگابایت است.')
+        if (item.size > 4194304) throw Error(tr('حجم فایل بیشتر از ۴ مگابایت است.'))
         list.push({
           kind: /\.pdf$/i.test(data.name) ? 'pdf' : 'text',
           name: data.name,
@@ -37,7 +38,7 @@ export async function pickFiles(source: Source, max: number): Promise<Upload[]> 
   }
   const camera = source === 'camera'
   if (camera && !(await Photos.requestCameraPermissionsAsync()).granted)
-    throw Error('دسترسی دوربین را فعال کن.')
+    throw Error(tr('دسترسی دوربین را فعال کن.'))
   const options: Photos.ImagePickerOptions = {
     mediaTypes: ['images'],
     quality: 1,
@@ -52,7 +53,7 @@ export async function pickFiles(source: Source, max: number): Promise<Upload[]> 
         selectionLimit: max,
       })
   if (result.canceled) return []
-  if (result.assets.length > max) throw Error('حداکثر ۳ پیوست انتخاب کن.')
+  if (result.assets.length > max) throw Error(tr('حداکثر ۳ پیوست انتخاب کن.'))
   const list: Upload[] = []
   for (const image of result.assets) {
     async function resize(limit: number, compress: number) {
@@ -65,7 +66,7 @@ export async function pickFiles(source: Source, max: number): Promise<Upload[]> 
         try {
           new File(out.uri).delete()
         } catch {}
-        if (!out.base64) throw Error('عکس خوانده نشد.')
+        if (!out.base64) throw Error(tr('عکس خوانده نشد.'))
         return out.base64
       } finally {
         ref.release()

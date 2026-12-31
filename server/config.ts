@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { home, hash } from './db.ts'
 import { organizationDefaults, personalizable } from './preferences.ts'
 import { run } from './viewSchema.ts'
-import { upgrade } from './legacySettings.ts'
+import { upgrade, historyIcon } from './legacySettings.ts'
 
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,29}$/)
 const key = z
@@ -41,7 +41,12 @@ const tool = z.object({
   title: z.string().min(1),
   capability: id,
 })
-export const linkSchema = z.object({ url, key, organization: id, tools: z.record(z.string(), tool) })
+export const linkSchema = z.object({
+  url,
+  key,
+  organization: id,
+  tools: z.record(z.string(), tool),
+})
 // White text sits on this color and the color itself is used for text on white.
 function readable(color: string) {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -148,7 +153,10 @@ export const settings = z
         'Missing model or MCP: ' + name,
       )
       check(!p.chat || s.models[p.chat]?.baseUrl !== 'local:nava', 'Nava is a speech model')
-      check(!p.speech || s.models[p.speech]?.baseUrl !== 'local:codex', 'Codex cannot process audio')
+      check(
+        !p.speech || s.models[p.speech]?.baseUrl !== 'local:codex',
+        'Codex cannot process audio',
+      )
       if (p.chat && s.models[p.chat]?.baseUrl === 'local:codex') {
         check(
           process.env.TIMIFI_ENV === 'personal' &&
@@ -176,7 +184,10 @@ export const settings = z
       check(s.organizations[x.organization], 'Unknown organization for MCP: ' + name)
     for (const [name, a] of Object.entries(s.accounts))
       check(
-        s.organizations[a.organization] && s.profiles[a.profile] && s.plans[a.plan] && s.roles[a.role],
+        s.organizations[a.organization] &&
+          s.profiles[a.profile] &&
+          s.plans[a.plan] &&
+          s.roles[a.role],
         'Unknown organization, role, plan or profile: ' + name,
       )
   })
@@ -251,14 +262,19 @@ export function context(name: string) {
   const caps = member
     ? []
     : config.roles[account.role].filter((c) => config.plans[account.plan].includes(c))
-  const allowed = profile.servers.filter((s) => config.servers[s].organization === account.organization)
+  const allowed = profile.servers.filter(
+    (s) => config.servers[s].organization === account.organization,
+  )
   const shortcuts = profile.shortcuts.filter((x) => caps.includes(x.capability))
   const chat = profile.chat ? config.models[profile.chat] : null
   const speech = profile.speech && caps.includes('voice') ? config.models[profile.speech] : null
   const generation = hash(
     JSON.stringify([
       printed(account),
-      profile,
+      {
+        ...profile,
+        shortcuts: profile.shortcuts.map((s) => (s.run ? s : { ...s, icon: historyIcon(s.icon) })),
+      },
       caps,
       chat,
       speech,

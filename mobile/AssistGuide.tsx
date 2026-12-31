@@ -1,3 +1,4 @@
+import { tr, uiEnd } from './locale.ts'
 import React, { useContext, useEffect, useState } from 'react'
 import { AppState, View } from 'react-native'
 import { chooseAssistant } from './assist'
@@ -80,33 +81,38 @@ export function AssistGuide({ close }: { close: () => void }) {
   }, [])
   const color = useContext(Accent)
   return (
-    <Sheet title="دستیار گوشی" close={close}>
+    <Sheet title={tr('دستیار گوشی')} close={close}>
       {chosen ? (
         <>
-          <Notice tone="ok" text="تیمیفی دستیار این گوشی است." />
+          <Notice tone="ok" text={tr('تیمیفی دستیار این گوشی است.')} />
           <T style={{ fontSize: 14, lineHeight: 26 }}>
-            از گوشهٔ پایین صفحه به سمت وسط بکش، یا دکمهٔ پاور یا خانه را نگه دار. تیمیفی روی همان صفحه باز
-            می‌شود و گوش می‌دهد.
+            {tr(
+              'از گوشهٔ پایین صفحه به سمت وسط بکش، یا دکمهٔ پاور یا خانه را نگه دار. تیمیفی روی همان صفحه باز\r\n            می‌شود. برای صحبت، میکروفون را لمس کن.',
+            )}
           </T>
           <T style={[s.sub, { lineHeight: 23 }]}>
-            اگر دکمهٔ پاور چیز دیگری باز می‌کند، در تنظیمات گوشی «دکمهٔ پاور» را جست‌وجو کن و آن را روی
-            دستیار بگذار.
+            {tr(
+              'اگر دکمهٔ پاور چیز دیگری باز می‌کند، در تنظیمات گوشی «دکمهٔ پاور» را جست‌وجو کن و آن را روی\r\n            دستیار بگذار.',
+            )}
           </T>
           <Btn
-            label="تغییر دستیار گوشی"
+            label={tr('تغییر دستیار گوشی')}
             icon="phone"
-            style={{ alignSelf: 'flex-end' }}
+            style={{ alignSelf: uiEnd }}
             go={() => void chooseAssistant().then((ok) => miss(!ok))}
           />
         </>
       ) : (
         <>
-          <Step n={1} title="دکمهٔ پایین را بزن. در صفحهٔ گوشی، گزینهٔ دستیار پیش‌فرض را باز کن.">
+          <Step
+            n={1}
+            title={tr('دکمهٔ پایین را بزن. در صفحهٔ گوشی، گزینهٔ دستیار پیش‌فرض را باز کن.')}
+          >
             <View style={frame}>
               <View style={[s.row, { paddingHorizontal: 11, paddingVertical: 8 }]}>
                 <View style={{ flex: 1 }}>
                   <T bold style={{ fontSize: 13 }}>
-                    برنامهٔ دستیار دیجیتال پیش‌فرض
+                    {tr('برنامهٔ دستیار دیجیتال پیش‌فرض')}
                   </T>
                   <T style={{ fontSize: 12, color: dim }}>Default digital assistant app</T>
                 </View>
@@ -114,24 +120,28 @@ export function AssistGuide({ close }: { close: () => void }) {
               </View>
             </View>
           </Step>
-          <Step n={2} title="از فهرست، تیمیفی را انتخاب کن.">
+          <Step n={2} title={tr('از فهرست، تیمیفی را انتخاب کن.')}>
             <View style={frame}>
               <Line text="Google" />
-              <Line text="تیمیفی" brand on />
+              <Line text={tr('تیمیفی')} brand on />
             </View>
           </Step>
-          <Step n={3} title="پیام گوشی را تأیید کن و با دکمهٔ برگشت به اینجا بیا." />
+          <Step n={3} title={tr('پیام گوشی را تأیید کن و با دکمهٔ برگشت به اینجا بیا.')} />
           <Btn
             primary
             icon="phone"
-            label="باز کردن تنظیمات گوشی"
-            style={{ alignSelf: 'flex-end' }}
+            label={tr('باز کردن تنظیمات گوشی')}
+            style={{ alignSelf: uiEnd }}
             go={() => void chooseAssistant().then((ok) => miss(!ok))}
           />
         </>
       )}
       {missing && (
-        <Notice text="این صفحه خودش باز نشد. در تنظیمات گوشی، «دستیار» یا «assistant» را جست‌وجو کن." />
+        <Notice
+          text={tr(
+            'این صفحه خودش باز نشد. در تنظیمات گوشی، «دستیار» یا «assistant» را جست‌وجو کن.',
+          )}
+        />
       )}
     </Sheet>
   )

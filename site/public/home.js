@@ -1,9 +1,13 @@
 'use strict'
+const english = document.documentElement.lang === 'en'
 const $ = (s) => document.querySelector(s)
 const menu = $('.menu')
 function expand(value) {
   menu.setAttribute('aria-expanded', String(value))
-  menu.setAttribute('aria-label', value ? 'بستن فهرست' : 'فهرست')
+  menu.setAttribute(
+    'aria-label',
+    value ? (english ? 'Close menu' : 'بستن فهرست') : english ? 'Menu' : 'فهرست',
+  )
 }
 menu.onclick = () => expand(menu.getAttribute('aria-expanded') !== 'true')
 document.addEventListener('click', (e) => {
@@ -20,9 +24,18 @@ document.addEventListener('keydown', (e) => {
 })
 
 const examples = [
-  ['گزارش آماده شد، خبرم کن.', 'گزارش فروش آماده‌ست.'],
-  ['جلسهٔ بعدی چه ساعتیه؟', 'جلسه‌ات ساعت ۳ شروع می‌شه.'],
-  ['این متن رو خلاصه کن.', 'خلاصهٔ سه‌خطی آماده‌ست.'],
+  [
+    english ? 'Let me know when the report is ready.' : 'گزارش آماده شد، خبرم کن.',
+    english ? 'Your sales report is ready.' : 'گزارش فروش آماده‌ست.',
+  ],
+  [
+    english ? 'When’s my next meeting?' : 'جلسهٔ بعدی چه ساعتیه؟',
+    english ? 'It starts at 3 pm.' : 'جلسه‌ات ساعت ۳ شروع می‌شه.',
+  ],
+  [
+    english ? 'Summarize this for me.' : 'این متن رو خلاصه کن.',
+    english ? 'Your three-line summary is ready.' : 'خلاصهٔ سه‌خطی آماده‌ست.',
+  ],
 ]
 let index = 0
 const next = $('.another')
@@ -94,7 +107,9 @@ form.onsubmit = async (e) => {
   const values = Object.fromEntries(new FormData(form))
   for (const k of ['name', 'organization']) {
     if (values[k].trim().length < 2) {
-      error.textContent = 'نام و نام مجموعه را کامل وارد کنید.'
+      error.textContent = english
+        ? 'Enter your name and organization.'
+        : 'نام و نام مجموعه را کامل وارد کنید.'
       form.elements[k].focus()
       return
     }
@@ -103,12 +118,14 @@ form.onsubmit = async (e) => {
     .replace(/[\s\-()]/g, '')
     .replace(/^(\+98|0098)/, '0')
   if (!/^09\d{9}$/.test(values.phone)) {
-    error.textContent = 'شمارهٔ همراه را با ۰۹ و ۱۱ رقم وارد کنید.'
+    error.textContent = english
+      ? 'Enter an 11-digit Iranian mobile number starting with 09.'
+      : 'شمارهٔ همراه را با ۰۹ و ۱۱ رقم وارد کنید.'
     form.elements.phone.focus()
     return
   }
   submit.disabled = true
-  submit.textContent = 'در حال ثبت…'
+  submit.textContent = english ? 'Sending…' : 'در حال ثبت…'
   const cancel = new AbortController(),
     limit = setTimeout(() => cancel.abort(), 14000)
   try {
@@ -120,7 +137,9 @@ form.onsubmit = async (e) => {
       redirect: 'error',
     })
     if (res.status === 429) {
-      error.textContent = 'تعداد درخواست‌ها زیاد است. بعداً دوباره تلاش کنید.'
+      error.textContent = english
+        ? 'Too many requests. Please try later.'
+        : 'تعداد درخواست‌ها زیاد است. بعداً دوباره تلاش کنید.'
       return
     }
     const data = await res.json()
@@ -130,10 +149,12 @@ form.onsubmit = async (e) => {
     $('#receipt').hidden = false
     $('#receipt button').focus()
   } catch {
-    error.textContent = 'ثبت درخواست تأیید نشد. دوباره امتحان کنید.'
+    error.textContent = english
+      ? 'Couldn’t confirm your request. Try again.'
+      : 'ثبت درخواست تأیید نشد. دوباره امتحان کنید.'
   } finally {
     clearTimeout(limit)
     submit.disabled = false
-    submit.textContent = 'ثبت درخواست'
+    submit.textContent = english ? 'Send request' : 'ثبت درخواست'
   }
 }

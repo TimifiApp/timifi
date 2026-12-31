@@ -1,3 +1,4 @@
+import { tr } from './locale.ts'
 import Constants, { ExecutionEnvironment } from 'expo-constants'
 import { AppState, Platform } from 'react-native'
 import { keep } from './keep'
@@ -12,7 +13,9 @@ const Tasks = native ? (require('expo-task-manager') as typeof import('expo-task
 const Background = native
   ? (require('expo-background-task') as typeof import('expo-background-task'))
   : null
-const Alerts = native ? (require('expo-notifications') as typeof import('expo-notifications')) : null
+const Alerts = native
+  ? (require('expo-notifications') as typeof import('expo-notifications'))
+  : null
 const CHANNEL = 'answers'
 
 async function announce(j: Job) {
@@ -21,11 +24,11 @@ async function announce(j: Job) {
     content: {
       title:
         j.status === 'review'
-          ? 'یک درخواست منتظر تأیید توست'
+          ? tr('یک درخواست منتظر تأیید توست')
           : j.status === 'done'
-            ? 'جوابت آماده است'
-            : 'درخواستت کامل نشد',
-      body: 'برای دیدن، گفتگو را باز کن.',
+            ? tr('جوابت آماده است')
+            : tr('درخواستت کامل نشد'),
+      body: tr('برای دیدن، گفتگو را باز کن.'),
       data: { room: j.room },
     },
     trigger: Platform.OS === 'android' ? { channelId: CHANNEL } : null,
@@ -54,6 +57,7 @@ async function work() {
         parcels().map((x) => (x.id === p.id ? { ...x, fault } : x)),
       ),
   })
+  if (outcome === 'storage') throw Error('Outbox persistence failed')
   // The system gives a task little time. What is not ready now is checked at the next wake.
   const end = Date.now() + 18000
   while (ids.length && outcome !== 'signin') {
@@ -73,7 +77,8 @@ async function work() {
 }
 async function stop() {
   keep.drop('away')
-  if (Tasks && (await Tasks.isTaskRegisteredAsync(TASK))) await Background!.unregisterTaskAsync(TASK)
+  if (Tasks && (await Tasks.isTaskRegisteredAsync(TASK)))
+    await Background!.unregisterTaskAsync(TASK)
 }
 if (Tasks)
   Tasks.defineTask(TASK, async () => {
@@ -95,7 +100,7 @@ export const away = {
     // Android asks for permission only when a channel exists.
     if (Platform.OS === 'android')
       await Alerts.setNotificationChannelAsync(CHANNEL, {
-        name: 'جواب‌ها',
+        name: tr('جواب‌ها'),
         importance: Alerts.AndroidImportance.DEFAULT,
       })
     return (await Alerts.requestPermissionsAsync()).granted

@@ -1,3 +1,4 @@
+import { tr, uiEnd } from './locale.ts'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
@@ -58,13 +59,15 @@ export function AssistPanel() {
       {session ? (
         <Talk {...session} signedOut={() => set(null)} />
       ) : (
-        <Frame title="تیمیفی">
+        <Frame title={tr('تیمیفی')}>
           {error ? (
-            <Notice text={error} action="تلاش دوباره" go={() => void load()} />
+            <Notice text={error} action={tr('تلاش دوباره')} go={() => void load()} />
           ) : session === null ? (
             <View style={{ alignItems: 'center', gap: 12, paddingVertical: 10 }}>
-              <T style={{ textAlign: 'center', lineHeight: 26 }}>برای شروع، یک بار وارد تیمیفی شو.</T>
-              <Btn primary icon="expand" label="باز کردن تیمیفی" go={() => leave('')} />
+              <T style={{ textAlign: 'center', lineHeight: 26 }}>
+                {tr('برای شروع، یک بار وارد تیمیفی شو.')}
+              </T>
+              <Btn primary icon="expand" label={tr('باز کردن تیمیفی')} go={() => leave('')} />
             </View>
           ) : (
             <ActivityIndicator color={primary} style={{ margin: 18 }} />
@@ -105,7 +108,9 @@ function Frame({
     if (closing.current) return
     closing.current = true
     Keyboard.dismiss()
-    Animated.timing(shown, { toValue: 0, duration: 150, useNativeDriver: true }).start(phone.closePanel)
+    Animated.timing(shown, { toValue: 0, duration: 150, useNativeDriver: true }).start(
+      phone.closePanel,
+    )
   }
   const bare = { width: 40, height: 40, minHeight: 40 }
   return (
@@ -113,7 +118,11 @@ function Frame({
       behavior="padding"
       style={{ flex: 1, justifyContent: 'flex-end', direction: 'ltr' }}
     >
-      <Pressable accessibilityLabel="بستن دستیار" style={StyleSheet.absoluteFill} onPress={close} />
+      <Pressable
+        accessibilityLabel={tr('بستن دستیار')}
+        style={StyleSheet.absoluteFill}
+        onPress={close}
+      />
       <Animated.View
         testID="assist-panel"
         accessibilityViewIsModal
@@ -123,7 +132,9 @@ function Frame({
             marginBottom: Math.max(insets.bottom, 10),
             shadowColor: accent,
             opacity: shown,
-            transform: [{ translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [70, 0] }) }],
+            transform: [
+              { translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [70, 0] }) },
+            ],
           },
         ]}
       >
@@ -144,20 +155,25 @@ function Frame({
           >
             <Brand size={28} />
           </Animated.View>
-          <T bold numberOfLines={1} accessibilityLiveRegion="polite" style={{ flex: 1, fontSize: 15 }}>
+          <T
+            bold
+            numberOfLines={1}
+            accessibilityLiveRegion="polite"
+            style={{ flex: 1, fontSize: 15 }}
+          >
             {title}
           </T>
           {room !== undefined && (
             <Btn
               round
               icon="expand"
-              label="ادامه در تیمیفی"
+              label={tr('ادامه در تیمیفی')}
               color={dim}
               style={bare}
               go={() => leave(room)}
             />
           )}
-          <Btn round icon="close" label="بستن" color={dim} style={bare} go={close} />
+          <Btn round icon="close" label={tr('بستن')} color={dim} style={bare} go={close} />
         </View>
         {children}
       </Animated.View>
@@ -169,7 +185,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     [room, setRoom] = useState(uuid),
     [jobs, save] = useState<Job[]>([]),
     [text, type] = useState(''),
-    [speaking, speak] = useState(known.voice),
+    [speaking, speak] = useState(() => known.voice && phone.canListen()),
     [turn, next] = useState(0),
     [caption, setCaption] = useState(''),
     [error, fail] = useState(''),
@@ -192,7 +208,12 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
   function problem(e: unknown) {
     if (!alive.current) return
     if ((e as NetworkError).status === 401) signedOut()
-    else fail(e instanceof NetworkError ? e.message : 'ارتباط با برنامه برقرار نشد. دوباره امتحان کن.')
+    else
+      fail(
+        e instanceof NetworkError
+          ? e.message
+          : tr('ارتباط با برنامه برقرار نشد. دوباره امتحان کن.'),
+      )
   }
   const last = jobs.at(-1)
   const working = sending || jobs.some(live)
@@ -214,7 +235,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
       fail('')
       type('')
       next((n) => n + 1)
-      speak(known.voice)
+      speak(known.voice && phone.canListen())
     })
     // The person left before the answer. The app tells them when it is ready.
     const app = AppState.addEventListener('change', (state) => {
@@ -257,6 +278,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     if (!alive.current) return
     setSending(false)
     if (outcome === 'signin') return signedOut()
+    if (outcome === 'storage') fail(tr('ذخیرهٔ وضعیت ارسال ممکن نشد. فضای گوشی را بررسی کن.'))
     hold(outcome === 'empty' ? null : parcel)
   }
   async function send(value: string) {
@@ -281,7 +303,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     if (keep.write('outbox', [...line(), parcel])) await push(parcel)
     else {
       type(message)
-      fail('پیام روی گوشی ذخیره نشد. حافظهٔ گوشی را بررسی کن.')
+      fail(tr('پیام روی گوشی ذخیره نشد. حافظهٔ گوشی را بررسی کن.'))
     }
     lock.current = false
   }
@@ -349,12 +371,15 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
   }
   const needsApp =
     !!last?.output &&
-    (last.output.browserOpen || last.output.mcpOpen || last.output.openSettings || last.output.tracking)
+    (last.output.browserOpen ||
+      last.output.mcpOpen ||
+      last.output.openSettings ||
+      last.output.tracking)
   const title = speaking
-    ? caption || 'میکروفون'
+    ? caption || tr('میکروفون')
     : !jobs.length && !busy
-      ? 'چطور کمکت کنم؟'
-      : prefs?.assistantName || 'تیمیفی'
+      ? tr('چطور کمکت کنم؟')
+      : prefs?.assistantName || tr('تیمیفی')
   const answers = useMemo(
     () =>
       jobs.map((j) => (
@@ -398,7 +423,9 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
               style={{ maxHeight: Math.round(height * 0.46), flexGrow: 0 }}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={{ gap: 18, paddingVertical: 4, paddingHorizontal: 3 }}
-              onContentSizeChange={() => jobs.length > 1 && log.current?.scrollToEnd({ animated: true })}
+              onContentSizeChange={() =>
+                jobs.length > 1 && log.current?.scrollToEnd({ animated: true })
+              }
             >
               {answers}
               {(waiting || sending) && (
@@ -413,17 +440,17 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
                   )}
                   <T accessibilityLiveRegion="polite" style={[s.sub, { flex: 1, lineHeight: 22 }]}>
                     {waiting
-                      ? 'هنوز نرفته. وصل که شد خودش فرستاده می‌شود و می‌توانی بروی.'
-                      : 'در حال ارسال…'}
+                      ? tr('هنوز نرفته. وصل که شد خودش فرستاده می‌شود و می‌توانی بروی.')
+                      : tr('در حال ارسال…')}
                   </T>
                 </View>
               )}
               {needsApp && !busy && (
                 <Btn
                   icon="expand"
-                  label="ادامه در تیمیفی"
+                  label={tr('ادامه در تیمیفی')}
                   style={{
-                    alignSelf: 'flex-end',
+                    alignSelf: uiEnd,
                     minHeight: 40,
                     borderWidth: 0,
                     backgroundColor: accent + '0D',
@@ -456,7 +483,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
               enter={prefs?.enterToSend ?? true}
               disabled={busy}
               dictate={() => {
-                if (!me.voice) return fail('تبدیل صدا برای این حساب فعال نیست.')
+                if (!me.voice) return fail(tr('تبدیل صدا برای این حساب فعال نیست.'))
                 Keyboard.dismiss()
                 fail('')
                 speak(true)

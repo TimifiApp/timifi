@@ -1,3 +1,4 @@
+import { tr, uiLocale } from './locale.ts'
 import { DataTable } from './DataTable'
 import React, { useContext, useMemo, useState } from 'react'
 import { View, Text, ScrollView, Pressable, Platform, Linking, type TextStyle } from 'react-native'
@@ -48,8 +49,16 @@ export function ReplyFrame({ children }: { children: React.ReactNode }) {
   )
 }
 export function Copy({
-  value, code = false, completedAt, created,
-}: { value: string; code?: boolean; completedAt?: number; created?: number }) {
+  value,
+  code = false,
+  completedAt,
+  created,
+}: {
+  value: string
+  code?: boolean
+  completedAt?: number
+  created?: number
+}) {
   const [state, set] = useState<'idle' | 'success' | 'error'>('idle')
   const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   React.useEffect(() => () => clearTimeout(timer.current), [])
@@ -69,7 +78,13 @@ export function Copy({
   const timing = fa(replyTime(completedAt, created))
   const color = code ? '#E3E5F0' : dim
   const message =
-    state === 'error' ? 'کپی نشد' : state === 'success' ? 'کپی شد' : code ? 'کپی کد' : 'کپی پاسخ'
+    state === 'error'
+      ? tr('کپی نشد')
+      : state === 'success'
+        ? tr('کپی شد')
+        : code
+          ? tr('کپی کد')
+          : tr('کپی پاسخ')
   const button = (
     <Pressable
       accessibilityLabel={message}
@@ -110,7 +125,7 @@ export function Copy({
       <View
         testID="reply-time"
         style={{ opacity: visible ? 1 : 0 }}
-        {...(web ? { title: new Date(completedAt!).toLocaleString('fa-IR') } : {})}
+        {...(web ? { title: new Date(completedAt!).toLocaleString(uiLocale) } : {})}
       >
         <T style={{ color: dim, fontSize: 11, lineHeight: 18 }}>{timing}</T>
       </View>
@@ -236,7 +251,7 @@ function inlines(tokens: Token[], accent: string, depth = 0): React.ReactNode {
           inside()
         )
       case 'image':
-        return t.text || 'تصویر'
+        return t.text || tr('تصویر')
       default:
         return 'text' in t ? t.text : t.raw
     }
@@ -291,7 +306,9 @@ function Blocks({ tokens, size, depth = 0 }: { tokens: Token[]; size: number; de
                     }}
                   >
                     <T bold style={[base, align(false), { color: accent }]}>
-                      {t.ordered ? (right ? fa(Number(t.start) + n) : Number(t.start) + n) + '.' : '•'}
+                      {t.ordered
+                        ? (right ? fa(Number(t.start) + n) : Number(t.start) + n) + '.'
+                        : '•'}
                     </T>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Blocks size={size} tokens={li.tokens} depth={depth + 1} />
@@ -338,7 +355,13 @@ function Blocks({ tokens, size, depth = 0 }: { tokens: Token[]; size: number; de
     </View>
   )
 }
-export const RichText = React.memo(function RichText({ body, size }: { body: string; size: number }) {
+export const RichText = React.memo(function RichText({
+  body,
+  size,
+}: {
+  body: string
+  size: number
+}) {
   const tokens = useMemo(() => lex(body), [body])
   return <Blocks tokens={tokens} size={size} />
 })

@@ -1,3 +1,4 @@
+import { tr } from './locale.ts'
 import React, { useContext, useState } from 'react'
 import { View, Pressable } from 'react-native'
 import { Accent } from './identity'
@@ -7,10 +8,10 @@ import { fa } from './net'
 import { ok, amber } from './SettingsUI'
 
 const labels = {
-  review: 'منتظر تأیید تو',
-  result: 'نتیجهٔ جدید',
-  live: 'در حال انجام',
-  watch: 'در حال پیگیری',
+  review: tr('منتظر تأیید تو'),
+  result: tr('نتیجهٔ جدید'),
+  live: tr('در حال انجام'),
+  watch: tr('در حال پیگیری'),
 }
 const icons = { review: 'shield', result: 'bell', live: 'clock', watch: 'clock' }
 export function ActivityList({
@@ -28,7 +29,11 @@ export function ActivityList({
   const limit = compact ? 1 : 2
   const row = (a: Activity, index: number) => {
     const tone = a.kind === 'review' ? amber : a.kind === 'result' ? ok : color
-    const status = [a.service, labels[a.kind], a.count > 1 ? fa(a.count - 1) + ' مورد دیگر' : '']
+    const status = [
+      a.service,
+      labels[a.kind],
+      a.count > 1 ? fa(a.count - 1) + tr(' مورد دیگر') : '',
+    ]
       .filter(Boolean)
       .join(' · ')
     const title = a.title.replace(/[#*_`\s]+/g, ' ').trim()
@@ -81,18 +86,19 @@ export function ActivityList({
     <View style={{ width: '100%', maxWidth: 480, gap: 6, marginTop: compact ? 9 : 21 }}>
       <View style={[s.row, { paddingHorizontal: 5 }]}>
         <T bold style={{ color: dim, fontSize: 13, flex: 1 }}>
-          گفتگوهای در جریان
+          {tr('گفتگوهای در جریان')}
         </T>
         {items.length > limit && (
           <Pressable
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="همهٔ گفتگوهای در جریان"
+            accessibilityLabel={tr('همهٔ گفتگوهای در جریان')}
             onPress={() => show(true)}
             style={s.row}
           >
             <T bold style={{ fontSize: 13, color }}>
-              همه ({fa(items.length)})
+              {tr('همه (')}
+              {fa(items.length)})
             </T>
             <Icon name="next" color={color} size={13} />
           </Pressable>
@@ -107,7 +113,7 @@ export function ActivityList({
         {items.slice(0, limit).map(row)}
       </View>
       {all && (
-        <Sheet title="گفتگوهای در جریان" close={() => show(false)}>
+        <Sheet title={tr('گفتگوهای در جریان')} close={() => show(false)}>
           {items.map(row)}
         </Sheet>
       )}

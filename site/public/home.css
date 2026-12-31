@@ -1211,3 +1211,26 @@ form .primary {
     -webkit-text-fill-color: currentColor;
   }
 }
+
+/* Locale controls and source link */
+.language,.source {display:inline-flex; align-items:center; justify-content:center; color:#565271; font-weight:600}
+.language{font-size:14px; min-width:36px;min-height:36px;border:1px solid #e6e3f1;border-radius:12px; margin-inline-start:auto}
+.nav nav {margin-inline-start:auto}
+.source {gap:8px; margin-top:19px; font-size:14px; padding-block:5px}
+.source svg {width:18px; height:18px; fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.source b{font-size:13px; color:#5d42cd; font-weight:650}
+.source:hover, .language:hover{color:var(--purple)}
+[lang="en"] h1{font-size:clamp(36px,4.35vw,65px);line-height:1.1;letter-spacing:-.048em; margin-block:20px}
+html[lang="en"] .hero p{line-height:1.6;max-width:430px}
+html[lang="en"] .primary svg,html[lang="en"] .login svg{transform:scaleX(-1)}
+html[lang="en"] .question,html[lang="en"] .reply {line-height:1.5}
+html[lang="en"] .close {left:auto;right:14px}
+html[lang="en"] .faq p {line-height:1.7}
+footer .wrap{flex-wrap:wrap}
+@media(max-width:980px){.nav {gap:9px}nav{gap:14px} .nav nav{font-size:13px}}
+@media(max-width:760px){.nav{gap:8px}.source{margin-top:11px}html[lang="en"] h1{font-size:clamp(29px,8.4vw,42px);margin:12px auto}
+html[lang="en"] .hero p{margin-inline:auto}.nav .brand{margin-inline-end:0}.nav .login{margin-inline-start:0}
+header .btn{padding-inline:10px}.nav .language{font-size:13px;min-width:32px}
+footer .wrap {gap:12px;justify-content:center}
+}
+@media(max-width:420px){.nav .login svg{display:none}.nav .login {font-size:13px}.nav .brand{font-size:20px}.nav .brand img{width:28px;height:28px}.nav .menu{width:32px}}

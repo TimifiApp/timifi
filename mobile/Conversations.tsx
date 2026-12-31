@@ -1,3 +1,4 @@
+import { tr, uiLocale, uiDir, uiAlign } from './locale.ts'
 import React, { useContext, useEffect, useMemo, useState } from 'react'
 import {
   Modal,
@@ -33,15 +34,17 @@ type Props = {
   more?: () => Promise<void>
 }
 const status = {
-  review: ['منتظر تأیید', '#A55D0A'],
-  watch: ['در حال پیگیری', '#087E71'],
-  live: ['در حال انجام', '#4659CD'],
-  result: ['نتیجهٔ جدید', '#714ED5'],
+  review: [tr('منتظر تأیید'), '#A55D0A'],
+  watch: [tr('در حال پیگیری'), '#087E71'],
+  live: [tr('در حال انجام'), '#4659CD'],
+  result: [tr('نتیجهٔ جدید'), '#714ED5'],
 }
 const date = (ts: number, today: boolean) =>
   new Date(ts).toLocaleString(
-    'fa-IR',
-    today ? { hour: '2-digit', minute: '2-digit', hour12: false } : { day: 'numeric', month: 'short' },
+    uiLocale,
+    today
+      ? { hour: '2-digit', minute: '2-digit', hour12: false }
+      : { day: 'numeric', month: 'short' },
   )
 export function Conversations({
   organize,
@@ -158,7 +161,7 @@ export function Conversations({
       <View style={[s.row, { paddingHorizontal: 11, gap: 2, paddingBottom: 7 }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="حساب من"
+          accessibilityLabel={tr('حساب من')}
           disabled={disabled}
           onPress={account}
           style={({ pressed }) => [
@@ -185,7 +188,7 @@ export function Conversations({
         {organize &&
           control(
             'archive',
-            archived ? 'خروج از آرشیو' : 'آرشیو گفتگوها',
+            archived ? tr('خروج از آرشیو') : tr('آرشیو گفتگوها'),
             () => {
               clear()
               filter(false)
@@ -193,8 +196,12 @@ export function Conversations({
             },
             archived,
           )}
-        {control('search', 'جست‌وجو', () => (searching ? clear() : show(true)), searching)}
-        {control(docked ? 'panel' : 'close', docked ? 'جمع کردن گفتگوها' : 'بستن گفتگوها', close)}
+        {control('search', tr('جست‌وجو'), () => (searching ? clear() : show(true)), searching)}
+        {control(
+          docked ? 'panel' : 'close',
+          docked ? tr('جمع کردن گفتگوها') : tr('بستن گفتگوها'),
+          close,
+        )}
       </View>
       {searching && (
         <View
@@ -213,11 +220,11 @@ export function Conversations({
           ]}
         >
           <TextInput
-            accessibilityLabel="جست‌وجوی گفتگوها"
+            accessibilityLabel={tr('جست‌وجوی گفتگوها')}
             value={query}
             autoFocus
             onChangeText={search}
-            placeholder="جست‌وجو در گفتگوها"
+            placeholder={tr('جست‌وجو در گفتگوها')}
             placeholderTextColor={dim}
             autoCapitalize="none"
             autoCorrect={false}
@@ -227,20 +234,20 @@ export function Conversations({
               height: docked ? 36 : 42,
               fontFamily: 'Regular',
               fontSize: docked ? 13 : 16,
-              writingDirection: 'rtl',
-              direction: 'rtl',
-              textAlign: 'right',
+              writingDirection: uiDir,
+              direction: uiDir,
+              textAlign: uiAlign,
               color: ink,
               ...(Platform.OS === 'web' ? { outlineWidth: 0 } : {}),
             }}
           />
-          {control('close', 'پاک کردن جست‌وجو', clear)}
+          {control('close', tr('پاک کردن جست‌وجو'), clear)}
         </View>
       )}
       <View style={{ paddingHorizontal: 8 }}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="گفتگوی تازه"
+          accessibilityLabel={tr('گفتگوی تازه')}
           disabled={disabled}
           onPress={() => {
             clear()
@@ -261,12 +268,12 @@ export function Conversations({
           ]}
         >
           <Icon name="edit" size={17} color={ink} />
-          <T style={{ fontSize: docked ? 14 : 15 }}>گفتگوی تازه</T>
+          <T style={{ fontSize: docked ? 14 : 15 }}>{tr('گفتگوی تازه')}</T>
         </Pressable>
         {archived && (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="بازگشت به گفتگوها"
+            accessibilityLabel={tr('بازگشت به گفتگوها')}
             onPress={() => {
               select('')
               archive(false)
@@ -275,7 +282,7 @@ export function Conversations({
           >
             <Icon name="back" size={16} />
             <T bold style={{ fontSize: 13, color: accent }}>
-              آرشیو
+              {tr('آرشیو')}
             </T>
           </Pressable>
         )}
@@ -283,7 +290,7 @@ export function Conversations({
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ selected: openOnly }}
-            accessibilityLabel="کارهای باز"
+            accessibilityLabel={tr('کارهای باز')}
             onPress={() => filter(!openOnly)}
             style={[
               s.row,
@@ -296,7 +303,7 @@ export function Conversations({
             ]}
           >
             <Icon name="clock" color={ink} size={17} />
-            <T style={{ fontSize: 14, flex: 1 }}>کارهای باز</T>
+            <T style={{ fontSize: 14, flex: 1 }}>{tr('کارهای باز')}</T>
             <T
               style={{
                 fontSize: 12,
@@ -306,7 +313,7 @@ export function Conversations({
                 borderRadius: 15,
               }}
             >
-              {active.size.toLocaleString('fa-IR')}
+              {active.size.toLocaleString(uiLocale)}
             </T>
           </Pressable>
         )}
@@ -321,7 +328,11 @@ export function Conversations({
       >
         {!rows.length && (
           <T style={{ padding: 22, fontSize: 13, color: dim, textAlign: 'center' }}>
-            {query ? 'گفتگویی پیدا نشد' : archived ? 'آرشیو خالی است' : 'هنوز گفتگویی نداری'}
+            {query
+              ? tr('گفتگویی پیدا نشد')
+              : archived
+                ? tr('آرشیو خالی است')
+                : tr('هنوز گفتگویی نداری')}
           </T>
         )}
         {rows.map((item, i) => {
@@ -338,8 +349,16 @@ export function Conversations({
           return (
             <View key={item.room}>
               {rows[i - 1]?.group !== item.group && (
-                <T style={{ fontSize: 12, color: dim, marginRight: 10, marginTop: 15, marginBottom: 4 }}>
-                  {item.folder === 'pinned' ? 'پین‌شده' : buckets[item.group]}
+                <T
+                  style={{
+                    fontSize: 12,
+                    color: dim,
+                    marginRight: 10,
+                    marginTop: 15,
+                    marginBottom: 4,
+                  }}
+                >
+                  {item.folder === 'pinned' ? tr('پین‌شده') : buckets[item.group]}
                 </T>
               )}
               <View
@@ -362,7 +381,7 @@ export function Conversations({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ selected, disabled }}
-                  accessibilityLabel={'باز کردن گفتگو ' + item.title.slice(0, 80)}
+                  accessibilityLabel={tr('باز کردن گفتگو ') + item.title.slice(0, 80)}
                   disabled={disabled}
                   onPress={() => {
                     select('')
@@ -426,7 +445,7 @@ export function Conversations({
                 {organize && (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={'گزینه‌های ' + item.title}
+                    accessibilityLabel={tr('گزینه‌های ') + item.title}
                     accessibilityState={{ expanded }}
                     disabled={changing}
                     onFocus={() => hover(item.room)}
@@ -465,13 +484,15 @@ export function Conversations({
                       item.room,
                       item.folder === 'pinned' ? 'main' : 'pinned',
                       'pin',
-                      item.folder === 'pinned' ? 'برداشتن پین' : 'پین کردن',
+                      item.folder === 'pinned' ? tr('برداشتن پین') : tr('پین کردن'),
                     )}
                   {item.folder === 'archive'
-                    ? option(item.room, 'main', 'undo', 'برگرداندن از آرشیو')
-                    : option(item.room, 'archive', 'archive', 'آرشیو کردن')}
+                    ? option(item.room, 'main', 'undo', tr('برگرداندن از آرشیو'))
+                    : option(item.room, 'archive', 'archive', tr('آرشیو کردن'))}
                   {error && (
-                    <T style={{ fontSize: 12, color: '#A9362F' }}>ذخیره نشد. دوباره امتحان کن.</T>
+                    <T style={{ fontSize: 12, color: '#A9362F' }}>
+                      {tr('ذخیره نشد. دوباره امتحان کن.')}
+                    </T>
                   )}
                 </View>
               )}
@@ -480,7 +501,9 @@ export function Conversations({
         })}
         {!!more && (
           <Btn
-            label={loading ? 'در حال دریافت…' : failed ? 'تلاش دوباره' : 'گفتگوهای قدیمی‌تر'}
+            label={
+              loading ? tr('در حال دریافت…') : failed ? tr('تلاش دوباره') : tr('گفتگوهای قدیمی‌تر')
+            }
             disabled={loading}
             style={{ margin: 10, backgroundColor: 'transparent', borderWidth: 0 }}
             go={async () => {
@@ -500,12 +523,16 @@ export function Conversations({
     </View>
   )
   if (docked)
-    return <View style={{ width: size, borderLeftWidth: 1, borderLeftColor: '#E8E9F2' }}>{body}</View>
+    return (
+      <View style={{ width: size, borderLeftWidth: 1, borderLeftColor: '#E8E9F2' }}>{body}</View>
+    )
   return (
     <Modal transparent animationType="fade" visible onRequestClose={close}>
-      <View style={{ flex: 1, direction: 'ltr', alignItems: 'flex-end', backgroundColor: '#191C3655' }}>
+      <View
+        style={{ flex: 1, direction: 'ltr', alignItems: 'flex-end', backgroundColor: '#191C3655' }}
+      >
         <Pressable
-          accessibilityLabel="بستن فهرست"
+          accessibilityLabel={tr('بستن فهرست')}
           onPress={close}
           style={{ position: 'absolute', inset: 0 }}
         />

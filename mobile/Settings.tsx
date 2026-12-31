@@ -1,3 +1,5 @@
+import { Language, SourceLink } from './Language'
+import { tr, uiRow, uiEnd } from './locale.ts'
 import React, { useRef, useState, useContext, useEffect } from 'react'
 import {
   View,
@@ -29,22 +31,38 @@ import { phone } from './phone'
 import { fa, type Job, type McpPage, type Options, type Shared } from './net'
 
 const colorsFa: Record<Shared['accent'], string> = {
-  brand: 'سازمان',
-  iris: 'بنفش',
-  blue: 'آبی',
-  jade: 'یشمی',
-  rose: 'صورتی',
-  graphite: 'ذغالی',
+  brand: tr('سازمان'),
+  iris: tr('بنفش'),
+  blue: tr('آبی'),
+  jade: tr('یشمی'),
+  rose: tr('صورتی'),
+  graphite: tr('ذغالی'),
 }
 const nav = {
-  identity: { label: 'دستیار من', hint: 'چهره، نام و عنوان دستیار', icon: 'sparkle' },
-  sessions: { label: 'مدیریت نشست‌ها', hint: 'دستگاه‌ها و ورودهای مرورگر', icon: 'monitor' },
-  usage: { label: 'مصرف · Usage', hint: 'توکن‌های ورودی و خروجی', icon: 'usage' },
-  connections: { label: 'اتصال‌های MCP', hint: 'سرویس‌ها و دسترسی ابزارها', icon: 'plug' },
-  pending: { label: 'درخواست‌های تأیید', hint: 'بررسی و تأیید یا رد درخواست‌ها', icon: 'shield' },
-  appearance: { label: 'ظاهر برنامه', hint: 'رنگ دستیار و اندازهٔ نوشته‌ها', icon: 'palette' },
-  conversation: { label: 'گفتگو و پاسخ‌ها', hint: 'لحن، زبان، سابقه و ارسال پیام', icon: 'chat' },
-  account: { label: 'حساب من', hint: 'وضعیت حساب و خروج', icon: 'account' },
+  identity: { label: tr('دستیار من'), hint: tr('چهره، نام و عنوان دستیار'), icon: 'sparkle' },
+  sessions: {
+    label: tr('مدیریت نشست‌ها'),
+    hint: tr('دستگاه‌ها و ورودهای مرورگر'),
+    icon: 'monitor',
+  },
+  usage: { label: tr('مصرف · Usage'), hint: tr('توکن‌های ورودی و خروجی'), icon: 'usage' },
+  connections: { label: tr('اتصال‌های MCP'), hint: tr('سرویس‌ها و دسترسی ابزارها'), icon: 'plug' },
+  pending: {
+    label: tr('درخواست‌های تأیید'),
+    hint: tr('بررسی و تأیید یا رد درخواست‌ها'),
+    icon: 'shield',
+  },
+  appearance: {
+    label: tr('ظاهر برنامه'),
+    hint: tr('رنگ دستیار و اندازهٔ نوشته‌ها'),
+    icon: 'palette',
+  },
+  conversation: {
+    label: tr('گفتگو و پاسخ‌ها'),
+    hint: tr('لحن، زبان، سابقه و ارسال پیام'),
+    icon: 'chat',
+  },
+  account: { label: tr('حساب من'), hint: tr('وضعیت حساب و خروج'), icon: 'account' },
 }
 type Section = keyof typeof nav
 const sections = Object.keys(nav) as Section[]
@@ -126,10 +144,14 @@ function Navigation({
         </View>
         <View style={{ flex: 1 }}>
           <T numberOfLines={1} bold style={{ fontSize: 18 }}>
-            {values.assistantName || 'تیمیفی'}
+            {values.assistantName && values.assistantName !== 'تیمیفی'
+              ? values.assistantName
+              : tr('تیمیفی')}
           </T>
           <T numberOfLines={1} style={s.sub}>
-            {values.assistantTitle || 'دستیار شخصی'}
+            {values.assistantTitle && values.assistantTitle !== 'دستیار شخصی'
+              ? values.assistantTitle
+              : tr('دستیار شخصی')}
           </T>
         </View>
       </View>
@@ -168,12 +190,15 @@ function Navigation({
               <Glyph name={item.icon} color={menuColor(key)} size={34} />
             )}
             <View style={{ flex: 1, gap: 3 }}>
-              <T bold={selected} style={{ fontSize: desktop ? 14 : 15, color: selected ? accent : ink }}>
+              <T
+                bold={selected}
+                style={{ fontSize: desktop ? 14 : 15, color: selected ? accent : ink }}
+              >
                 {item.label}
               </T>
               {!desktop && (
                 <T style={[s.sub, { lineHeight: 21 }]}>
-                  {review && !count ? 'درخواستی منتظر تأیید نیست' : item.hint}
+                  {review && !count ? tr('درخواستی منتظر تأیید نیست') : item.hint}
                 </T>
               )}
             </View>
@@ -273,16 +298,16 @@ export function Preferences({
                   paddingVertical: 9,
                   borderRadius: 17,
                   borderBottomRightRadius: 5,
-                  alignSelf: 'flex-end',
+                  alignSelf: uiEnd,
                   backgroundColor: accent + '17',
                 }}
               >
-                <T style={{ fontSize: size }}>امروز چه برنامه‌ای داریم؟</T>
+                <T style={{ fontSize: size }}>{tr('امروز چه برنامه‌ای داریم؟')}</T>
               </View>
               <View style={[s.row, { alignItems: 'flex-start' }]}>
                 <Brand size={25} />
                 <T style={{ flex: 1, fontSize: size, lineHeight: size * 1.85 }}>
-                  ساعت ۱۰ جلسه داری. بعدش برای پیاده‌روی وقت داری.
+                  {tr('ساعت ۱۰ جلسه داری. بعدش برای پیاده‌روی وقت داری.')}
                 </T>
               </View>
             </View>
@@ -291,7 +316,7 @@ export function Preferences({
             <View style={ui.section}>
               <View style={s.row}>
                 <T bold style={[ui.title, { flex: 1 }]}>
-                  {allowed ? 'رنگ برنامه' : 'رنگ دستیار'}
+                  {allowed ? tr('رنگ برنامه') : tr('رنگ دستیار')}
                 </T>
                 <T style={{ color: accent }}>{colorsFa[values.accent]}</T>
               </View>
@@ -302,7 +327,7 @@ export function Preferences({
                     justifyContent: 'space-between',
                     maxWidth: 340,
                     width: '100%',
-                    alignSelf: 'flex-end',
+                    alignSelf: uiEnd,
                     gap: 2,
                   },
                 ]}
@@ -345,33 +370,45 @@ export function Preferences({
               </View>
             </View>
           )}
-          {group('fontSize', 'اندازهٔ نوشته‌ها', { small: 'کوچک', medium: 'معمولی', large: 'بزرگ' })}
+          {group('fontSize', tr('اندازهٔ نوشته‌ها'), {
+            small: tr('کوچک'),
+            medium: tr('معمولی'),
+            large: tr('بزرگ'),
+          })}
         </View>
       )}
       {!appearance && (
         <>
-          {group('replyStyle', 'طول پاسخ', { concise: 'کوتاه', balanced: 'متعادل', detailed: 'مفصل' })}
-          {group('tone', 'لحن دستیار', { friendly: 'صمیمی', formal: 'رسمی' })}
-          {group('language', 'زبان پاسخ', { auto: 'خودکار', fa: 'فارسی', en: 'انگلیسی' })}
+          {group('replyStyle', tr('طول پاسخ'), {
+            concise: tr('کوتاه'),
+            balanced: tr('متعادل'),
+            detailed: tr('مفصل'),
+          })}
+          {group('tone', tr('لحن دستیار'), { friendly: tr('صمیمی'), formal: tr('رسمی') })}
+          {group('language', tr('زبان پاسخ'), {
+            auto: tr('خودکار'),
+            fa: tr('فارسی'),
+            en: tr('انگلیسی'),
+          })}
           {!allowed && <View style={ui.sep} />}
           {toggle(
             'context',
-            'استفاده از سابقهٔ گفتگو',
-            'دستیار تا ۶ پرسش و پاسخ قبلی همین گفتگو را می‌خواند.',
+            tr('استفاده از سابقهٔ گفتگو'),
+            tr('دستیار تا ۶ پرسش و پاسخ قبلی همین گفتگو را می‌خواند.'),
           )}
           {!allowed && <View style={ui.sep} />}
           {toggle(
             'enterToSend',
-            'ارسال با Enter',
+            tr('ارسال با Enter'),
             values.enterToSend
-              ? 'برای رفتن به خط بعد، Shift + Enter را بزن.'
-              : 'با Enter به خط بعد برو و با دکمهٔ ارسال پیام بده.',
+              ? tr('برای رفتن به خط بعد، Shift + Enter را بزن.')
+              : tr('با Enter به خط بعد برو و با دکمهٔ ارسال پیام بده.'),
           )}
         </>
       )}
       <View style={s.row}>
         <Icon name="check" size={16} color={dim} />
-        <T style={s.sub}>{saving ? 'در حال ذخیره…' : 'تغییرات خودکار ذخیره می‌شوند.'}</T>
+        <T style={s.sub}>{saving ? tr('در حال ذخیره…') : tr('تغییرات خودکار ذخیره می‌شوند.')}</T>
       </View>
     </>
   )
@@ -397,15 +434,22 @@ function AssistantProfile({
   const play = () => animate((n) => n + 1)
   const [focus, selectField] = useState('')
   const original = {
-    name: values.assistantName || 'تیمیفی',
-    title: values.assistantTitle || 'دستیار شخصی',
+    name:
+      values.assistantName && values.assistantName !== 'تیمیفی'
+        ? values.assistantName
+        : tr('تیمیفی'),
+    title:
+      values.assistantTitle && values.assistantTitle !== 'دستیار شخصی'
+        ? values.assistantTitle
+        : tr('دستیار شخصی'),
     avatar: values.assistantIcon || 'timifi',
     revision,
   }
   const current = draft || original
-  const name = current.name.trim() || 'تیمیفی',
-    title = current.title.trim() || 'دستیار شخصی'
-  const dirty = original.name !== name || original.title !== title || original.avatar !== current.avatar
+  const name = current.name.trim() || tr('تیمیفی'),
+    title = current.title.trim() || tr('دستیار شخصی')
+  const dirty =
+    original.name !== name || original.title !== title || original.avatar !== current.avatar
   const conflict = dirty && draft && draft.revision !== revision
   const update = (next: typeof original) => {
     edit(next)
@@ -459,25 +503,31 @@ function AssistantProfile({
   )
   return (
     <Pane
-      title="دستیار من"
+      title={tr('دستیار من')}
       back={back}
       busy={saving}
       error={
         conflict
-          ? 'تنظیمات در دستگاه دیگری تغییر کرد. برای دیدن نسخهٔ تازه، «بارگذاری دوباره» را بزن.'
+          ? tr('تنظیمات در دستگاه دیگری تغییر کرد. برای دیدن نسخهٔ تازه، «بارگذاری دوباره» را بزن.')
           : error
       }
-      notice={saved && !dirty ? 'تغییرات دستیار ذخیره شد.' : undefined}
+      notice={saved && !dirty ? tr('تغییرات دستیار ذخیره شد.') : undefined}
     >
       <View
         style={[
           s.row,
-          { padding: 21, borderRadius: 23, backgroundColor: accent + '0C', gap: 15, overflow: 'hidden' },
+          {
+            padding: 21,
+            borderRadius: 23,
+            backgroundColor: accent + '0C',
+            gap: 15,
+            overflow: 'hidden',
+          },
         ]}
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={'تکرار حرکت ' + companions[current.avatar]}
+          accessibilityLabel={tr('تکرار حرکت ') + companions[current.avatar]}
           onPress={play}
           style={{
             width: 70,
@@ -502,16 +552,13 @@ function AssistantProfile({
       <View style={{ gap: 9 }}>
         <View style={s.row}>
           <T bold style={{ flex: 1, fontSize: 14 }}>
-            آیکن دستیار
+            {tr('آیکن دستیار')}
           </T>
           <T style={{ color: accent, fontSize: 13 }}>{companions[current.avatar]}</T>
         </View>
         <View style={{ gap: 6, width: '100%', maxWidth: 350, alignSelf: 'center' }}>
           {[avatarIds.slice(0, 4), avatarIds.slice(4)].map((group) => (
-            <View
-              key={group[0]}
-              style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}
-            >
+            <View key={group[0]} style={{ flexDirection: uiRow, justifyContent: 'space-between' }}>
               {group.map((id) => {
                 const label = companions[id],
                   color = accent + '0B',
@@ -520,7 +567,7 @@ function AssistantProfile({
                   <Pressable
                     key={id}
                     accessibilityRole="button"
-                    accessibilityLabel={'آیکن ' + label}
+                    accessibilityLabel={tr('آیکن ') + label}
                     accessibilityState={{ selected, disabled: saving }}
                     disabled={saving}
                     onPress={() => {
@@ -580,20 +627,20 @@ function AssistantProfile({
           ))}
         </View>
       </View>
-      {field('name', 'نام دستیار', 32, 'تیمیفی')}
-      {field('title', 'عنوان دستیار', 64, 'دستیار شخصی')}
+      {field('name', tr('نام دستیار'), 32, tr('تیمیفی'))}
+      {field('title', tr('عنوان دستیار'), 64, tr('دستیار شخصی'))}
       <View style={[s.row, { alignItems: 'flex-start' }]}>
         <Icon name="chat" color={accent} size={18} />
         <T style={[ui.hint, { flex: 1 }]}>
-          در چت هم می‌توانی بگویی «اسمت نوا باشه و عنوانت همیار روزانه».
+          {tr('در چت هم می‌توانی بگویی «اسمت نوا باشه و عنوانت همیار روزانه».')}
         </T>
       </View>
       {conflict ? (
-        <Btn label="بارگذاری دوباره" icon="retry" go={() => edit(undefined)} />
+        <Btn label={tr('بارگذاری دوباره')} icon="retry" go={() => edit(undefined)} />
       ) : (
         <View style={[s.row, { flexWrap: 'wrap' }]}>
           <Btn
-            label="ذخیره تغییرات"
+            label={tr('ذخیره تغییرات')}
             icon="check"
             primary
             style={{ minHeight: 40 }}
@@ -601,13 +648,16 @@ function AssistantProfile({
             go={() => void commit()}
           />
           <Btn
-            label="پیش‌فرض"
+            label={tr('پیش‌فرض')}
             icon="undo"
             style={{ borderWidth: 0, backgroundColor: 'transparent', minHeight: 40 }}
             disabled={
-              saving || (name === 'تیمیفی' && title === 'دستیار شخصی' && current.avatar === 'timifi')
+              saving ||
+              (name === tr('تیمیفی') && title === tr('دستیار شخصی') && current.avatar === 'timifi')
             }
-            go={() => update({ name: 'تیمیفی', title: 'دستیار شخصی', avatar: 'timifi', revision })}
+            go={() =>
+              update({ name: tr('تیمیفی'), title: tr('دستیار شخصی'), avatar: 'timifi', revision })
+            }
           />
         </View>
       )}
@@ -619,12 +669,15 @@ export function Settings(props: Props) {
   const { width, height } = useWindowDimensions()
   const { desktop, pad } = settingsLayout(width, height)
   const insets = useSafeAreaInsets()
-  const [section, select] = useState<Section | 'home'>(props.start || (initial ? 'connections' : 'home'))
+  const [section, select] = useState<Section | 'home'>(
+    props.start || (initial ? 'connections' : 'home'),
+  )
   const [entry, setEntry] = useState(initial)
   const [connectionVisit, reopen] = useState(0)
   const [confirm, leave] = useState(false)
   const [access, secure] = useState(false)
   const [guide, showGuide] = useState(false),
+    [handsFree, setHandsFree] = useState(() => phone.possible && phone.handsFree),
     [handset, setHandset] = useState(() => phone.on)
   const backRef = useRef<undefined | (() => void)>(undefined)
   const [keyboard, setKeyboard] = useState(0)
@@ -669,7 +722,7 @@ export function Settings(props: Props) {
     />
   )
   function content() {
-    if (page === 'home') return <Pane title="تنظیمات">{navigation}</Pane>
+    if (page === 'home') return <Pane title={tr('تنظیمات')}>{navigation}</Pane>
     if (page === 'identity') return <AssistantProfile {...props} back={back} />
     if (page === 'usage') return <Usage token={props.token} logout={logout} back={back} />
     if (page === 'sessions')
@@ -694,15 +747,19 @@ export function Settings(props: Props) {
             <View style={{ paddingVertical: 40, alignItems: 'center', gap: 13 }}>
               <Glyph name="shield" size={60} />
               <T bold style={{ fontSize: 18 }}>
-                درخواستی منتظر تأیید نیست
+                {tr('درخواستی منتظر تأیید نیست')}
               </T>
               <T style={[ui.hint, { textAlign: 'center', maxWidth: 325 }]}>
-                وقتی دستیار برای اجرای ابزاری اجازه بخواهد، درخواستش هم اینجا و هم در گفتگو ظاهر می‌شود.
+                {tr(
+                  'وقتی دستیار برای اجرای ابزاری اجازه بخواهد، درخواستش هم اینجا و هم در گفتگو ظاهر می‌شود.',
+                )}
               </T>
-              <Btn label="بازگشت به گفتگو" icon="chat" go={close} />
+              <Btn label={tr('بازگشت به گفتگو')} icon="chat" go={close} />
             </View>
           ) : (
-            reviews.map((j) => <Review key={j.id} job={j} context disabled={busy} decide={decide} />)
+            reviews.map((j) => (
+              <Review key={j.id} job={j} context disabled={busy} decide={decide} />
+            ))
           )}
         </Pane>
       )
@@ -711,6 +768,8 @@ export function Settings(props: Props) {
     if (page === 'account')
       return (
         <Pane title={nav.account.label} back={back}>
+          <Language />
+          <SourceLink />
           <Surface>
             <View style={[s.row, ui.panel]}>
               <Glyph name="account" size={49} />
@@ -724,19 +783,37 @@ export function Settings(props: Props) {
           </Surface>
           <View style={s.row}>
             <Icon name="mic" />
-            <T style={[ui.title, { flex: 1 }]}>پیام صوتی</T>
-            <T style={ui.hint}>{props.voice ? 'فعال' : 'غیرفعال'}</T>
+            <T style={[ui.title, { flex: 1 }]}>{tr('پیام صوتی')}</T>
+            <T style={ui.hint}>{props.voice ? tr('فعال') : tr('غیرفعال')}</T>
           </View>
           {assistReady && (
-            <Btn label="انتخاب به‌عنوان دستیار گوشی" icon="phone" go={() => showGuide(true)} />
+            <Btn
+              label={tr('انتخاب به‌عنوان دستیار گوشی')}
+              icon="phone"
+              go={() => showGuide(true)}
+            />
           )}
           {guide && <AssistGuide close={() => showGuide(false)} />}
           {phone.possible && props.handset && (
             <View style={{ gap: 6 }}>
-              <T style={ui.title}>کارهای گوشی</T>
+              <T style={ui.title}>{tr('شنیدن و ارسال خودکار')}</T>
               <Choice
-                label="کارهای گوشی"
-                labels={{ on: 'روشن', off: 'خاموش' }}
+                label={tr('شنیدن و ارسال خودکار')}
+                labels={{ on: tr('روشن'), off: tr('خاموش') }}
+                value={handsFree ? 'on' : 'off'}
+                disabled={false}
+                change={(v) => {
+                  phone.handsFree = v === 'on'
+                  setHandsFree(phone.handsFree)
+                }}
+              />
+              <T style={ui.hint}>
+                {tr('با فراخوانی دستیار پیش‌فرض، ضبط شروع و پس از مکث پیام ارسال می‌شود.')}
+              </T>
+              <T style={ui.title}>{tr('کارهای گوشی')}</T>
+              <Choice
+                label={tr('کارهای گوشی')}
+                labels={{ on: tr('روشن'), off: tr('خاموش') }}
                 value={handset ? 'on' : 'off'}
                 disabled={false}
                 change={(v) => {
@@ -745,29 +822,30 @@ export function Settings(props: Props) {
                 }}
               />
               <T style={ui.hint}>
-                دستیار می‌تواند مخاطب پیدا کند، برنامه باز کند، زنگ بگذارد و با تأیید تو تماس بگیرد یا
-                پیامک بفرستد. برای این کارها نام مخاطب و دو رقم آخر شماره به دستیار می‌رسد.
+                {tr(
+                  'دستیار می‌تواند مخاطب پیدا کند، برنامه باز کند، زنگ بگذارد و با تأیید تو تماس بگیرد یا\r\n                پیامک بفرستد. برای این کارها نام مخاطب و دو رقم آخر شماره به دستیار می‌رسد.',
+                )}
               </T>
             </View>
           )}
-          <Btn label="ورود و امنیت" primary icon="fingerprint" go={() => secure(true)} />
-          <Btn label="مدیریت نشست‌ها" icon="monitor" go={() => go('sessions')} />
-          <Btn label="به‌روزرسانی دسترسی‌ها" icon="retry" go={refresh} />
+          <Btn label={tr('ورود و امنیت')} primary icon="fingerprint" go={() => secure(true)} />
+          <Btn label={tr('مدیریت نشست‌ها')} icon="monitor" go={() => go('sessions')} />
+          <Btn label={tr('به‌روزرسانی دسترسی‌ها')} icon="retry" go={refresh} />
           {confirm ? (
             <Notice
               color={red}
               icon="logout"
-              title="از این دستگاه خارج می‌شی؟"
-              body="برای ورود دوباره از کلید ورود یا کد یک‌بارمصرف استفاده کن."
+              title={tr('از این دستگاه خارج می‌شی؟')}
+              body={tr('برای ورود دوباره از کلید ورود یا کد یک‌بارمصرف استفاده کن.')}
               action={
                 <View style={s.row}>
-                  <Btn label="خروج از حساب" color={red} go={signOut} />
-                  <Btn label="لغو" go={() => leave(false)} />
+                  <Btn label={tr('خروج از حساب')} color={red} go={signOut} />
+                  <Btn label={tr('لغو')} go={() => leave(false)} />
                 </View>
               }
             />
           ) : (
-            <Btn label="خروج از حساب" icon="logout" color={red} go={() => leave(true)} />
+            <Btn label={tr('خروج از حساب')} icon="logout" color={red} go={() => leave(true)} />
           )}
         </Pane>
       )
@@ -786,7 +864,9 @@ export function Settings(props: Props) {
       }}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
+        behavior={
+          Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined
+        }
         style={{
           flex: 1,
           direction: 'ltr',
@@ -797,17 +877,21 @@ export function Settings(props: Props) {
         }}
       >
         {desktop && (
-          <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="بستن" onPress={close} />
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            accessibilityLabel={tr('بستن')}
+            onPress={close}
+          />
         )}
         <Layout.Provider
-          value={{ desktop, pad, close, navigateBack: backRef, closeLabel: 'بستن تنظیمات' }}
+          value={{ desktop, pad, close, navigateBack: backRef, closeLabel: tr('بستن تنظیمات') }}
         >
           <View
             style={{
               width: desktop ? Math.min(975, width - (width < 940 ? 32 : 72)) : '100%',
               height: desktop ? Math.min(736, height - (height < 620 ? 32 : 74)) : '100%',
               maxHeight: '100%',
-              flexDirection: 'row-reverse',
+              flexDirection: uiRow,
               backgroundColor: 'white',
               borderRadius: desktop ? 27 : 0,
               overflow: 'hidden',

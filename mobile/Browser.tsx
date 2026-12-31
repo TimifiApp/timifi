@@ -1,3 +1,4 @@
+import { tr, uiRow, uiAlign } from './locale.ts'
 import React, { useState, useRef, useEffect, useContext } from 'react'
 import {
   View,
@@ -49,7 +50,16 @@ type Props = {
   status: (host: string) => void
 }
 const domain = (url: string) => url.replace(/^https:\/\//, '')
-export function BrowserWindow({ waiting, resumed, requested, token, room, close, status, days }: Props) {
+export function BrowserWindow({
+  waiting,
+  resumed,
+  requested,
+  token,
+  room,
+  close,
+  status,
+  days,
+}: Props) {
   const { width, height } = useWindowDimensions(),
     insets = useSafeAreaInsets()
   const wide =
@@ -180,7 +190,7 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
     } catch (e) {
       if (!alive.current || controller.signal.aborted) return
       if (op === 'navigate') chooseSite(true)
-      fail(e instanceof Error ? e.message : 'دوباره امتحان کن.')
+      fail(e instanceof Error ? e.message : tr('دوباره امتحان کن.'))
       if (op !== 'info') {
         try {
           const v = await request({ op: 'info' })
@@ -272,7 +282,9 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
     if (Platform.OS !== 'web') return
     const v = window.visualViewport
     const resize = () =>
-      keyboardHeight(v && v.scale === 1 ? Math.max(0, window.innerHeight - v.height - v.offsetTop) : 0)
+      keyboardHeight(
+        v && v.scale === 1 ? Math.max(0, window.innerHeight - v.height - v.offsetTop) : 0,
+      )
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') backRef.current()
     }
@@ -290,7 +302,8 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
     return () => clearTimeout(id)
   }, [tip, view])
   const drag = (dy: number) => {
-    if (Math.abs(dy) > 0) void run('scroll', { dy: Math.min(1500, Math.max(-1500, Math.round(dy))) })
+    if (Math.abs(dy) > 0)
+      void run('scroll', { dy: Math.min(1500, Math.max(-1500, Math.round(dy))) })
   }
   const pending = useRef(0)
   const scrollAction = useRef(drag)
@@ -358,7 +371,8 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
           paddingHorizontal: 12,
           minHeight: 44,
           borderRadius: 12,
-          backgroundColor: v.pressed || (v as { hovered?: boolean }).hovered ? muted : 'transparent',
+          backgroundColor:
+            v.pressed || (v as { hovered?: boolean }).hovered ? muted : 'transparent',
         },
       ]}
     >
@@ -397,7 +411,7 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
           autoCorrect={false}
           autoComplete="off"
           keyboardType="url"
-          accessibilityLabel="نشانی سایت"
+          accessibilityLabel={tr('نشانی سایت')}
           editable={!busy}
           value={url}
           onChangeText={type}
@@ -419,7 +433,7 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
           }}
         />
         <Pressable
-          accessibilityLabel="باز کردن سایت"
+          accessibilityLabel={tr('باز کردن سایت')}
           accessibilityRole="button"
           disabled={busy || !url.trim()}
           onPress={() => start(url)}
@@ -446,7 +460,9 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
   return (
     <Modal transparent visible animationType={wide ? 'fade' : 'slide'} onRequestClose={goBack}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
+        behavior={
+          Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined
+        }
         style={{
           flex: 1,
           direction: 'ltr',
@@ -458,7 +474,7 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
         }}
       >
         <Pressable
-          accessibilityLabel="بازگشت به گفتگو"
+          accessibilityLabel={tr('بازگشت به گفتگو')}
           style={StyleSheet.absoluteFill}
           onPress={finish}
         />
@@ -483,17 +499,17 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
               borderBottomWidth: 1,
             }}
           >
-            {tool('close', 'بستن مرورگر', finish)}
+            {tool('close', tr('بستن مرورگر'), finish)}
             {view && (
               <>
-                {tool('back', 'بازگشت در سایت', () => void run('back'), busy)}
-                {wide && tool('retry', 'تازه‌سازی سایت', () => void run('reload'), busy)}
+                {tool('back', tr('بازگشت در سایت'), () => void run('back'), busy)}
+                {wide && tool('retry', tr('تازه‌سازی سایت'), () => void run('reload'), busy)}
               </>
             )}
             {view ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="تغییر نشانی سایت"
+                accessibilityLabel={tr('تغییر نشانی سایت')}
                 onPress={openInput}
                 style={{
                   flex: 1,
@@ -518,20 +534,20 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
               </Pressable>
             ) : (
               <T bold style={{ flex: 1, textAlign: 'center', fontSize: 15 }}>
-                {switching && state?.live ? 'نشانی جدید' : 'مرورگر من'}
+                {switching && state?.live ? tr('نشانی جدید') : tr('مرورگر من')}
               </T>
             )}
             {view && (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="ادامه در چت"
+                accessibilityLabel={tr('ادامه در چت')}
                 disabled={busy || !!input}
                 onPress={() => {
                   Keyboard.dismiss()
                   setMenu('share')
                 }}
                 style={{
-                  flexDirection: 'row-reverse',
+                  flexDirection: uiRow,
                   alignItems: 'center',
                   gap: 7,
                   paddingHorizontal: wide ? 11 : 8,
@@ -544,15 +560,15 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
               >
                 {wide && <Icon name="chat" size={17} color={color} />}
                 <T bold style={{ color, fontSize: wide ? 13 : 12 }}>
-                  ادامه در چت
+                  {tr('ادامه در چت')}
                 </T>
               </Pressable>
             )}
             {state?.live ? (
               switching ? (
-                tool('undo', 'انصراف', goBack)
+                tool('undo', tr('انصراف'), goBack)
               ) : (
-                tool('more', 'گزینه‌های مرورگر', () => {
+                tool('more', tr('گزینه‌های مرورگر'), () => {
                   Keyboard.dismiss()
                   setMenu('more')
                 })
@@ -576,14 +592,19 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
           )}
           {view && state ? (
             <View
-              style={{ flex: 1, alignItems: 'center', backgroundColor: '#F6F7FA', overflow: 'hidden' }}
+              style={{
+                flex: 1,
+                alignItems: 'center',
+                backgroundColor: '#F6F7FA',
+                overflow: 'hidden',
+              }}
             >
               {state.image ? (
                 <View
                   key={state.id}
                   ref={frame}
                   accessible
-                  accessibilityLabel={'صفحهٔ زندهٔ ' + host}
+                  accessibilityLabel={tr('صفحهٔ زندهٔ ') + host}
                   style={{
                     width: Math.floor(screenW * scale),
                     height: Math.floor(screenH * scale),
@@ -641,7 +662,7 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
                 >
                   <Icon name="cursor" color="white" size={17} />
                   <T style={{ fontSize: 12, color: 'white' }}>
-                    {wide ? 'روی صفحه کلیک کن یا اسکرول کن' : 'مستقیم روی صفحه بزن یا بکش'}
+                    {wide ? tr('روی صفحه کلیک کن یا اسکرول کن') : tr('مستقیم روی صفحه بزن یا بکش')}
                   </T>
                 </View>
               )}
@@ -671,15 +692,15 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
                 <Icon name="globe" size={34} />
               </View>
               <T bold style={{ fontSize: 21 }}>
-                کدام سایت را باز کنم؟
+                {tr('کدام سایت را باز کنم؟')}
               </T>
               {command}
               <T style={{ fontSize: 12, color: dim, textAlign: 'center', lineHeight: 21 }}>
-                صفحه روی سرور باز می‌شود. رمز را فقط در خود سایت وارد کن.
+                {tr('صفحه روی سرور باز می‌شود. رمز را فقط در خود سایت وارد کن.')}
               </T>
               {!state?.live && !!state?.saved?.length && (
                 <View style={{ width: '100%', maxWidth: 486, gap: 3, marginTop: 10 }}>
-                  <T style={s.sub}>ورودهای ذخیره‌شده</T>
+                  <T style={s.sub}>{tr('ورودهای ذخیره‌شده')}</T>
                   {state.saved.map((v) => (
                     <View key={v.origin}>
                       {row('lock', domain(v.origin), () => start(v.origin, true))}
@@ -690,7 +711,13 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
             </ScrollView>
           ) : (
             <View
-              style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 15 }}
+              style={{
+                flex: 1,
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 24,
+                gap: 15,
+              }}
             >
               {busy || !active ? (
                 <ActivityIndicator color={color} />
@@ -700,13 +727,13 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
                   <T bold>{host}</T>
                   <T style={s.sub}>
                     {state?.locked
-                      ? 'کنترل با دستگاه دیگری است'
+                      ? tr('کنترل با دستگاه دیگری است')
                       : state?.other
-                        ? 'این صفحه در گفتگوی دیگری در دسترس است'
-                        : 'دستیار به صفحه دسترسی دارد'}
+                        ? tr('این صفحه در گفتگوی دیگری در دسترس است')
+                        : tr('دستیار به صفحه دسترسی دارد')}
                   </T>
                   {!state?.locked && (
-                    <Btn label="کنترل صفحه" icon="cursor" go={() => void run('claim')} />
+                    <Btn label={tr('کنترل صفحه')} icon="cursor" go={() => void run('claim')} />
                   )}
                 </>
               )}
@@ -743,7 +770,7 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
                   >
                     {tool(
                       visible ? 'hide' : 'eye',
-                      visible ? 'پنهان کردن' : 'نمایش ورودی',
+                      visible ? tr('پنهان کردن') : tr('نمایش ورودی'),
                       () => see(!visible),
                       false,
                       dim,
@@ -761,8 +788,8 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
                       maxLength={1200}
                       autoCorrect={false}
                       autoCapitalize="none"
-                      accessibilityLabel="ورودی مستقیم سایت"
-                      placeholder="نوشتن در سایت"
+                      accessibilityLabel={tr('ورودی مستقیم سایت')}
+                      placeholder={tr('نوشتن در سایت')}
                       placeholderTextColor={dim}
                       style={{
                         flex: 1,
@@ -771,7 +798,7 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
                         color: ink,
                         height: 44,
                         paddingHorizontal: 5,
-                        textAlign: 'right',
+                        textAlign: uiAlign,
                         fontFamily: 'Regular',
                         ...(Platform.OS === 'web'
                           ? {
@@ -788,11 +815,11 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
                     {input ? (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel="درج در سایت"
+                        accessibilityLabel={tr('درج در سایت')}
                         disabled={busy}
                         onPress={enter}
                         style={({ pressed }) => ({
-                          flexDirection: 'row-reverse',
+                          flexDirection: uiRow,
                           alignItems: 'center',
                           justifyContent: 'center',
                           backgroundColor: color,
@@ -807,14 +834,14 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
                         <Icon name="check" size={18} color="white" />
                         {width >= 360 && (
                           <T bold style={{ fontSize: 12, color: 'white' }}>
-                            درج
+                            {tr('درج')}
                           </T>
                         )}
                       </Pressable>
                     ) : (
                       tool(
                         'erase',
-                        'پاک کردن یک حرف',
+                        tr('پاک کردن یک حرف'),
                         () => void run('key', { key: 'Backspace' }),
                         busy,
                         dim,
@@ -831,16 +858,16 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
                         padding: 2,
                       }}
                     >
-                      {tool('tab', 'کادر بعدی', () => void run('key', { key: 'Tab' }), busy)}
+                      {tool('tab', tr('کادر بعدی'), () => void run('key', { key: 'Tab' }), busy)}
                       <View style={{ width: 1, height: 18, backgroundColor: '#D8DAE6' }} />
-                      {tool('enter', 'اینتر', () => void run('key', { key: 'Enter' }), busy)}
+                      {tool('enter', tr('اینتر'), () => void run('key', { key: 'Enter' }), busy)}
                     </View>
                   )}
                 </View>
                 <View style={[s.row, { justifyContent: 'center', gap: 5 }]}>
                   <Icon name="lock" size={12} color={dim} />
                   <T style={{ fontSize: 11, color: dim, textAlign: 'center' }}>
-                    ورودی از سرور می‌گذرد و در چت ذخیره نمی‌شود.
+                    {tr('ورودی از سرور می‌گذرد و در چت ذخیره نمی‌شود.')}
                   </T>
                 </View>
               </View>
@@ -849,13 +876,13 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
           {!!error && (
             <View style={[s.row, { paddingHorizontal: 12, backgroundColor: '#FFF4F2' }]}>
               <T style={{ fontSize: 13, color: red, flex: 1 }}>{error}</T>
-              {tool('close', 'بستن پیام', () => fail(''))}
+              {tool('close', tr('بستن پیام'), () => fail(''))}
             </View>
           )}
           {!!menu && (
             <>
               <Pressable
-                accessibilityLabel="بستن گزینه‌ها"
+                accessibilityLabel={tr('بستن گزینه‌ها')}
                 onPress={() => setMenu('')}
                 style={[StyleSheet.absoluteFill, { backgroundColor: '#2529441C' }]}
               />
@@ -873,57 +900,69 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
                   {menu === 'share' ? (
                     <View style={{ padding: 5, gap: 12 }}>
                       <T bold style={{ fontSize: 15 }}>
-                        ادامه با دستیار
+                        {tr('ادامه با دستیار')}
                       </T>
                       <T style={{ fontSize: 13, color: dim, lineHeight: 22 }}>
-                        دستیار می‌تواند متن صفحهٔ {host} را بخواند و بخش‌های نمایشی را باز کند.
+                        {tr('دستیار می‌تواند متن صفحهٔ ')}
+                        {host} {tr('را بخواند و بخش‌های نمایشی را باز کند.')}
                       </T>
                       {task && (
                         <T numberOfLines={2} style={{ fontSize: 13, lineHeight: 21, color }}>
-                          ادامهٔ بررسی «{task.input}»
+                          {tr('ادامهٔ بررسی «')}
+                          {task.input}»
                         </T>
                       )}
                       <View style={s.row}>
-                        <T style={{ fontSize: 13, flex: 1 }}>ذخیرهٔ ورود تا {fa(days)} روز</T>
+                        <T style={{ fontSize: 13, flex: 1 }}>
+                          {tr('ذخیرهٔ ورود تا ')}
+                          {fa(days)} {tr('روز')}
+                        </T>
                         <Switch
                           value={remember}
                           onValueChange={save}
-                          accessibilityLabel="ذخیرهٔ ورود"
+                          accessibilityLabel={tr('ذخیرهٔ ورود')}
                           trackColor={{ true: color, false: '#CDD0DB' }}
                         />
                       </View>
-                      {remember && <T style={s.sub}>اطلاعات ورود این سایت روی سرور رمزگذاری می‌شود.</T>}
+                      {remember && (
+                        <T style={s.sub}>{tr('اطلاعات ورود این سایت روی سرور رمزگذاری می‌شود.')}</T>
+                      )}
                       <View style={s.row}>
                         <Btn
                           primary
-                          label="اشتراک صفحه و ادامه"
+                          label={tr('اشتراک صفحه و ادامه')}
                           icon="chat"
                           disabled={busy || !!input}
                           go={() => void run('share', { remember, resumeJob: task?.id })}
                           style={{ minHeight: 39, paddingHorizontal: 13 }}
                         />
-                        <Btn label="انصراف" go={goBack} style={{ borderWidth: 0 }} />
+                        <Btn label={tr('انصراف')} go={goBack} style={{ borderWidth: 0 }} />
                       </View>
                     </View>
                   ) : menu === 'stop' ? (
                     <View style={{ gap: 9, padding: 6 }}>
-                      <T bold>همهٔ صفحه‌های این نشست بسته شوند؟</T>
+                      <T bold>{tr('همهٔ صفحه‌های این نشست بسته شوند؟')}</T>
                       <View style={s.row}>
-                        <Btn label="پایان نشست" icon="off" color={red} go={() => void run('stop')} />
-                        <Btn label="انصراف" go={goBack} style={{ borderWidth: 0 }} />
+                        <Btn
+                          label={tr('پایان نشست')}
+                          icon="off"
+                          color={red}
+                          go={() => void run('stop')}
+                        />
+                        <Btn label={tr('انصراف')} go={goBack} style={{ borderWidth: 0 }} />
                       </View>
                     </View>
                   ) : (
                     <>
                       {view && (
                         <>
-                          {row('plus', 'سایت جدید', openInput)}
-                          {row('retry', 'تازه‌سازی سایت', () => void run('reload'))}
-                          {row('up', 'بالای صفحه', () => drag(-Math.round(screenH * 0.78)))}
-                          {row('down', 'پایین صفحه', () => drag(Math.round(screenH * 0.78)))}
+                          {row('plus', tr('سایت جدید'), openInput)}
+                          {row('retry', tr('تازه‌سازی سایت'), () => void run('reload'))}
+                          {row('up', tr('بالای صفحه'), () => drag(-Math.round(screenH * 0.78)))}
+                          {row('down', tr('پایین صفحه'), () => drag(Math.round(screenH * 0.78)))}
                         </>
                       )}
-                      {row('chat', 'بازگشت به گفتگو', finish)}
+                      {row('chat', tr('بازگشت به گفتگو'), finish)}
                       <View
                         style={{
                           height: 1,
@@ -932,7 +971,7 @@ export function BrowserWindow({ waiting, resumed, requested, token, room, close,
                           marginVertical: 4,
                         }}
                       />
-                      {row('off', 'پایان نشست', () => setMenu('stop'), red)}
+                      {row('off', tr('پایان نشست'), () => setMenu('stop'), red)}
                     </>
                   )}
                 </ScrollView>

@@ -1,12 +1,29 @@
+import { tr } from './locale.ts'
 import React, { useContext, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Keyboard, Platform, Pressable, Switch, TextInput, View } from 'react-native'
+import {
+  ActivityIndicator,
+  Keyboard,
+  Platform,
+  Pressable,
+  Switch,
+  TextInput,
+  View,
+} from 'react-native'
 import { Accent } from './identity'
 import { T, Icon, Btn, s, dim, edge, ink } from './kit'
 import { Layout, Pane, Notice, Glyph, Choice, ui, ltr, muted, ok, red, amber } from './SettingsUI'
 import { BulkAccess } from './BulkAccess'
 import { PendingButton } from './Review'
 import { permissions, offeredModes, filterTools, countTools, type Mode } from './permissionRules'
-import { api, fa, NetworkError, type McpLink, type McpPage, type McpRegistry, type McpTool } from './net'
+import {
+  api,
+  fa,
+  NetworkError,
+  type McpLink,
+  type McpPage,
+  type McpRegistry,
+  type McpTool,
+} from './net'
 type Props = {
   token: string
   initial: McpPage
@@ -17,12 +34,12 @@ type Props = {
   review: () => void
 }
 type FormProps = { busy: boolean; save: (data: object) => void; back: () => void; error: string }
-const names = { none: 'بدون کلید', bearer: 'Bearer', apiKey: 'X-API-Key' }
+const names = { none: tr('بدون کلید'), bearer: 'Bearer', apiKey: 'X-API-Key' }
 function Steps({ second = false }: { second?: boolean }) {
   const color = useContext(Accent)
   return (
     <View style={[s.row, { gap: 10 }]}>
-      {['اتصال به سرویس', 'دسترسی ابزارها'].map((label, i) => {
+      {[tr('اتصال به سرویس'), tr('دسترسی ابزارها')].map((label, i) => {
         const active = second === !!i,
           done = second && !i
         return (
@@ -138,29 +155,31 @@ function Editor({
     return (
       <Pane
         key="remove"
-        title="حذف اتصال"
+        title={tr('حذف اتصال')}
         back={() => confirm(false)}
         error={error}
         busy={busy}
         footer={
           <View style={s.row}>
             <Btn
-              label="حذف اتصال"
+              label={tr('حذف اتصال')}
               icon="trash"
               color={red}
               style={{ flex: 1 }}
               disabled={busy}
               go={() => save({ action: 'remove', id: original.id })}
             />
-            <Btn label="انصراف" go={() => confirm(false)} disabled={busy} />
+            <Btn label={tr('انصراف')} go={() => confirm(false)} disabled={busy} />
           </View>
         }
       >
         <Notice
           icon="trash"
           color={red}
-          title={'اتصال «' + original.name + '» حذف شود؟'}
-          body="کلید ذخیره‌شده هم حذف می‌شود. برای اتصال دوباره باید اطلاعات سرویس را وارد کنی."
+          title={tr('اتصال «') + original.name + tr('» حذف شود؟')}
+          body={tr(
+            'کلید ذخیره‌شده هم حذف می‌شود. برای اتصال دوباره باید اطلاعات سرویس را وارد کنی.',
+          )}
         />
         <T selectable style={[ltr, ui.hint]}>
           {original.url}
@@ -169,7 +188,7 @@ function Editor({
     )
   return (
     <Pane
-      title={original ? 'ویرایش اتصال' : 'افزودن اتصال'}
+      title={original ? tr('ویرایش اتصال') : tr('افزودن اتصال')}
       busy={busy}
       error={error}
       back={back}
@@ -179,7 +198,11 @@ function Editor({
           disabled={busy || !valid}
           icon="plug"
           label={
-            busy ? 'در حال شناسایی ابزارها…' : original ? 'ذخیره و بررسی اتصال' : 'اتصال و دیدن ابزارها'
+            busy
+              ? tr('در حال شناسایی ابزارها…')
+              : original
+                ? tr('ذخیره و بررسی اتصال')
+                : tr('اتصال و دیدن ابزارها')
           }
           go={submit}
         />
@@ -187,15 +210,15 @@ function Editor({
     >
       {!original && <Steps />}
       <Field
-        label="نام سرویس"
-        placeholder="مثلاً تقویم من"
+        label={tr('نام سرویس')}
+        placeholder={tr('مثلاً تقویم من')}
         value={name}
         change={setName}
         limit={55}
         disabled={busy}
       />
       <Field
-        label="نشانی MCP"
+        label={tr('نشانی MCP')}
         placeholder="https://example.com/mcp"
         value={url}
         change={(v) => {
@@ -208,10 +231,10 @@ function Editor({
       />
       <View style={ui.section}>
         <T bold style={ui.title}>
-          روش اتصال
+          {tr('روش اتصال')}
         </T>
         <Choice
-          label="روش اتصال"
+          label={tr('روش اتصال')}
           labels={names}
           value={auth}
           disabled={busy}
@@ -222,15 +245,15 @@ function Editor({
         />
         <T style={ui.hint}>
           {auth === 'none'
-            ? 'برای سرویس عمومی از «بدون کلید» استفاده کن.'
+            ? tr('برای سرویس عمومی از «بدون کلید» استفاده کن.')
             : auth === 'bearer'
-              ? 'توکن پس از کلمهٔ Bearer را وارد کن.'
-              : 'کلید مربوط به X-API-Key را وارد کن.'}
+              ? tr('توکن پس از کلمهٔ Bearer را وارد کن.')
+              : tr('کلید مربوط به X-API-Key را وارد کن.')}
         </T>
       </View>
       {auth !== 'none' && (
         <Field
-          label={reusable ? 'کلید جدید (اختیاری)' : 'کلید دسترسی'}
+          label={reusable ? tr('کلید جدید (اختیاری)') : tr('کلید دسترسی')}
           secret
           value={secret}
           change={write}
@@ -241,12 +264,14 @@ function Editor({
       )}
       <Notice
         icon="lock"
-        body="فقط به سرویس مورداعتماد وصل شو. کلید روی سرور رمزگذاری می‌شود. ابزارهای جدید قبل از هر اجرا در چت اجازه می‌گیرند."
+        body={tr(
+          'فقط به سرویس مورداعتماد وصل شو. کلید روی سرور رمزگذاری می‌شود. ابزارهای جدید قبل از هر اجرا در چت اجازه می‌گیرند.',
+        )}
       />
       {original && (
         <Btn
           icon="trash"
-          label="حذف اتصال"
+          label={tr('حذف اتصال')}
           color={red}
           disabled={busy}
           go={() => confirm(true)}
@@ -270,7 +295,7 @@ function ToolAccess({
   const changed = chosen !== tool.mode
   return (
     <Pane
-      title="دسترسی ابزار"
+      title={tr('دسترسی ابزار')}
       back={back}
       error={error}
       busy={busy}
@@ -279,10 +304,10 @@ function ToolAccess({
           primary
           label={
             !changed
-              ? 'برگشت به ابزارها'
+              ? tr('برگشت به ابزارها')
               : chosen === 'auto'
-                ? 'اعتماد و فعال‌سازی خودکار'
-                : 'ذخیرهٔ دسترسی'
+                ? tr('اعتماد و فعال‌سازی خودکار')
+                : tr('ذخیرهٔ دسترسی')
           }
           icon={changed ? 'check' : 'prev'}
           disabled={busy}
@@ -304,7 +329,7 @@ function ToolAccess({
           <Pressable
             onPress={() => more(!expand)}
             accessibilityRole="button"
-            accessibilityLabel="توضیحات ابزار"
+            accessibilityLabel={tr('توضیحات ابزار')}
           >
             <T
               style={[ui.hint, !/[آ-ی]/.test(tool.description) && ltr]}
@@ -313,14 +338,14 @@ function ToolAccess({
               {tool.description}
             </T>
             {tool.description.length > 115 && (
-              <T style={{ color, fontSize: 13 }}>{expand ? 'کمتر' : 'توضیحات بیشتر'}</T>
+              <T style={{ color, fontSize: 13 }}>{expand ? tr('کمتر') : tr('توضیحات بیشتر')}</T>
             )}
           </Pressable>
         )}
       </View>
       <View style={ui.section}>
         <T bold style={ui.title}>
-          دستیار چطور از این ابزار استفاده کند؟
+          {tr('دستیار چطور از این ابزار استفاده کند؟')}
         </T>
         {offeredModes.map((mode) => {
           const selected = chosen === mode,
@@ -375,8 +400,8 @@ function ToolAccess({
           color={tool.readOnly ? ok : amber}
           body={
             tool.readOnly
-              ? 'سرویس این ابزار را فقط‌خواندنی معرفی کرده است.'
-              : 'این ابزار ممکن است بدون تأیید دوبارهٔ تو اطلاعات را تغییر دهد یا حذف کند.'
+              ? tr('سرویس این ابزار را فقط‌خواندنی معرفی کرده است.')
+              : tr('این ابزار ممکن است بدون تأیید دوبارهٔ تو اطلاعات را تغییر دهد یا حذف کند.')
           }
         />
       )}
@@ -393,7 +418,7 @@ function ToolRow({ tool, open, disabled }: { tool: McpTool; open: () => void; di
       disabled={disabled}
       onPress={open}
       accessibilityRole="button"
-      accessibilityLabel={tool.name + '، ' + mode.label + '، تغییر دسترسی'}
+      accessibilityLabel={tool.name + '، ' + mode.label + tr('، تغییر دسترسی')}
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
         gap: 9,
         paddingVertical: 14,
@@ -440,7 +465,7 @@ function ToolRow({ tool, open, disabled }: { tool: McpTool; open: () => void; di
         </View>
         {!desktop && (
           <View style={[s.row, { gap: 4 }]}>
-            <T style={{ fontSize: 13, color: accent }}>تغییر دسترسی</T>
+            <T style={{ fontSize: 13, color: accent }}>{tr('تغییر دسترسی')}</T>
             <Icon name="next" size={16} />
           </View>
         )}
@@ -497,22 +522,22 @@ export function Connections({ token, initial, logout, back, close, pending, revi
         const id = page.id || next.links.at(-1)?.id
         move({ page: 'detail', id })
         showSteps(!page.id)
-        if (page.id) note('تغییرات اتصال ذخیره شد.')
+        if (page.id) note(tr('تغییرات اتصال ذخیره شد.'))
       } else if (action === 'remove') {
         move({ page: 'list' })
-        note('اتصال حذف شد.')
+        note(tr('اتصال حذف شد.'))
       } else if (action === 'refresh' || action === 'enable') {
         filter('')
         selectMode('all')
-        note(action === 'enable' ? 'اتصال فعال شد.' : 'فهرست ابزارها به‌روز شد.')
+        note(action === 'enable' ? tr('اتصال فعال شد.') : tr('فهرست ابزارها به‌روز شد.'))
       } else if (action === 'bulk') {
         const count = (body as { tools: string[] }).tools.length
         move({ page: 'detail', id: page.id })
-        note('دسترسی ' + fa(count) + ' ابزار ذخیره شد.')
+        note(tr('دسترسی ') + fa(count) + tr(' ابزار ذخیره شد.'))
       } else if (action === 'mode') {
         pick('')
         selectMode('all')
-        note('دسترسی ابزار ذخیره شد.')
+        note(tr('دسترسی ابزار ذخیره شد.'))
       }
     } catch (e) {
       if (e instanceof NetworkError && e.status === 401) {
@@ -526,7 +551,7 @@ export function Connections({ token, initial, logout, back, close, pending, revi
           set(await api<McpRegistry>('mcp', token))
         } catch {}
       }
-      fail(e instanceof NetworkError ? e.message : 'اتصال برقرار نشد.')
+      fail(e instanceof NetworkError ? e.message : tr('اتصال برقرار نشد.'))
     } finally {
       lock.current = false
       wait(false)
@@ -551,23 +576,29 @@ export function Connections({ token, initial, logout, back, close, pending, revi
   const pendingLink = pending > 0 ? <PendingButton count={pending} go={review} /> : null
   if (!data)
     return (
-      <Pane title="اتصال‌های MCP" back={back} error={error}>
+      <Pane title={tr('اتصال‌های MCP')} back={back} error={error}>
         {busy ? (
           <ActivityIndicator color={color} />
         ) : (
-          <Btn icon="retry" label="تلاش دوباره" go={() => void load()} />
+          <Btn icon="retry" label={tr('تلاش دوباره')} go={() => void load()} />
         )}
       </Pane>
     )
   if (page.id && !link)
     return (
-      <Pane title="اتصال‌های MCP" back={list}>
-        <Notice body="این اتصال دیگر وجود ندارد." />
+      <Pane title={tr('اتصال‌های MCP')} back={list}>
+        <Notice body={tr('این اتصال دیگر وجود ندارد.')} />
       </Pane>
     )
   if (page.page === 'new' || page.page === 'edit')
     return (
-      <Editor {...status} original={link} initial={page} back={page.id ? details : list} save={load} />
+      <Editor
+        {...status}
+        original={link}
+        initial={page}
+        back={page.id ? details : list}
+        save={load}
+      />
     )
   if (link && bulk)
     return (
@@ -601,13 +632,13 @@ export function Connections({ token, initial, logout, back, close, pending, revi
     return (
       <Pane
         key="list"
-        title="اتصال‌های MCP"
+        title={tr('اتصال‌های MCP')}
         back={back}
         {...status}
         footer={
           <Btn
             primary
-            label="افزودن اتصال"
+            label={tr('افزودن اتصال')}
             icon="plus"
             go={() => move({ page: 'new' })}
             disabled={busy}
@@ -619,16 +650,17 @@ export function Connections({ token, initial, logout, back, close, pending, revi
           <View style={{ gap: 15, paddingVertical: desktop ? 33 : 17, alignItems: 'center' }}>
             <Glyph name="plug" size={64} />
             <T bold style={{ fontSize: 19 }}>
-              ابزارهایت را به دستیار وصل کن
+              {tr('ابزارهایت را به دستیار وصل کن')}
             </T>
             <T style={[ui.hint, { textAlign: 'center', maxWidth: 360 }]}>
-              با نشانی MCP یک سرویس، دستیار می‌تواند از ابزارهایش در گفتگو استفاده کند.
+              {tr('با نشانی MCP یک سرویس، دستیار می‌تواند از ابزارهایش در گفتگو استفاده کند.')}
             </T>
           </View>
         ) : (
           <View style={{ gap: 12 }}>
             <T bold style={ui.title}>
-              سرویس‌های من · {fa(data.links.length)}
+              {tr('سرویس‌های من · ')}
+              {fa(data.links.length)}
             </T>
             {data.links.map((l) => {
               const counts = countTools(l.tools)
@@ -638,7 +670,7 @@ export function Connections({ token, initial, logout, back, close, pending, revi
                 <Pressable
                   key={l.id}
                   accessibilityRole="button"
-                  accessibilityLabel={'مدیریت دسترسی‌های ' + l.name}
+                  accessibilityLabel={tr('مدیریت دسترسی‌های ') + l.name}
                   onPress={() => move({ page: 'detail', id: l.id })}
                   style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
                     s.row,
@@ -666,11 +698,12 @@ export function Connections({ token, initial, logout, back, close, pending, revi
                         }}
                       />
                       <T style={{ color: enabled ? ok : dim, fontSize: 13 }}>
-                        {l.enabled ? 'متصل' : 'غیرفعال'}
+                        {l.enabled ? tr('متصل') : tr('غیرفعال')}
                       </T>
                     </View>
                     <T style={s.sub}>
-                      {l.enabled ? fa(n) + ' ابزار فعال' : 'اتصال متوقف است'} · مدیریت دسترسی‌ها
+                      {l.enabled ? fa(n) + tr(' ابزار فعال') : tr('اتصال متوقف است')}{' '}
+                      {tr('· مدیریت دسترسی‌ها')}
                     </T>
                   </View>
                   <Icon name="next" size={19} color={dim} />
@@ -681,8 +714,10 @@ export function Connections({ token, initial, logout, back, close, pending, revi
         )}
         <Notice
           icon="shield"
-          title="تأیید دسترسی کجاست؟"
-          body="تأیید اولیه لازم نیست. ابزارهای جدید قبل از هر اجرا در گفتگو اجازه می‌گیرند. برای اجازه دادن، «تأیید همین اجرا» را بزن."
+          title={tr('تأیید دسترسی کجاست؟')}
+          body={tr(
+            'تأیید اولیه لازم نیست. ابزارهای جدید قبل از هر اجرا در گفتگو اجازه می‌گیرند. برای اجازه دادن، «تأیید همین اجرا» را بزن.',
+          )}
         />
       </Pane>
     )
@@ -690,41 +725,46 @@ export function Connections({ token, initial, logout, back, close, pending, revi
   const tools = filterTools(link.tools, query, mode)
   const n = counts.ask + counts.auto
   const summary = !link.enabled
-    ? 'اتصال غیرفعال است'
+    ? tr('اتصال غیرفعال است')
     : !link.tools.length
-      ? 'ابزاری پیدا نشد'
+      ? tr('ابزاری پیدا نشد')
       : !n
-        ? 'همهٔ ابزارها خاموش‌اند'
+        ? tr('همهٔ ابزارها خاموش‌اند')
         : connected
-          ? 'اتصال آماده است'
-          : fa(n) + ' ابزار فعال'
+          ? tr('اتصال آماده است')
+          : fa(n) + tr(' ابزار فعال')
   const guidance = !link.enabled
-    ? 'برای استفاده، کلید بالای صفحه را روشن کن.'
+    ? tr('برای استفاده، کلید بالای صفحه را روشن کن.')
     : !link.tools.length
-      ? 'اتصال برقرار شد، اما سرویس هنوز ابزاری معرفی نکرده است.'
+      ? tr('اتصال برقرار شد، اما سرویس هنوز ابزاری معرفی نکرده است.')
       : !n
-        ? 'یک ابزار را انتخاب کن و دسترسی‌اش را تغییر بده.'
+        ? tr('یک ابزار را انتخاب کن و دسترسی‌اش را تغییر بده.')
         : counts.ask === n
-          ? 'تأیید اولیه لازم نیست. موقع استفاده، در چت روی «تأیید همین اجرا» بزن.'
+          ? tr('تأیید اولیه لازم نیست. موقع استفاده، در چت روی «تأیید همین اجرا» بزن.')
           : counts.ask === 0
-            ? 'همهٔ ابزارهای فعال بدون پرسیدن اجرا می‌شوند.'
+            ? tr('همهٔ ابزارهای فعال بدون پرسیدن اجرا می‌شوند.')
             : fa(counts.ask) +
               (counts.ask === 1
-                ? ' ابزار در گفتگو اجازه می‌گیرد. '
-                : ' ابزار در گفتگو اجازه می‌گیرند. ') +
+                ? tr(' ابزار در گفتگو اجازه می‌گیرد. ')
+                : tr(' ابزار در گفتگو اجازه می‌گیرند. ')) +
               fa(counts.auto) +
-              ' ابزار بدون پرسیدن اجرا ' +
-              (counts.auto === 1 ? 'می‌شود.' : 'می‌شوند.')
+              tr(' ابزار بدون پرسیدن اجرا ') +
+              (counts.auto === 1 ? tr('می‌شود.') : tr('می‌شوند.'))
   return (
     <Pane
       key={'detail' + link.id}
-      title="دسترسی ابزارها"
+      title={tr('دسترسی ابزارها')}
       back={list}
       scroll={scroll}
       {...status}
       footer={
         link.enabled && n > 0 ? (
-          <Btn icon="chat" label={connected ? 'رفتن به گفتگو' : 'بازگشت به گفتگو'} primary go={close} />
+          <Btn
+            icon="chat"
+            label={connected ? tr('رفتن به گفتگو') : tr('بازگشت به گفتگو')}
+            primary
+            go={close}
+          />
         ) : undefined
       }
     >
@@ -737,11 +777,11 @@ export function Connections({ token, initial, logout, back, close, pending, revi
               {link.name}
             </T>
             <T style={s.sub}>
-              {link.enabled ? 'متصل' : 'غیرفعال'} · {names[link.auth]}
+              {link.enabled ? tr('متصل') : tr('غیرفعال')} · {names[link.auth]}
             </T>
           </View>
           <Switch
-            accessibilityLabel="فعال بودن اتصال"
+            accessibilityLabel={tr('فعال بودن اتصال')}
             disabled={busy}
             value={link.enabled}
             onValueChange={(v) => edit(v ? 'enable' : 'disable')}
@@ -758,12 +798,12 @@ export function Connections({ token, initial, logout, back, close, pending, revi
             style={{ flex: 1, minHeight: 44 }}
             disabled={busy}
             icon="retry"
-            label="به‌روزرسانی"
+            label={tr('به‌روزرسانی')}
             go={() => edit('refresh')}
           />
           <Btn
             style={{ minHeight: 44 }}
-            label="ویرایش"
+            label={tr('ویرایش')}
             icon="edit"
             disabled={busy}
             go={() => move({ page: 'edit', id: link.id })}
@@ -780,12 +820,13 @@ export function Connections({ token, initial, logout, back, close, pending, revi
         <View style={{ gap: 12 }}>
           <View style={s.row}>
             <T bold style={[ui.title, { flex: 1 }]}>
-              ابزارها · {fa(link.tools.length)}
+              {tr('ابزارها · ')}
+              {fa(link.tools.length)}
             </T>
             {link.tools.length > 1 ? (
               <Btn
                 icon="checks"
-                label="تغییر گروهی"
+                label={tr('تغییر گروهی')}
                 style={{ minHeight: 44, backgroundColor: color + '0E', borderWidth: 0 }}
                 disabled={busy || tools.length === 0}
                 go={() => {
@@ -796,12 +837,14 @@ export function Connections({ token, initial, logout, back, close, pending, revi
                 }}
               />
             ) : (
-              <T style={s.sub}>برای تغییر، ابزار را انتخاب کن</T>
+              <T style={s.sub}>{tr('برای تغییر، ابزار را انتخاب کن')}</T>
             )}
           </View>
           {link.tools.length > 5 && (
             <>
-              <View style={[s.row, { backgroundColor: muted, borderRadius: 15, paddingHorizontal: 12 }]}>
+              <View
+                style={[s.row, { backgroundColor: muted, borderRadius: 15, paddingHorizontal: 12 }]}
+              >
                 <Icon name="find" color={dim} size={20} />
                 <TextInput
                   style={[
@@ -815,14 +858,14 @@ export function Connections({ token, initial, logout, back, close, pending, revi
                     },
                   ]}
                   placeholderTextColor={dim}
-                  placeholder="جست‌وجوی ابزار"
-                  accessibilityLabel="جست‌وجوی ابزار"
+                  placeholder={tr('جست‌وجوی ابزار')}
+                  accessibilityLabel={tr('جست‌وجوی ابزار')}
                   value={query}
                   onChangeText={filter}
                 />
                 {!!query && (
                   <Pressable
-                    accessibilityLabel="پاک کردن جست‌وجو"
+                    accessibilityLabel={tr('پاک کردن جست‌وجو')}
                     accessibilityRole="button"
                     hitSlop={9}
                     onPress={() => filter('')}
@@ -850,7 +893,7 @@ export function Connections({ token, initial, logout, back, close, pending, revi
                       }}
                     >
                       <T bold={selected} style={{ color: selected ? color : dim, fontSize: 13 }}>
-                        {key === 'all' ? 'همه' : permissions[key].label + ' ' + fa(counts[key])}
+                        {key === 'all' ? tr('همه') : permissions[key].label + ' ' + fa(counts[key])}
                       </T>
                     </Pressable>
                   )
@@ -870,7 +913,7 @@ export function Connections({ token, initial, logout, back, close, pending, revi
               }}
             />
           ))}
-          {!tools.length && <T style={ui.hint}>ابزاری با این مشخصات پیدا نشد.</T>}
+          {!tools.length && <T style={ui.hint}>{tr('ابزاری با این مشخصات پیدا نشد.')}</T>}
         </View>
       )}
     </Pane>

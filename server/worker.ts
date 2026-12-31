@@ -87,7 +87,7 @@ export async function step(execute: typeof run = run) {
       isPersonal(ctx) && payload.digest && !writing
         ? await loadParts(ctx.name, job.id, payload.digest)
         : undefined,
-      isPersonal(ctx) ? { check, progress } : undefined,
+      { check, progress },
     )
     signal.throwIfAborted()
     const { pending, ...output } = result
@@ -145,15 +145,26 @@ export async function step(execute: typeof run = run) {
       CODEX_LIMIT: 'به محدودیت استفاده رسیدی. بعداً دوباره امتحان کن.',
       CODEX_FAILED: 'از Codex پاسخی نرسید. اتصال حساب را بررسی کن.',
     }
-    const hint = Object.hasOwn(hints, reason)
-      ? hints[reason]
-      : reason === 'DENIED'
-        ? 'دسترسی یا ابزار تغییر کرده است. درخواست را دوباره بررسی کن.'
-        : writing
-          ? e instanceof ToolError && reason === 'TOOL_ERROR' && e.detail
-            ? 'ثبت پذیرفته نشد: ' + e.detail
-            : 'رسید قطعی دریافت نشد. پیش از اقدام دوباره سوابق را بررسی کن.'
-          : 'سرویس پاسخ نداد. کمی بعد دوباره تلاش کن.'
+    // A continuation may have written before the model failed. Never start a new
+    // job from this input if an earlier operation could have had side effects.
+    const trace = job.pending && JSON.parse(job.pending)?.args?.trace
+    const uncertainWrite =
+      trace?.uncertain ||
+      trace?.failures?.some(
+        (f: { reason: string; readOnly: boolean }) => f.reason === 'refused' && !f.readOnly,
+      ) ||
+      trace?.mayHaveWritten
+    const hint = uncertainWrite
+      ? 'نتیجهٔ عملیات قطعی نیست. پیش از تکرار، سوابق را بررسی کن.'
+      : Object.hasOwn(hints, reason)
+        ? hints[reason]
+        : reason === 'DENIED'
+          ? 'دسترسی یا ابزار تغییر کرده است. درخواست را دوباره بررسی کن.'
+          : writing
+            ? e instanceof ToolError && reason === 'TOOL_ERROR' && e.detail
+              ? 'ثبت پذیرفته نشد: ' + e.detail
+              : 'رسید قطعی دریافت نشد. پیش از اقدام دوباره سوابق را بررسی کن.'
+            : 'سرویس پاسخ نداد. کمی بعد دوباره تلاش کن.'
     await rows(
       "UPDATE jobs SET status='failed',changed=?,output=?,pending=NULL" +
         (personal ? ',unread=1' : '') +
@@ -162,7 +173,7 @@ export async function step(execute: typeof run = run) {
       JSON.stringify({
         text: hint,
         blocks: [],
-        ...(writing ? { retry: false } : {}),
+        ...(writing || uncertainWrite ? { retry: false } : {}),
         ...progress.snapshot(),
       }),
       job.id,

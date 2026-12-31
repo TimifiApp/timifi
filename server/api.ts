@@ -65,7 +65,9 @@ function decisionVersion(j: any) {
 const thinking = (j: any) => (j.status === 'running' || j.status === 'queued') && !j.pending
 function runningTool(j: any, kind = 'web.resume') {
   return (
-    (j.status === 'running' || j.status === 'queued') && j.pending && JSON.parse(j.pending).key === kind
+    (j.status === 'running' || j.status === 'queued') &&
+    j.pending &&
+    JSON.parse(j.pending).key === kind
   )
 }
 async function singleJob(ctx: Ctx, j: any) {
@@ -105,7 +107,9 @@ function publicJob(ctx: Ctx, j: any) {
     ...(runningTool(j, 'mcp.resume') ? { usingTools: true } : {}),
     ...(thinking(j) ? { answering: true } : {}),
     // Not offered when a change may already have happened.
-    ...(j.status === 'failed' && output?.retry !== false && !payload.files ? { retry: payload } : {}),
+    ...(j.status === 'failed' && output?.retry !== false && !payload.files
+      ? { retry: payload }
+      : {}),
     created: Number(j.created),
     ...(['done', 'failed', 'expired', 'cancelled'].includes(j.status)
       ? { completedAt: Number(j.changed) }
@@ -385,7 +389,9 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     if (!ctx.speech) return r.code(403).send({ error: 'گفتار برای این حساب فعال نیست.' })
     if (!Buffer.isBuffer(req.body) || !req.body.length) return r.code(400).send()
     try {
-      return { text: await transcribe(ctx.speech, req.body, req.headers['content-type']!.split(';')[0]) }
+      return {
+        text: await transcribe(ctx.speech, req.body, req.headers['content-type']!.split(';')[0]),
+      }
     } catch (err) {
       const reason = err instanceof Error ? err.message : ''
       if (reason === 'NO_SPEECH') return r.code(422).send({ error: 'صدایی نشنیدم. دوباره ضبط کن.' })
@@ -403,7 +409,9 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     if (ctx.member && !ctx.chat)
       return r.code(403).send({ error: 'مدل گفتگو هنوز برای این حساب فعال نشده است.' })
     if (isPersonal(ctx) && i.kind === 'text' && hasCredential(i.text))
-      return r.code(400).send({ error: 'کلید را در پیام ننویس. از تنظیمات، اتصال‌های MCP را باز کن.' })
+      return r
+        .code(400)
+        .send({ error: 'کلید را در پیام ننویس. از تنظیمات، اتصال‌های MCP را باز کن.' })
     if (
       (i.kind === 'shortcut' && !ctx.shortcuts.some((x) => x.id === i.key)) ||
       (i.kind === 'action' && !actionOf(ctx, i.key))
@@ -467,7 +475,9 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
   app.post('/v1/rooms/:id/folder', async (req, r) => {
     const ctx = sessions.get(req)!
     if (!isPersonal(ctx)) return r.code(403).send()
-    const { folder } = z.strictObject({ folder: z.enum(['main', 'archive', 'pinned']) }).parse(req.body)
+    const { folder } = z
+      .strictObject({ folder: z.enum(['main', 'archive', 'pinned']) })
+      .parse(req.body)
     const result = await fileRoom(ctx, idOf(req.params), folder)
     if (!result) return r.code(404).send({ error: 'گفتگو پیدا نشد.' })
     return result
@@ -587,6 +597,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       result: hasCredential(result) ? 'محتوای محرمانه نمایش داده نشد.' : result,
     })
     trace.source = 'phone'
+    trace.mayHaveWritten = true
     const progress = previous(prior.output)
     if (progress.length) progress.at(-1)!.result = ok ? 'روی گوشی انجام شد.' : 'روی گوشی انجام نشد.'
     const j = await one(

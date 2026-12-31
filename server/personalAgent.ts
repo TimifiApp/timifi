@@ -26,7 +26,10 @@ import { listWatches, planWatch, startWatch, watchMode } from './watches.ts'
 type Side = { key: string; args: Record<string, unknown> }
 type Page = { page: 'list' | 'new' | 'edit' | 'detail'; id?: string; name?: string; url?: string }
 type Receipt = { service: string; tool: string; result: string }
-type ToolEntry = { link: Registry['links'][number]; tool: Registry['links'][number]['tools'][number] }
+type ToolEntry = {
+  link: Registry['links'][number]
+  tool: Registry['links'][number]['tools'][number]
+}
 const words = {
   disable: 'غیرفعال کردن',
   enable: 'فعال کردن',
@@ -138,7 +141,12 @@ function form(prompt: string, raw: string, link?: Registry['links'][number]): Pa
   // Never prefill a model-suggested URL that did not occur in the user's message.
   const name =
     typeof data.name === 'string' && prompt.includes(data.name) ? data.name.slice(0, 55) : undefined
-  return { page: link ? 'edit' : 'new', id: link?.id, name: name || link?.name, url: url || link?.url }
+  return {
+    page: link ? 'edit' : 'new',
+    id: link?.id,
+    name: name || link?.name,
+    url: url || link?.url,
+  }
 }
 type ModelDecision = Awaited<ReturnType<typeof personalChat>>
 type Failure = {
@@ -158,6 +166,7 @@ type Trace = {
   uncertain?: { service: string; tool: string; outcome: 'unknown' }
   detail?: unknown
   failures?: Failure[]
+  mayHaveWritten?: boolean
   searches?: { query: string; result: string }[]
   lookup?: { query: string; label?: string }
   fromPage?: boolean
@@ -264,7 +273,9 @@ export async function runPersonal(
     .filter((h) => !hasCredential(h.user) && !hasCredential(h.assistant))
   const saved =
     confirmed &&
-    ['mcp.resume', 'mcp.call', 'mcp.search', 'web.resume', 'web.open', 'web.act'].includes(confirmed.key)
+    ['mcp.resume', 'mcp.call', 'mcp.search', 'web.resume', 'web.open', 'web.act'].includes(
+      confirmed.key,
+    )
       ? (confirmed.args.trace as Trace | undefined)
       : undefined
   if (saved && saved.revision !== state.revision) {
@@ -277,11 +288,17 @@ export async function runPersonal(
   const trace: Trace = saved ?? { revision: state.revision, seen: [], receipts: [] }
   const { receipts } = trace
   const finish = (text?: string) =>
-    summary(receipts, text || (trace.uncertain && !receipts.length
-      ? 'از سرویس رسید قطعی نگرفتم. برای جلوگیری از اجرای دوباره، درخواست را تکرار نکردم.'
-      : trace.failures?.length && !receipts.length
-        ? problem(Error(trace.failures.at(-1)!.reason === 'input' ? 'MCP_ARGS' : 'MCP_EXECUTION'))
-        : undefined))
+    summary(
+      receipts,
+      text ||
+        (trace.uncertain && !receipts.length
+          ? 'از سرویس رسید قطعی نگرفتم. برای جلوگیری از اجرای دوباره، درخواست را تکرار نکردم.'
+          : trace.failures?.length && !receipts.length
+            ? problem(
+                Error(trace.failures.at(-1)!.reason === 'input' ? 'MCP_ARGS' : 'MCP_EXECUTION'),
+              )
+            : undefined),
+    )
   const reject = (failure: Failure) => {
     if ((trace.failures?.length || 0) >= corrections) return false
     trace.failures = [...(trace.failures || []), failure]
@@ -332,6 +349,11 @@ export async function runPersonal(
       const name = publicLine(state.links.find((l) => l.id === request.id)?.name, 50)
       await activity?.start('tool', label, name ? 'بررسی با «' + name + '»' : 'اجرای ابزار')
       const result = await services.call(ctx, request, approved, signal)
+      if (
+        !state.links.find((l) => l.id === request.id)?.tools.find((t) => t.name === request.tool)
+          ?.readOnly
+      )
+        trace.mayHaveWritten = true
       trace.source = request.id
       await activity?.end('پاسخ ابزار دریافت شد.')
       const value = hasCredential(result.result) ? 'محتوای محرمانه نمایش داده نشد.' : result.result
@@ -472,7 +494,14 @@ export async function runPersonal(
       if (typeof id !== 'string' || typeof name !== 'string' || revision !== state.revision)
         return panel(problem(Error('MCP_CONFLICT')))
       try {
-        const plan = planWatch(state, id, name, values as Record<string, unknown>, goal as string, true)
+        const plan = planWatch(
+          state,
+          id,
+          name,
+          values as Record<string, unknown>,
+          goal as string,
+          true,
+        )
         return await schedule(plan)
       } catch (e) {
         return panel(problem(e))
@@ -541,7 +570,8 @@ export async function runPersonal(
       const error = await safeCall(request as Call, tool?.mode === 'ask', progress)
       if (error) return error
       if (slice) return checkpoint(trace)
-    } else if (!['mcp.resume', 'mcp.search'].includes(confirmed.key) || !saved) throw Error('DENIED')
+    } else if (!['mcp.resume', 'mcp.search'].includes(confirmed.key) || !saved)
+      throw Error('DENIED')
   }
   const start = Date.now()
   const web = enabled(ctx)
@@ -559,7 +589,9 @@ export async function runPersonal(
       let result: string
       try {
         // The search-only process receives no conversation, private tools, browser or attachments.
-        const report = await services.model(ctx, [], query, signal, undefined, { publicLookup: true })
+        const report = await services.model(ctx, [], query, signal, undefined, {
+          publicLookup: true,
+        })
         if (report.action !== 'none' || !report.text || hasCredential(report.text))
           throw Error('CODEX_SEARCH')
         result = report.text.slice(0, 9000)
@@ -631,7 +663,8 @@ export async function runPersonal(
       try {
         query = publicLine(args(reply.argumentsJson).query, 240)
       } catch {}
-      if (!query) return { text: 'برای جست‌وجو یک عبارت عمومی بدون اطلاعات خصوصی لازم است.', blocks: [] }
+      if (!query)
+        return { text: 'برای جست‌وجو یک عبارت عمومی بدون اطلاعات خصوصی لازم است.', blocks: [] }
       const key = fingerprint(['search', query])
       if (seen.has(key)) {
         const answer = await askModel(true)
@@ -664,10 +697,13 @@ export async function runPersonal(
           service: 'phone',
           tool: onPhone.name,
           reason: 'input',
-          detail: parsed ? z.prettifyError(parsed.error).slice(0, 600) : 'Use action=call with one JSON object that fits the input in mcp.servers.',
+          detail: parsed
+            ? z.prettifyError(parsed.error).slice(0, 600)
+            : 'Use action=call with one JSON object that fits the input in mcp.servers.',
           readOnly: !!onPhone.read,
         }
-        if (!reject(failure)) return finish('ورودی این کار گوشی کامل نشد. جزئیاتش را در یک پیام بنویس.')
+        if (!reject(failure))
+          return finish('ورودی این کار گوشی کامل نشد. جزئیاتش را در یک پیام بنویس.')
         record('rejected:' + trace.failures!.length)
         if (slice) return checkpoint(trace)
         continue
@@ -708,7 +744,9 @@ export async function runPersonal(
     if (reply.action === 'describe' && entry) {
       const key = 'describe:' + reply.target
       if (seen.has(key))
-        return receipts.length ? finish() : panel('تعریف ابزار تغییری نکرد. ورودی موردنیاز را بررسی کن.')
+        return receipts.length
+          ? finish()
+          : panel('تعریف ابزار تغییری نکرد. ورودی موردنیاز را بررسی کن.')
       record(key)
       await activity?.start('tool', reply.progress, 'بررسی ورودی‌های ابزار')
       trace.detail = {
@@ -855,7 +893,10 @@ export async function runPersonal(
         link.name,
         link.url,
         { tools: names },
-        { key: 'mcp.bulk', args: { id: link.id, mode, scope, tools: names, revision: state.revision } },
+        {
+          key: 'mcp.bulk',
+          args: { id: link.id, mode, scope, tools: names, revision: state.revision },
+        },
         {
           auto: mode === 'auto',
           other: selected.filter((t) => !t.readOnly).length,
@@ -882,10 +923,16 @@ export async function runPersonal(
       )
     }
     if (link && Object.hasOwn(words, reply.action)) {
-      return review(words[reply.action as keyof typeof words] + ' اتصال', link.name, link.url, null, {
-        key: 'mcp.manage',
-        args: { action: reply.action, id: link.id, revision: state.revision },
-      })
+      return review(
+        words[reply.action as keyof typeof words] + ' اتصال',
+        link.name,
+        link.url,
+        null,
+        {
+          key: 'mcp.manage',
+          args: { action: reply.action, id: link.id, revision: state.revision },
+        },
+      )
     }
     return panel('این اتصال یا ابزار رو پیدا نکردم. فهرست اتصال‌ها رو بررسی کن.')
   }

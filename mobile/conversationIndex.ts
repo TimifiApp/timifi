@@ -1,5 +1,12 @@
+import { tr } from './locale.ts'
 import type { Job } from './net'
-export const buckets = ['امروز', 'دیروز', 'هفتهٔ گذشته', '۳۰ روز گذشته', 'قدیمی‌تر']
+export const buckets = [
+  tr('امروز'),
+  tr('دیروز'),
+  tr('هفتهٔ گذشته'),
+  tr('۳۰ روز گذشته'),
+  tr('قدیمی‌تر'),
+]
 function normalize(value: string) {
   return value
     .normalize('NFKC')
@@ -22,9 +29,10 @@ export function threadTitle(thread: Job[]) {
   if (chosen?.roomTitle) return chosen.roomTitle
   const first =
     thread.find(
-      (j) => !j.output?.notification && !/^(سلام|درود|hi|hello|خوبی)[!؟.\s]*$/iu.test(j.input.trim()),
+      (j) =>
+        !j.output?.notification && !/^(سلام|درود|hi|hello|خوبی)[!؟.\s]*$/iu.test(j.input.trim()),
     ) || thread[0]
-  return (first && plain(first.input).slice(0, 72)) || 'گفتگوی تازه'
+  return (first && plain(first.input).slice(0, 72)) || tr('گفتگوی تازه')
 }
 export function conversationIndex(jobs: Job[], query: string, now = Date.now()) {
   const groups = new Map<string, Job[]>()
@@ -44,7 +52,8 @@ export function conversationIndex(jobs: Job[], query: string, now = Date.now()) 
     let preview = plain(last.output?.text || last.input)
     if (needle) {
       const hit = thread.find(
-        (j) => normalize(j.input).includes(needle) || normalize(j.output?.text || '').includes(needle),
+        (j) =>
+          normalize(j.input).includes(needle) || normalize(j.output?.text || '').includes(needle),
       )
       if (!hit && !normalize(title).includes(needle)) continue
       if (hit)
@@ -66,6 +75,7 @@ export function conversationIndex(jobs: Job[], query: string, now = Date.now()) 
     })
   }
   return list.sort(
-    (a, b) => Number(b.folder === 'pinned') - Number(a.folder === 'pinned') || b.created - a.created,
+    (a, b) =>
+      Number(b.folder === 'pinned') - Number(a.folder === 'pinned') || b.created - a.created,
   )
 }

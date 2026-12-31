@@ -1,15 +1,16 @@
+import { tr } from './locale.ts'
 import { beat, ease, pivot } from './companionMotion'
 import React from 'react'
 import Svg, { Path, G, Circle, Rect } from 'react-native-svg'
 export const companions = {
-  timifi: 'تیمیفی',
-  robot: 'تیمو',
-  orbit: 'مدار',
-  spark: 'درخشش',
-  pixel: 'پیکسل',
-  echo: 'اکو',
-  nova: 'نوا',
-  pilot: 'خلبان',
+  timifi: tr('تیمیفی'),
+  robot: tr('تیمو'),
+  orbit: tr('مدار'),
+  spark: tr('درخشش'),
+  pixel: tr('پیکسل'),
+  echo: tr('اکو'),
+  nova: tr('نوا'),
+  pilot: tr('خلبان'),
 } as const
 export type CompanionId = keyof typeof companions
 export const avatarIds = Object.keys(companions) as CompanionId[]
@@ -110,7 +111,14 @@ export function Companion({
           x = 28 * Math.cos(angle),
           depth = Math.sin(angle)
         const moon = (
-          <Circle cx={x} cy={depth * 12} r={4.7 + depth} stroke={white} strokeWidth={1.8} fill={color} />
+          <Circle
+            cx={x}
+            cy={depth * 12}
+            r={4.7 + depth}
+            stroke={white}
+            strokeWidth={1.8}
+            fill={color}
+          />
         )
         return (
           <G transform={'translate(32 ' + (33 - 3 * beat(t, 0, 0.52, 1)) + ')'}>
@@ -164,7 +172,10 @@ export function Companion({
         const wave = Math.round(3 * (jump + 0.48 * beat(step, 0.75, 0.85, 1))) * 4
         return (
           <G transform={'translate(0 ' + (-Math.round(jump * 10) + Math.round(squash * 4)) + ')'}>
-            <Path fill={color} d="M14 17h36v6h6v22h-7v6H15v-6H8V23h6zM17 50h9v6h-9zM38 50h9v6h-9z" />
+            <Path
+              fill={color}
+              d="M14 17h36v6h6v22h-7v6H15v-6H8V23h6zM17 50h9v6h-9zM38 50h9v6h-9z"
+            />
             <Path
               fill={color}
               transform={'translate(0 ' + -wave + ')'}
@@ -186,7 +197,8 @@ export function Companion({
             <Rect x={13.5} y={21} width={37} height={31} rx={13} fill={color} />
             <Path {...line} strokeWidth={6.8} d="M6 32v9M58 32v9" />
             {[0, 1, 2, 3, 4].map((i) => {
-              const amp = 1.5 + (i === 2 ? 7 : 5) * (0.5 + 0.5 * Math.sin(turn * (t * 3.5 - i * 0.24)))
+              const amp =
+                1.5 + (i === 2 ? 7 : 5) * (0.5 + 0.5 * Math.sin(turn * (t * 3.5 - i * 0.24)))
               const open = i === 1 || i === 3
               const h = (open ? 3 : 0) * (1 - sound) + amp * sound
               return (
@@ -218,7 +230,9 @@ export function Companion({
         return (
           <>
             <G
-              transform={'translate(0 ' + (3 * puff - 2 * smile) + ') rotate(' + -7 * smile + ' 28 40)'}
+              transform={
+                'translate(0 ' + (3 * puff - 2 * smile) + ') rotate(' + -7 * smile + ' 28 40)'
+              }
             >
               <Path
                 fill={color}

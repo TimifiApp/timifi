@@ -28,7 +28,7 @@ export async function deliver(
   list: () => Parcel[],
   post: (p: Parcel) => Promise<Job>,
   on: Events,
-): Promise<'empty' | 'offline' | 'busy' | 'signin'> {
+): Promise<'empty' | 'offline' | 'busy' | 'signin' | 'storage'> {
   for (;;) {
     const p = list().find((x) => !x.fault)
     if (!p) return 'empty'
@@ -41,6 +41,8 @@ export async function deliver(
       if (status === 429 || status >= 500) return 'busy'
       on.refused(p, message)
     }
+    // Disk full, failed rename or concurrent delivery. Don't hot-loop on the same parcel.
+    if (list().some((item) => item.id === p.id && !item.fault)) return 'storage'
   }
 }
 // Waiting messages are shown in their conversation like any other, with their own state.

@@ -1,3 +1,4 @@
+import { tr, uiDir, uiEnd } from './locale.ts'
 import { DataTable } from './DataTable'
 import { Review } from './Review'
 import { reviewBlock } from './permissionRules'
@@ -40,11 +41,23 @@ function Entry({
     return (
       <View style={s.row}>
         <T style={{ flex: 1 }}>{f.label}</T>
-        <Btn round icon="minus" label="کم کردن" disabled={n <= 1} go={() => set(String(n - 1))} />
+        <Btn
+          round
+          icon="minus"
+          label={tr('کم کردن')}
+          disabled={n <= 1}
+          go={() => set(String(n - 1))}
+        />
         <T bold style={{ minWidth: 24, textAlign: 'center' }}>
           {fa(n)}
         </T>
-        <Btn round icon="plus" label="زیاد کردن" disabled={n >= max} go={() => set(String(n + 1))} />
+        <Btn
+          round
+          icon="plus"
+          label={tr('زیاد کردن')}
+          disabled={n >= max}
+          go={() => set(String(n + 1))}
+        />
       </View>
     )
   }
@@ -53,7 +66,7 @@ function Entry({
     <View style={{ gap: 5 }}>
       <T bold style={{ fontSize: 14 }}>
         {f.label}
-        {f.optional ? ' (اختیاری)' : ''}
+        {f.optional ? tr(' (اختیاری)') : ''}
       </T>
       {f.kind === 'choice' ? (
         <View style={[s.row, { flexWrap: 'wrap' }]}>
@@ -105,7 +118,8 @@ function Items({
   const [q, query] = useState(''),
     [item, select] = useState<Item | null>(null),
     [values, fill] = useState<string[]>([])
-  const normalize = (x: string) => digits(x).replace(/[\s‌]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک')
+  const normalize = (x: string) =>
+    digits(x).replace(/[\s‌]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک')
   const list = items.filter((i) =>
     normalize([i.id, i.title, ...i.details].join(' ')).includes(normalize(q)),
   )
@@ -136,7 +150,7 @@ function Items({
                 paddingHorizontal: 0,
                 paddingVertical: 6,
                 fontSize: 14,
-                writingDirection: 'rtl',
+                writingDirection: uiDir,
                 backgroundColor: 'transparent',
               },
             ]}
@@ -148,7 +162,7 @@ function Items({
           />
         </View>
       )}
-      {!list.length && <T style={s.sub}>{empty || 'موردی پیدا نشد.'}</T>}
+      {!list.length && <T style={s.sub}>{empty || tr('موردی پیدا نشد.')}</T>}
       {list.map((i, n) => {
         const open = !!action && i.left !== 0
         return (
@@ -194,9 +208,9 @@ function Items({
             />
           ))}
           <Btn
-            label="ادامه و بازبینی"
+            label={tr('ادامه و بازبینی')}
             primary
-            style={{ alignSelf: 'flex-end' }}
+            style={{ alignSelf: uiEnd }}
             icon="back"
             disabled={disabled || !action.fields.every((f, k) => complete(f, values[k]))}
             go={() => {
@@ -250,7 +264,7 @@ function Chart({ points, unit }: { points: { label: string; value: number }[]; u
   return (
     <View style={{ gap: 8 }} onLayout={(e) => width(e.nativeEvent.layout.width)}>
       {asGrid ? (
-        <Grid headers={['عنوان', unit]} rows={points.map((x) => [x.label, String(x.value)])} />
+        <Grid headers={[tr('عنوان'), unit]} rows={points.map((x) => [x.label, String(x.value)])} />
       ) : (
         <ScrollView horizontal contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
           <View style={[s.row, { gap: 0, alignItems: 'flex-end', height: 150 }]}>
@@ -280,30 +294,44 @@ function Chart({ points, unit }: { points: { label: string; value: number }[]; u
         </ScrollView>
       )}
       <Btn
-        label={asGrid ? 'نمودار' : 'نمایش جدول'}
+        label={asGrid ? tr('نمودار') : tr('نمایش جدول')}
         icon={asGrid ? 'chart' : 'report'}
-        style={{ alignSelf: 'center', minHeight: 36, borderWidth: 0, backgroundColor: 'transparent' }}
+        style={{
+          alignSelf: 'center',
+          minHeight: 36,
+          borderWidth: 0,
+          backgroundColor: 'transparent',
+        }}
         go={() => toggle(!asGrid)}
       />
     </View>
   )
 }
-function Form({ fields, send, disabled }: { fields: Field[]; send: Props['send']; disabled: boolean }) {
+function Form({
+  fields,
+  send,
+  disabled,
+}: {
+  fields: Field[]
+  send: Props['send']
+  disabled: boolean
+}) {
   const [values, fill] = useState<string[]>(fields.map(() => '')),
     [sent, mark] = useState(false)
-  const set = (index: number, value: string) => fill((a) => a.map((v, i) => (i === index ? value : v)))
-  if (sent) return <Notice tone="ok" text="اطلاعات فرستاده شد." />
+  const set = (index: number, value: string) =>
+    fill((a) => a.map((v, i) => (i === index ? value : v)))
+  if (sent) return <Notice tone="ok" text={tr('اطلاعات فرستاده شد.')} />
   return (
     <View style={{ gap: 12 }}>
       {fields.map((f, i) => (
         <Entry key={i} field={f} value={values[i]} set={(v) => set(i, v)} />
       ))}
-      <T style={s.sub}>رمز و کد ورود را در گفتگو ننویس.</T>
+      <T style={s.sub}>{tr('رمز و کد ورود را در گفتگو ننویس.')}</T>
       <Btn
         primary
-        label="ارسال پاسخ"
+        label={tr('ارسال پاسخ')}
         icon="send"
-        style={{ alignSelf: 'flex-end' }}
+        style={{ alignSelf: uiEnd }}
         disabled={disabled || !fields.every((f, i) => complete(f, values[i]))}
         go={() => {
           mark(true)
@@ -329,8 +357,8 @@ function Deadline({ until }: { until: number }) {
   return (
     <T style={[s.sub, { fontSize: 12 }]}>
       {left
-        ? 'مهلت تأیید ' + fa(Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'))
-        : 'مهلت تأیید تمام شد. درخواست را دوباره بفرست.'}
+        ? tr('مهلت تأیید ') + fa(Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'))
+        : tr('مهلت تأیید تمام شد. درخواست را دوباره بفرست.')}
     </T>
   )
 }
@@ -371,7 +399,8 @@ export function Cards({ job, disabled, send, decide }: Props) {
         if (b.type === 'items') return <Items key={i} {...b} disabled={disabled} send={send} />
         if (b.type === 'sources') return <Sources key={i} items={b.items} />
         if (b.type === 'table') return <Grid key={i} headers={b.headers} rows={b.rows} />
-        if (b.type === 'form') return <Form key={i} fields={b.fields} send={send} disabled={disabled} />
+        if (b.type === 'form')
+          return <Form key={i} fields={b.fields} send={send} disabled={disabled} />
         if (b.type === 'chart') return <Chart key={i} points={b.points} unit={b.unit} />
         if (b.type === 'metric')
           return (
@@ -427,11 +456,11 @@ export function Cards({ job, disabled, send, decide }: Props) {
                   <Btn
                     primary
                     disabled={disabled}
-                    label="تأیید و اجرا"
+                    label={tr('تأیید و اجرا')}
                     icon="check"
                     go={() => decide(job, true)}
                   />
-                  <Btn label="لغو" go={() => decide(job, false)} disabled={disabled} />
+                  <Btn label={tr('لغو')} go={() => decide(job, false)} disabled={disabled} />
                   {!!job.until && <Deadline until={job.until} />}
                 </View>
               )}
@@ -439,7 +468,7 @@ export function Cards({ job, disabled, send, decide }: Props) {
           )
         return (
           <T key={i} style={s.sub}>
-            برای این بخش، نسخهٔ تازهٔ اپ لازم است.
+            {tr('برای این بخش، نسخهٔ تازهٔ اپ لازم است.')}
           </T>
         )
       })}

@@ -1,3 +1,4 @@
+import { tr } from './locale.ts'
 import React, { useState, useContext } from 'react'
 import { View, Pressable } from 'react-native'
 import { Accent } from './identity'
@@ -57,7 +58,11 @@ export function BulkAccess({ link, query, filter, busy, error, back, save }: Pro
     else next.add(name)
     exclude(next)
   }
-  const action = active ? 'فعال‌سازی خودکار' : mode === 'off' ? 'خاموش کردن' : 'هر بار بپرس'
+  const action = active
+    ? tr('فعال‌سازی خودکار')
+    : mode === 'off'
+      ? tr('خاموش کردن')
+      : tr('هر بار بپرس')
   const saveChange = () =>
     save({
       action: 'bulk',
@@ -69,7 +74,7 @@ export function BulkAccess({ link, query, filter, busy, error, back, save }: Pro
     })
   return (
     <Pane
-      title="تغییر گروهی"
+      title={tr('تغییر گروهی')}
       back={back}
       busy={busy}
       error={error}
@@ -82,7 +87,7 @@ export function BulkAccess({ link, query, filter, busy, error, back, save }: Pro
                 accessibilityLiveRegion="polite"
                 style={[ui.hint, { color: amber, flex: 1, fontSize: 13, lineHeight: 21 }]}
               >
-                {fa(other)} ابزار ممکن است بدون تأیید تو اطلاعات را تغییر دهد یا حذف کند.
+                {fa(other)} {tr('ابزار ممکن است بدون تأیید تو اطلاعات را تغییر دهد یا حذف کند.')}
               </T>
             </View>
           )}
@@ -92,10 +97,10 @@ export function BulkAccess({ link, query, filter, busy, error, back, save }: Pro
             disabled={busy || count === 0}
             label={
               busy
-                ? 'در حال ذخیره…'
+                ? tr('در حال ذخیره…')
                 : !count
-                  ? 'تغییری انتخاب نشده'
-                  : action + ' · ' + fa(count) + ' ابزار'
+                  ? tr('تغییری انتخاب نشده')
+                  : action + ' · ' + fa(count) + tr(' ابزار')
             }
             go={saveChange}
           />
@@ -108,13 +113,15 @@ export function BulkAccess({ link, query, filter, busy, error, back, save }: Pro
           <T bold style={[ui.title, { flex: 1 }]}>
             {link.name}
           </T>
-          <T style={s.sub}>{fa(tools.length)} ابزار</T>
+          <T style={s.sub}>
+            {fa(tools.length)} {tr('ابزار')}
+          </T>
         </View>
         {query.trim() || filter !== 'all' ? (
           <T style={ui.hint}>
-            محدودهٔ انتخاب ·{' '}
+            {tr('محدودهٔ انتخاب ·')}{' '}
             {[
-              query.trim() && 'جست‌وجوی «' + query.trim() + '»',
+              query.trim() && tr('جست‌وجوی «') + query.trim() + '»',
               filter !== 'all' && permissions[filter].label,
             ]
               .filter(Boolean)
@@ -125,11 +132,11 @@ export function BulkAccess({ link, query, filter, busy, error, back, save }: Pro
       {read > 0 && read < tools.length && (
         <View style={ui.section}>
           <T bold style={ui.title}>
-            کدام ابزارها؟
+            {tr('کدام ابزارها؟')}
           </T>
           <Choice
-            label="گروه ابزارها"
-            labels={{ readOnly: 'فقط‌خواندنی', other: 'سایر ابزارها', all: 'همه' }}
+            label={tr('گروه ابزارها')}
+            labels={{ readOnly: tr('فقط‌خواندنی'), other: tr('سایر ابزارها'), all: tr('همه') }}
             disabled={busy}
             value={scope}
             change={(v) => {
@@ -142,11 +149,11 @@ export function BulkAccess({ link, query, filter, busy, error, back, save }: Pro
       )}
       <View style={ui.section}>
         <T bold style={ui.title}>
-          دسترسی جدید
+          {tr('دسترسی جدید')}
         </T>
         <Choice
-          label="دسترسی جدید"
-          labels={{ auto: 'اجرای خودکار', ask: 'هر بار بپرس', off: 'خاموش' }}
+          label={tr('دسترسی جدید')}
+          labels={{ auto: tr('اجرای خودکار'), ask: tr('هر بار بپرس'), off: tr('خاموش') }}
           disabled={busy}
           value={mode}
           change={(v) => {
@@ -157,23 +164,27 @@ export function BulkAccess({ link, query, filter, busy, error, back, save }: Pro
         />
         <T style={ui.hint}>
           {active
-            ? 'ابزارهای انتخاب‌شده بدون پرسیدن اجرا می‌شوند.'
+            ? tr('ابزارهای انتخاب‌شده بدون پرسیدن اجرا می‌شوند.')
             : mode === 'ask'
-              ? 'دستیار قبل از هر اجرا در گفتگو اجازه می‌گیرد.'
-              : 'دستیار دیگر به ابزارهای انتخاب‌شده دسترسی ندارد.'}
+              ? tr('دستیار قبل از هر اجرا در گفتگو اجازه می‌گیرد.')
+              : tr('دستیار دیگر به ابزارهای انتخاب‌شده دسترسی ندارد.')}
         </T>
         {hidden > 0 && mode !== 'off' && (
           <Pressable
             accessibilityRole="checkbox"
             accessibilityState={{ checked: includeOff }}
-            accessibilityLabel="ابزارهای خاموش هم فعال شوند"
+            accessibilityLabel={tr('ابزارهای خاموش هم فعال شوند')}
             disabled={busy}
-            style={[s.row, { padding: 12, backgroundColor: muted, borderRadius: 14, minHeight: 48 }]}
+            style={[
+              s.row,
+              { padding: 12, backgroundColor: muted, borderRadius: 14, minHeight: 48 },
+            ]}
             onPress={() => include(!includeOff)}
           >
             <Box checked={includeOff} />
             <T style={{ flex: 1, fontSize: 14, lineHeight: 23 }}>
-              ابزارهای خاموش هم فعال شوند ({fa(hidden)})
+              {tr('ابزارهای خاموش هم فعال شوند (')}
+              {fa(hidden)})
             </T>
           </Pressable>
         )}
@@ -182,7 +193,9 @@ export function BulkAccess({ link, query, filter, busy, error, back, save }: Pro
         <View style={{ gap: 9 }}>
           <View style={s.row}>
             <T bold style={[ui.title, { flex: 1 }]}>
-              پیش‌نمایش · {fa(count)} از {fa(candidates.length)}
+              {tr('پیش‌نمایش · ')}
+              {fa(count)} {tr('از ')}
+              {fa(candidates.length)}
             </T>
             <Pressable
               accessibilityRole="button"
@@ -193,7 +206,7 @@ export function BulkAccess({ link, query, filter, busy, error, back, save }: Pro
               style={{ minHeight: 44, justifyContent: 'center' }}
             >
               <T style={{ fontSize: 14, color: accent }}>
-                {count === candidates.length ? 'لغو انتخاب همه' : 'انتخاب همه'}
+                {count === candidates.length ? tr('لغو انتخاب همه') : tr('انتخاب همه')}
               </T>
             </Pressable>
           </View>
@@ -226,7 +239,7 @@ export function BulkAccess({ link, query, filter, busy, error, back, save }: Pro
                       {t.name}
                     </T>
                     <T style={[s.sub, { lineHeight: 21 }]}>
-                      {current} · {t.readOnly ? 'فقط‌خواندنی' : 'احتمال تغییر اطلاعات'}
+                      {current} · {t.readOnly ? tr('فقط‌خواندنی') : tr('احتمال تغییر اطلاعات')}
                     </T>
                   </View>
                 </Pressable>
@@ -237,8 +250,8 @@ export function BulkAccess({ link, query, filter, busy, error, back, save }: Pro
       ) : (
         <T style={[ui.hint, { textAlign: 'center' }]}>
           {hidden && !includeOff && mode !== 'off'
-            ? 'در این گروه فقط ابزارهای خاموش قابل تغییرند.'
-            : 'همهٔ ابزارهای این گروه از قبل همین دسترسی را دارند.'}
+            ? tr('در این گروه فقط ابزارهای خاموش قابل تغییرند.')
+            : tr('همهٔ ابزارهای این گروه از قبل همین دسترسی را دارند.')}
         </T>
       )}
     </Pane>

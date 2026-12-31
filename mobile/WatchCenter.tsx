@@ -1,3 +1,4 @@
+import { tr, uiLocale } from './locale.ts'
 import React, { useContext, useState, useEffect, useRef } from 'react'
 import { AppState, Platform, View, Pressable } from 'react-native'
 import { Accent } from './identity'
@@ -9,11 +10,15 @@ import type { WatchItem as Item } from './activity'
 type Info = { key: string | null; items: Item[]; subscribed: boolean }
 const web = Platform.OS === 'web'
 const supports = () =>
-  web && typeof Notification !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window
-const welcome =
-  'در چت بگو چه چیزی رو پیگیری کنم و چه زمانی خبرت کنم. بررسی حتی با بسته بودن برنامه ادامه داره.'
+  web &&
+  typeof Notification !== 'undefined' &&
+  'serviceWorker' in navigator &&
+  'PushManager' in window
+const welcome = tr(
+  'در چت بگو چه چیزی رو پیگیری کنم و چه زمانی خبرت کنم. بررسی حتی با بسته بودن برنامه ادامه داره.',
+)
 const clock = (v: number) =>
-  new Date(v).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })
+  new Date(v).toLocaleTimeString(uiLocale, { hour: '2-digit', minute: '2-digit' })
 type Props = {
   token: string
   disabled: boolean
@@ -69,7 +74,7 @@ export function WatchCenter({
       if (explicit) fail('')
       return value
     } catch {
-      if (explicit) fail('فهرست پیگیری‌ها به‌روز نشد. دوباره امتحان کن.')
+      if (explicit) fail(tr('فهرست پیگیری‌ها به‌روز نشد. دوباره امتحان کن.'))
     }
   }
   async function view(item: Item) {
@@ -81,7 +86,7 @@ export function WatchCenter({
       await update()
     } catch {
       callback.current.toggle(true)
-      fail('گفتگو باز نشد. دوباره امتحان کن.')
+      fail(tr('گفتگو باز نشد. دوباره امتحان کن.'))
     } finally {
       lock(false)
     }
@@ -147,7 +152,7 @@ export function WatchCenter({
     fail('')
     try {
       if (!pushOn && (await Notification.requestPermission()) !== 'granted') {
-        fail('اجازهٔ اعلان این سایت را از تنظیمات مرورگر فعال کن.')
+        fail(tr('اجازهٔ اعلان این سایت را از تنظیمات مرورگر فعال کن.'))
         return
       }
       const registration = await navigator.serviceWorker.register('/personal/alerts.js', {
@@ -176,7 +181,9 @@ export function WatchCenter({
       await update()
     } catch (e) {
       fail(
-        e instanceof NetworkError ? e.message : 'اعلان مرورگر فعال نشد. اتصال و مجوز اعلان را بررسی کن.',
+        e instanceof NetworkError
+          ? e.message
+          : tr('اعلان مرورگر فعال نشد. اتصال و مجوز اعلان را بررسی کن.'),
       )
     } finally {
       lock(false)
@@ -190,7 +197,7 @@ export function WatchCenter({
       await api('watches', token, { id: item.id, action: 'cancel' })
       await update(true)
     } catch {
-      fail('توقف ثبت نشد. دوباره امتحان کن.')
+      fail(tr('توقف ثبت نشد. دوباره امتحان کن.'))
     } finally {
       lock(false)
     }
@@ -201,7 +208,7 @@ export function WatchCenter({
         <Btn
           round
           icon="bell"
-          label={'پیگیری‌ها' + (badge ? ' · ' + fa(badge) : '')}
+          label={tr('پیگیری‌ها') + (badge ? ' · ' + fa(badge) : '')}
           disabled={disabled}
           go={() => toggle(true)}
           style={{ width: 42, height: 44 }}
@@ -226,7 +233,7 @@ export function WatchCenter({
         )}
       </View>
       {open && (
-        <Sheet title="پیگیری‌ها" close={() => toggle(false)}>
+        <Sheet title={tr('پیگیری‌ها')} close={() => toggle(false)}>
           {!!error && <Notice body={error} color={red} />}
           {info?.items.map((item) => (
             <Surface key={item.id}>
@@ -237,10 +244,10 @@ export function WatchCenter({
                     <T bold>{item.service}</T>
                     <T style={[s.sub, { color: item.active ? amber : ok }]}>
                       {item.active
-                        ? 'در حال پیگیری · تا ' + clock(item.until)
+                        ? tr('در حال پیگیری · تا ') + clock(item.until)
                         : item.seen
-                          ? 'دیده شده'
-                          : 'نتیجهٔ جدید'}{' '}
+                          ? tr('دیده شده')
+                          : tr('نتیجهٔ جدید')}{' '}
                       · {clock(item.changed)}
                     </T>
                   </View>
@@ -250,28 +257,34 @@ export function WatchCenter({
                 </T>
                 <View style={s.row}>
                   <Btn
-                    label={item.active ? 'مشاهدهٔ گفتگو' : 'مشاهدهٔ نتیجه'}
+                    label={item.active ? tr('مشاهدهٔ گفتگو') : tr('مشاهدهٔ نتیجه')}
                     primary={!item.active && !item.seen}
                     disabled={busy}
                     style={{ flex: 1 }}
                     go={() => view(item)}
                   />
                   {item.active && (
-                    <Btn label="توقف" icon="stop" color={red} disabled={busy} go={() => cancel(item)} />
+                    <Btn
+                      label={tr('توقف')}
+                      icon="stop"
+                      color={red}
+                      disabled={busy}
+                      go={() => cancel(item)}
+                    />
                   )}
                 </View>
               </View>
             </Surface>
           ))}
           {info && !info.items.length && (
-            <Notice icon="clock" title="هنوز پیگیری نداری" body={welcome} />
+            <Notice icon="clock" title={tr('هنوز پیگیری نداری')} body={welcome} />
           )}
           <View style={[s.row, { paddingVertical: 5 }]}>
             <T bold style={[ui.title, { flex: 1 }]}>
-              اعلان این دستگاه
+              {tr('اعلان این دستگاه')}
             </T>
             <Pressable
-              accessibilityLabel="به‌روزرسانی"
+              accessibilityLabel={tr('به‌روزرسانی')}
               accessibilityRole="button"
               disabled={loading}
               onPress={async () => {
@@ -286,7 +299,7 @@ export function WatchCenter({
           </View>
           {supports() && info?.key ? (
             <Btn
-              label={pushOn ? 'خاموش کردن اعلان مرورگر' : 'فعال کردن اعلان مرورگر'}
+              label={pushOn ? tr('خاموش کردن اعلان مرورگر') : tr('فعال کردن اعلان مرورگر')}
               primary={!pushOn}
               icon="bell"
               disabled={busy}
@@ -295,8 +308,12 @@ export function WatchCenter({
           ) : (
             <T style={ui.hint}>
               {web
-                ? 'برای اعلان بیرون از برنامه از مرورگر سازگار استفاده کن. روی آیفون، تیمیفی را به صفحهٔ اصلی اضافه و از همان‌جا باز کن.'
-                : 'در این نسخه نتیجه در گفتگو می‌آید. برای اعلان بیرون از برنامه، نسخهٔ وب را روی گوشی فعال کن.'}
+                ? tr(
+                    'برای اعلان بیرون از برنامه از مرورگر سازگار استفاده کن. روی آیفون، تیمیفی را به صفحهٔ اصلی اضافه و از همان‌جا باز کن.',
+                  )
+                : tr(
+                    'در این نسخه نتیجه در گفتگو می‌آید. برای اعلان بیرون از برنامه، نسخهٔ وب را روی گوشی فعال کن.',
+                  )}
             </T>
           )}
         </Sheet>

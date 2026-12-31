@@ -1,10 +1,10 @@
 # Timifi
 
-[فارسی](README.md)
+[فارسی](README.md) · [Website](https://timifi.ir/en/) · [AGPLv3](LICENSE)
 
-**An open source AI assistant with a Persian interface that gets work done with your own tools.**
+**An open source AI assistant with English and Persian interfaces that gets work done with your own tools.**
 
-Timifi is a chat app for Android, iOS and the web. It connects to your services over [MCP](https://modelcontextprotocol.io), reads reports, shows lists and charts, and asks for approval before it changes anything. The server and the data stay with you.
+Timifi is a chat app for Android, iOS and the web. It connects to your services over [MCP](https://modelcontextprotocol.io), reads reports, shows lists and charts, and follows your per-tool approval settings. The server and the data stay with you.
 
 ![Four screens of the app: start, booking approval, chart and a second organization](docs/images/app.png)
 
@@ -66,3 +66,7 @@ Timifi is under active development and has no stable release. Settings and the A
 The code is available under [AGPL-3.0](LICENSE). You may run, change and share it. If you let others use a modified version over a network, you must also offer them its source code.
 
 The license does not grant rights to the name "Timifi / تیمیفی" or its logo. The artwork is in `mobile/*.png`, `mobile/public/*.png` and `site/public/brand/`. Use your own name and icon when you publish your own version. The website font has its own license.
+
+## Language and device features
+
+The interface starts in Persian for Tehran and Kabul time zones and English elsewhere. Override it on the sign-in screen or in Settings → My account. Reply language is independent. Voice transcription depends on the speech model you configure. Native phone tools require an installed personal Android build. Automatic listening is opt-in. Phone calls and SMS require confirmation.

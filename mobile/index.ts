@@ -1,3 +1,5 @@
+import './boot'
+import { uiLang, isFa } from './locale.ts'
 import { registerRootComponent } from 'expo'
 import { AppRegistry } from 'react-native'
 import './background'
@@ -5,7 +7,10 @@ import App from './App'
 import { AssistPanel } from './AssistPanel'
 import { assistReady } from './assist'
 if (typeof document !== 'undefined') {
-  document.documentElement.lang = 'fa'
+  document.documentElement.lang = uiLang
+  document.title = isFa ? 'تیمیفی' : 'Timifi'
+  // RN Web already mirrors explicit rows. Only text inherits the writing direction.
+  document.documentElement.dir = 'ltr'
   // Mobile browsers can leave the layout viewport behind the on-screen keyboard.
   const root = document.getElementById('root')
   const viewport = window.visualViewport

@@ -1,3 +1,4 @@
+import { tr, uiDir } from './locale.ts'
 import React, { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { Platform, TextInput, View } from 'react-native'
 import { Accent } from './identity'
@@ -31,7 +32,7 @@ export function MessageField({
   const accent = useContext(Accent)
   const ref = useRef<React.ComponentRef<typeof TextInput>>(null)
   const [height, resize] = useState(46)
-  const dir = rtl(value) ? 'rtl' : 'ltr'
+  const dir = !value ? uiDir : rtl(value) ? 'rtl' : 'ltr'
   const submit = () => {
     if (!disabled && (ready || value.trim())) send()
   }
@@ -75,12 +76,12 @@ export function MessageField({
     <TextInput
       ref={ref}
       value={value}
-      accessibilityLabel="متن پیام"
+      accessibilityLabel={tr('متن پیام')}
       multiline
       numberOfLines={web ? 1 : undefined}
       maxLength={limit}
       onChangeText={change}
-      placeholder={ready ? 'دربارهٔ پیوست بپرس…' : placeholder || 'پیامت رو بنویس…'}
+      placeholder={ready ? tr('دربارهٔ پیوست بپرس…') : placeholder || tr('پیامت رو بنویس…')}
       placeholderTextColor={dim}
       onFocus={() => focus?.(true)}
       onBlur={() => focus?.(false)}
@@ -163,7 +164,7 @@ export function Composer(props: InputProps & { dictate: () => void; attach?: Att
         <Btn
           round
           primary
-          label={hasText ? 'ارسال' : 'پیام صوتی'}
+          label={hasText ? tr('ارسال') : tr('پیام صوتی')}
           icon={hasText ? 'send' : 'mic'}
           disabled={props.disabled || loading}
           go={hasText ? props.send : props.dictate}

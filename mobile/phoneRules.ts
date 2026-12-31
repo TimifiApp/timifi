@@ -11,18 +11,30 @@ export type PhoneBlock = {
 }
 export type Outcome = { ok: boolean; result: string }
 export const failed = (error: string): Outcome => ({ ok: false, result: JSON.stringify({ error }) })
-export function phoneBlock(job: Job): PhoneBlock | undefined {
-  if (job.status !== 'review' || job.version !== job.until || job.version <= 1) return
+export function phoneBlock(job: Job, now = Date.now()): PhoneBlock | undefined {
+  if (
+    job.status !== 'review' ||
+    job.version !== job.until ||
+    job.version <= now ||
+    job.version <= 1
+  )
+    return
   return job.output?.blocks?.find((b) => b.type === 'phone')
 }
 type Records = Record<string, Outcome | null>
 // A call or an SMS must never happen twice. The step is written down before it starts, so a
 // lost connection sends the same result again and a closed app does not start it again.
-export function onlyOnce(read: () => Records, write: (r: Records) => boolean) {
+export function onlyOnce(read: () => Records, write: (r: Records) => boolean, now = Date.now) {
   const running = new Map<string, Promise<Outcome>>()
   const note = (key: string, value: Outcome | null) => {
     const { [key]: _, ...rest } = read()
-    return write(Object.fromEntries([...Object.entries(rest).slice(-19), [key, value]]))
+    // The version is a server deadline. Do not evict a live step because a
+    // different conversation used the phone. Expired steps cannot be executed.
+    const live = Object.entries(rest).filter(([id]) => {
+      const deadline = Number(id.slice(id.lastIndexOf(':') + 1))
+      return !Number.isFinite(deadline) || deadline > now()
+    })
+    return write(Object.fromEntries([...live, [key, value]]))
   }
   return (key: string, execute: () => Promise<Outcome>) => {
     const known = running.get(key)

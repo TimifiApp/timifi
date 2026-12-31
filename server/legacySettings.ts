@@ -9,6 +9,9 @@ const grants: Record<string, string> = {
   sales: 'reports',
   clients: 'patients',
 }
+// Canonical names used before the icon redesign. Keep the original job partition.
+export const historyIcon = (icon: string) =>
+  Object.keys(icons).find((key) => icons[key] === icon) ?? icon
 function rename(o: any, from: string, to: string) {
   if (o && Object.hasOwn(o, from) && !Object.hasOwn(o, to)) {
     o[to] = o[from]
@@ -54,7 +57,18 @@ function demonstration(s: any, profile: any) {
     servers: profile.servers.map((n: string) => (n === 'sample' ? 'sample_clinic' : n)),
     shortcuts: [...shortcuts, ...profile.shortcuts.filter((x: any) => !x.sample)].slice(0, 8),
   })
-  for (const group of [s.plans, s.roles])
-    for (const [name, caps] of Object.entries(group as Record<string, string[]>))
-      group[name] = [...new Set([...caps, ...caps.map((c) => grants[c]).filter(Boolean)])]
+  // Clone shared plans and roles for the sample accounts only.
+  for (const account of list(s.accounts)) {
+    if (s.profiles[account.profile] !== profile || account.organization !== before?.organization)
+      continue
+    for (const field of ['role', 'plan']) {
+      const group = s[field + 's']
+      const caps: string[] = group[account[field]]
+      if (!caps) continue
+      let n = 1
+      while (Object.hasOwn(group, 'example_' + n)) n++
+      account[field] = 'example_' + n
+      group[account[field]] = [...new Set([...caps, ...caps.map((c) => grants[c]).filter(Boolean)])]
+    }
+  }
 }

@@ -1,3 +1,4 @@
+import { tr, uiLang } from './locale.ts'
 import React, { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { T, Btn, s } from './kit'
@@ -82,7 +83,7 @@ export function GoogleButton({ token = '', complete }: GoogleProps) {
         shape: 'pill',
         theme: 'outline',
         size: 'large',
-        locale: 'fa',
+        locale: uiLang,
         width: Math.max(200, Math.min(320, node.clientWidth || window.innerWidth - 90)),
       })
       timer = setTimeout(() => {
@@ -109,11 +110,13 @@ export function GoogleButton({ token = '', complete }: GoogleProps) {
     >
       <div ref={ref} style={{ display: 'flex', justifyContent: 'center', width: '100%' }} />
       {mode === 'ready' && !token && (
-        <T style={[s.sub, { textAlign: 'center' }]}>با اولین ورود گوگل، حساب شخصی‌ات ساخته می‌شود.</T>
+        <T style={[s.sub, { textAlign: 'center' }]}>
+          {tr('با اولین ورود گوگل، حساب شخصی‌ات ساخته می‌شود.')}
+        </T>
       )}
       {mode === 'error' && (
         <Btn
-          label="تلاش دوباره برای ورود با گوگل"
+          label={tr('تلاش دوباره برای ورود با گوگل')}
           icon="retry"
           go={() => {
             show('hidden')

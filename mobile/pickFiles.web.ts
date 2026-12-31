@@ -1,22 +1,23 @@
+import { tr } from './locale.ts'
 import type { Upload } from './net'
 import type { Source } from './pickFiles'
 function encoded(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result).split(',')[1])
-    reader.onerror = () => reject(Error('فایل خوانده نشد.'))
+    reader.onerror = () => reject(Error(tr('فایل خوانده نشد.')))
     reader.readAsDataURL(file)
   })
 }
 export async function prepareLocal(files: File[], max: number) {
-  if (files.length > max) throw Error('برای هر پیام حداکثر ۳ پیوست انتخاب کن.')
+  if (files.length > max) throw Error(tr('برای هر پیام حداکثر ۳ پیوست انتخاب کن.'))
   const list: Upload[] = []
   for (const file of files) {
-    if (!file.size) throw Error('فایل خالی است.')
+    if (!file.size) throw Error(tr('فایل خالی است.'))
     if (file.type.startsWith('image/')) {
       if (!/^image\/(jpeg|png|webp|heic|heif|avif)$/i.test(file.type))
-        throw Error('عکس JPG، PNG یا WebP انتخاب کن.')
-      if (file.size > 20 * 1024 * 1024) throw Error('عکس کوچک‌تری انتخاب کن.')
+        throw Error(tr('عکس JPG، PNG یا WebP انتخاب کن.'))
+      if (file.size > 20 * 1024 * 1024) throw Error(tr('عکس کوچک‌تری انتخاب کن.'))
       const pic = new Image(),
         url = URL.createObjectURL(file)
       try {
@@ -40,12 +41,12 @@ export async function prepareLocal(files: File[], max: number) {
           preview: render(128, 0.63),
         })
       } catch {
-        throw Error('عکس باز نشد. یک عکس JPG یا PNG انتخاب کن.')
+        throw Error(tr('عکس باز نشد. یک عکس JPG یا PNG انتخاب کن.'))
       } finally {
         URL.revokeObjectURL(url)
       }
     } else {
-      if (file.size > 4194304) throw Error('حداکثر حجم ۴ مگابایت است.')
+      if (file.size > 4194304) throw Error(tr('حداکثر حجم ۴ مگابایت است.'))
       list.push({
         name: file.name,
         kind: /\.pdf$/i.test(file.name) ? 'pdf' : 'text',

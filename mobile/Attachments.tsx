@@ -1,3 +1,4 @@
+import { tr, uiRow } from './locale.ts'
 import React, { useContext, useState, useRef, useEffect } from 'react'
 import {
   View,
@@ -60,7 +61,7 @@ export function Chips({
         showsHorizontalScrollIndicator={false}
         keyboardShouldPersistTaps="always"
         contentContainerStyle={{
-          flexDirection: 'row-reverse',
+          flexDirection: uiRow,
           gap: compact ? 5 : 7,
           paddingVertical: compact ? 2 : 4,
           flexGrow: 1,
@@ -86,7 +87,7 @@ export function Chips({
             {f.preview ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={'پیش‌نمایش ' + f.name}
+                accessibilityLabel={tr('پیش‌نمایش ') + f.name}
                 hitSlop={compact ? { top: 5, bottom: 5, left: 1, right: 1 } : undefined}
                 onPress={() => preview(jpeg + ('data' in f ? f.data : f.preview))}
               >
@@ -141,8 +142,9 @@ export function Chips({
                     {f.name}
                   </T>
                   <T style={{ fontSize: 11, color: dim }}>
-                    {f.kind === 'pdf' ? 'PDF' : 'متن'} ·{' '}
-                    {fa(Math.ceil(('size' in f ? f.size : f.data.length * 0.75) / 1024))} کیلوبایت
+                    {f.kind === 'pdf' ? 'PDF' : tr('متن')} ·{' '}
+                    {fa(Math.ceil(('size' in f ? f.size : f.data.length * 0.75) / 1024))}{' '}
+                    {tr('کیلوبایت')}
                   </T>
                 </View>
               </>
@@ -150,7 +152,7 @@ export function Chips({
             {remove && (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={'حذف ' + f.name}
+                accessibilityLabel={tr('حذف ') + f.name}
                 hitSlop={compact ? { top: 7, bottom: 7, left: 4, right: 2 } : 6}
                 onPress={() => remove(i)}
                 style={{
@@ -170,7 +172,7 @@ export function Chips({
         <Modal transparent animationType="fade" onRequestClose={() => preview('')}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="بستن عکس"
+            accessibilityLabel={tr('بستن عکس')}
             onPress={() => preview('')}
             style={{
               flex: 1,
@@ -215,7 +217,7 @@ export function AttachMenu({
     show(undefined)
     if (a.disabled || loading) return
     if (a.files.length >= 3) {
-      a.error('در هر پیام حداکثر سه پیوست بفرست.')
+      a.error(tr('در هر پیام حداکثر سه پیوست بفرست.'))
       return
     }
     a.error('')
@@ -231,18 +233,18 @@ export function AttachMenu({
             f.name,
           )
         )
-          throw Error('یک PDF متنی، متن، جدول CSV یا فایل کد انتخاب کن.')
+          throw Error(tr('یک PDF متنی، متن، جدول CSV یا فایل کد انتخاب کن.'))
       }
       const next = [...a.files, ...files]
       if (next.length > 3 || fileLabels(next).reduce((sum, f) => sum + f.size, 0) > 4194304)
-        throw Error('حداکثر ۳ پیوست و در مجموع ۴ مگابایت بفرست.')
+        throw Error(tr('حداکثر ۳ پیوست و در مجموع ۴ مگابایت بفرست.'))
       a.change(next)
     } catch (e) {
       if (alive.current)
         a.error(
           e instanceof Error && /[\u0600-\u06ff]/.test(e.message)
             ? e.message
-            : 'پیوست آماده نشد. دوباره امتحان کن.',
+            : tr('پیوست آماده نشد. دوباره امتحان کن.'),
         )
     } finally {
       if (alive.current) wait(false)
@@ -311,7 +313,7 @@ export function AttachMenu({
         </View>
       ) : (
         <Btn
-          label="افزودن پیوست و ابزارها"
+          label={tr('افزودن پیوست و ابزارها')}
           icon="plus"
           round
           disabled={a.disabled}
@@ -332,10 +334,14 @@ export function AttachMenu({
       {!!position && (
         <Modal transparent visible animationType="fade" onRequestClose={() => show(undefined)}>
           <View
-            style={{ flex: 1, backgroundColor: mobile ? '#19213A45' : 'transparent', direction: 'ltr' }}
+            style={{
+              flex: 1,
+              backgroundColor: mobile ? '#19213A45' : 'transparent',
+              direction: 'ltr',
+            }}
           >
             <Pressable
-              accessibilityLabel="بستن منوی پیوست"
+              accessibilityLabel={tr('بستن منوی پیوست')}
               onPress={() => show(undefined)}
               style={StyleSheet.absoluteFill}
             />
@@ -361,9 +367,9 @@ export function AttachMenu({
               ]}
             >
               <ScrollView keyboardShouldPersistTaps="always" bounces={false}>
-                {row('photo', 'picture', 'انتخاب عکس', accent)}
-                {mobile && row('camera', 'camera', 'دوربین', '#157572')}
-                {row('file', 'document', 'انتخاب فایل', '#3370D0')}
+                {row('photo', 'picture', tr('انتخاب عکس'), accent)}
+                {mobile && row('camera', 'camera', tr('دوربین'), '#157572')}
+                {row('file', 'document', tr('انتخاب فایل'), '#3370D0')}
                 <T
                   style={{
                     color: dim,
@@ -373,12 +379,17 @@ export function AttachMenu({
                     lineHeight: 21,
                   }}
                 >
-                  PDF متنی، متن، CSV و کد · ۳ پیوست تا ۴ مگابایت
+                  {tr('PDF متنی، متن، CSV و کد · ۳ پیوست تا ۴ مگابایت')}
                 </T>
                 <View
-                  style={{ backgroundColor: edge, height: 1, marginHorizontal: 9, marginVertical: 4 }}
+                  style={{
+                    backgroundColor: edge,
+                    height: 1,
+                    marginHorizontal: 9,
+                    marginVertical: 4,
+                  }}
                 />
-                {row('browser', 'globe', 'مرورگر من', '#137B87')}
+                {row('browser', 'globe', tr('مرورگر من'), '#137B87')}
               </ScrollView>
             </View>
           </View>

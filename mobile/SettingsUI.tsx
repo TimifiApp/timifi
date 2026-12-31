@@ -1,3 +1,4 @@
+import { tr, uiAlign } from './locale.ts'
 import React, { useContext, useEffect, useRef } from 'react'
 import { View, Pressable, ScrollView, StyleSheet, Platform, ActivityIndicator } from 'react-native'
 import { T, Icon, dim, edge, ink, s } from './kit'
@@ -5,7 +6,7 @@ import { Accent } from './identity'
 
 export const Layout = React.createContext({
   desktop: false,
-  closeLabel: 'بستن تنظیمات',
+  closeLabel: tr('بستن تنظیمات'),
   pad: 19,
   close: () => {},
   navigateBack: { current: undefined as undefined | (() => void) },
@@ -206,7 +207,7 @@ export function Pane({
           },
         ]}
       >
-        {!!back && <SmallButton name="prev" label="برگشت" go={back} />}
+        {!!back && <SmallButton name="prev" label={tr('برگشت')} go={back} />}
         <T accessibilityRole="header" bold style={{ fontSize: desktop ? 21 : 18, flex: 1 }}>
           {title}
         </T>
@@ -280,7 +281,7 @@ export const ui = StyleSheet.create({
     fontFamily: 'Regular',
     fontSize: 16,
     color: ink,
-    textAlign: 'right',
+    textAlign: uiAlign,
     borderRadius: 15,
     borderWidth: 1,
     borderColor: edge,

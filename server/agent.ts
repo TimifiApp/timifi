@@ -107,12 +107,18 @@ function render(args: unknown, sources: Map<number, any>) {
     ...blocks.map((b) => {
       const data = sources.get(b.source)
       if (data === undefined)
-        throw new ToolError('SOURCE', 'Unknown source. Available: ' + [...sources.keys()].join(', '))
+        throw new ToolError(
+          'SOURCE',
+          'Unknown source. Available: ' + [...sources.keys()].join(', '),
+        )
       if (b.kind === 'chart') {
         const card = chart(data, b.x || '', b.y || '')
         const columns = card.type === 'table' && 'headers' in card ? card.headers! : []
         if (columns.length && ![b.x, b.y].every((k) => columns.includes(k || '')))
-          throw new ToolError('CHART', 'Chart needs x and y from these columns: ' + columns.join(', '))
+          throw new ToolError(
+            'CHART',
+            'Chart needs x and y from these columns: ' + columns.join(', '),
+          )
         return card
       }
       if (b.kind === 'table') return table(data)
@@ -137,7 +143,9 @@ function clean(u: string) {
   return x.href
 }
 function linksIn(text: string) {
-  return [...text.matchAll(/(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s<>"'،؛()]*)?/gi)]
+  return [
+    ...text.matchAll(/(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s<>"'،؛()]*)?/gi),
+  ]
     .map(([m]) => (/^https?:/i.test(m) ? m : 'https://' + m))
     .filter((m) => URL.canParse(m))
     .map(clean)
@@ -158,7 +166,9 @@ const failure = (e: unknown) =>
 // Earlier answers go back as speech with the data that was on screen, not as raw records.
 function past({ text, blocks }: Reply) {
   const cards = blocks.filter((b) => b.type !== 'sources')
-  return text + (cards.length ? '\n(Cards shown: ' + JSON.stringify(cards).slice(0, 3500) + ')' : '')
+  return (
+    text + (cards.length ? '\n(Cards shown: ' + JSON.stringify(cards).slice(0, 3500) + ')' : '')
+  )
 }
 async function complete(model: Model, body: object, signal: AbortSignal): Promise<any> {
   for (let attempt = 0; ; attempt++) {
@@ -194,6 +204,7 @@ async function chat(
   room: string,
   prompt: string,
   signal: AbortSignal,
+  slice?: import('./browser.ts').BrowserSlice,
 ): Promise<Reply> {
   const model = ctx.chat!,
     web = ctx.web
@@ -239,7 +250,7 @@ async function chat(
     function: {
       name: 'ask_fields',
       description:
-        'Ask for missing business details in a short Persian input form. Never ask for secrets or credentials. Send choices as options.',
+        'Ask for missing business details in a short input form matching the user’s language. Never ask for secrets or credentials. Send choices as options.',
       parameters: z.toJSONSchema(askFields) as any,
     },
   })
@@ -280,7 +291,8 @@ async function chat(
     const said = label(ctx, JSON.parse(h.payload)),
       reply = JSON.parse(h.output)
     for (const u of linksIn(said)) known.add(u)
-    for (const b of reply.blocks) if (b.type === 'sources') for (const x of b.items) known.add(x.url)
+    for (const b of reply.blocks)
+      if (b.type === 'sources') for (const x of b.items) known.add(x.url)
     messages.push({ role: 'user', content: said }, { role: 'assistant', content: past(reply) })
   }
   messages.push({ role: 'user', content: prompt })
@@ -317,6 +329,7 @@ async function chat(
   }
   let repeats = 0
   for (;;) {
+    await slice?.check()
     const msg = await complete(model, { messages, tools: defs, tool_choice: 'auto' }, signal)
     const calls = msg.tool_calls || []
     if (!Array.isArray(calls)) throw Error('MODEL')
@@ -335,6 +348,16 @@ async function chat(
     const closing = (key: string) =>
       ['display_results', 'ask_fields'].includes(key) ||
       tools.entries.get(key)?.policy.mode === 'confirm'
+    const reads = requests.filter(({ key }) => key && !closing(key))
+    if (reads.length) {
+      await slice?.check()
+      const webOnly = reads.every(({ key }) => key === 'web_open' || key === 'web_search')
+      await slice?.progress?.start(
+        webOnly ? 'search' : 'tool',
+        undefined,
+        webOnly ? 'جست‌وجو در وب' : 'اجرای ابزار',
+      )
+    }
     // Reads are independent and run together. Cards and proposals wait for their data.
     await Promise.all(
       requests.map(async ({ c, key, args }) => {
@@ -361,6 +384,10 @@ async function chat(
       }),
     )
     signal.throwIfAborted()
+    if (reads.length) {
+      const ok = reads.some(({ c }) => !(results.get(c.id) as { error?: unknown })?.error)
+      await slice?.progress?.end(ok ? 'پاسخ ابزار دریافت شد.' : 'نتیجهٔ قطعی دریافت نشد.')
+    }
     if (repeats > 2) return answer('این ابزار با همین ورودی بررسی شد و نتیجهٔ تازه‌ای نداشت.')
     const proposals = requests.filter((x) => tools.entries.get(x.key)?.policy.mode === 'confirm')
     for (const { c, key, args } of requests.filter((x) => closing(x.key)))
@@ -376,7 +403,11 @@ async function chat(
         results.set(c.id, { error: failure(e) })
       }
     for (const c of calls)
-      messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(results.get(c.id)) })
+      messages.push({
+        role: 'tool',
+        tool_call_id: c.id,
+        content: JSON.stringify(results.get(c.id)),
+      })
   }
 }
 export async function run(
@@ -410,7 +441,7 @@ export async function run(
       return await choose(ctx, tools, i, (key, args, rows) => proposal(ctx, tools, key, args, rows))
     if (shortcut?.run) return await open(ctx, tools, shortcut.id)
     if (!ctx.chat) return answer('مدل گفتگو هنوز فعال نشده. از میان‌برها استفاده کن.')
-    return await chat(ctx, tools, room, shortcut?.prompt || label(ctx, i), signal)
+    return await chat(ctx, tools, room, shortcut?.prompt || label(ctx, i), signal, slice)
   } finally {
     await tools.close()
   }

@@ -1,20 +1,21 @@
+import { tr } from './locale.ts'
 import type { Job, McpTool } from './net'
 export type Mode = McpTool['mode']
 export const permissions = {
   ask: {
-    label: 'هر بار بپرس',
+    label: tr('هر بار بپرس'),
     icon: 'shield',
-    hint: 'قبل از هر اجرا، درخواست تأیید را در گفتگو می‌بینی.',
+    hint: tr('قبل از هر اجرا، درخواست تأیید را در گفتگو می‌بینی.'),
   },
   auto: {
-    label: 'اجرای خودکار',
+    label: tr('اجرای خودکار'),
     icon: 'flash',
-    hint: 'دستیار بدون پرسیدن از تو این ابزار را اجرا می‌کند.',
+    hint: tr('دستیار بدون پرسیدن از تو این ابزار را اجرا می‌کند.'),
   },
   off: {
-    label: 'خاموش',
+    label: tr('خاموش'),
     icon: 'off',
-    hint: 'دستیار این ابزار را نمی‌بیند و نمی‌تواند از آن استفاده کند.',
+    hint: tr('دستیار این ابزار را نمی‌بیند و نمی‌تواند از آن استفاده کند.'),
   },
 } as const
 export const offeredModes: Mode[] = ['ask', 'auto', 'off']
@@ -54,7 +55,8 @@ export function filterTools(tools: McpTool[], query: string, mode: Mode | 'all')
   const q = normalize(query)
   return tools.filter(
     (t) =>
-      (mode === 'all' || t.mode === mode) && (!q || normalize(t.name + ' ' + t.description).includes(q)),
+      (mode === 'all' || t.mode === mode) &&
+      (!q || normalize(t.name + ' ' + t.description).includes(q)),
   )
 }
 export function reviewBlock(job: Job) {
@@ -62,7 +64,9 @@ export function reviewBlock(job: Job) {
   if (!block) return
   // Each step in a chain has its own approval version.
   if (block.browser || block.scoped)
-    return job.status === 'review' && job.version === job.until && job.version > 1 ? block : undefined
+    return job.status === 'review' && job.version === job.until && job.version > 1
+      ? block
+      : undefined
   return job.version === 1 ? block : undefined
 }
 export function outstanding(jobs: Job[], now: number) {

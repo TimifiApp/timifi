@@ -1,3 +1,4 @@
+import { tr, uiLocale } from './locale.ts'
 import React, { useState, useContext, useEffect } from 'react'
 import { View, Image, TextInput, Pressable, ActivityIndicator } from 'react-native'
 import { Accent } from './identity'
@@ -46,7 +47,7 @@ export function Access({ token, back, logout }: Props) {
         await load().catch(() => {})
       }
       if (e instanceof NetworkError && e.status === 403) set((v) => v && { ...v, recent: false })
-      fail(e instanceof NetworkError ? e.message : 'عملیات کامل نشد. دوباره تلاش کن.')
+      fail(e instanceof NetworkError ? e.message : tr('عملیات کامل نشد. دوباره تلاش کن.'))
     } finally {
       wait(false)
     }
@@ -63,7 +64,7 @@ export function Access({ token, back, logout }: Props) {
   }
   const pin = (
     <TextInput
-      accessibilityLabel="کد ۶ رقمی Authenticator"
+      accessibilityLabel={tr('کد ۶ رقمی Authenticator')}
       value={fa(code)}
       autoComplete="one-time-code"
       editable={!busy}
@@ -91,27 +92,35 @@ export function Access({ token, back, logout }: Props) {
   if (backups) {
     const done = () => {
       store(undefined)
-      note('Authenticator فعال شد. حالا می‌توانی کلید ورود بسازی.')
+      note(tr('Authenticator فعال شد. حالا می‌توانی کلید ورود بسازی.'))
     }
     return (
       <Pane
         key="backups"
-        title="کدهای بازیابی"
+        title={tr('کدهای بازیابی')}
         back={done}
-        footer={<Btn primary label="ذخیره کردم" icon="check" go={done} />}
+        footer={<Btn primary label={tr('ذخیره کردم')} icon="check" go={done} />}
       >
         <Notice
           icon="shield"
-          title="Authenticator فعال شد"
+          title={tr('Authenticator فعال شد')}
           color={ok}
-          body="اگر به گوشی دسترسی نداشتی، با هر کد یک‌بار وارد شو. این فهرست فقط همین‌بار نمایش داده می‌شود. آن را در جای امن و جدا از گوشی نگه دار."
+          body={tr(
+            'اگر به گوشی دسترسی نداشتی، با هر کد یک‌بار وارد شو. این فهرست فقط همین‌بار نمایش داده می‌شود. آن را در جای امن و جدا از گوشی نگه دار.',
+          )}
         />
         <Surface>
           <T
             selectable
             style={[
               ltr,
-              { padding: 18, fontSize: 16, lineHeight: 36, letterSpacing: 1.1, textAlign: 'center' },
+              {
+                padding: 18,
+                fontSize: 16,
+                lineHeight: 36,
+                letterSpacing: 1.1,
+                textAlign: 'center',
+              },
             ]}
           >
             {backups.join('\n')}
@@ -124,7 +133,7 @@ export function Access({ token, back, logout }: Props) {
     return (
       <Pane
         key="setup"
-        title="اتصال Authenticator"
+        title={tr('اتصال Authenticator')}
         back={cancel}
         busy={busy}
         error={error}
@@ -133,17 +142,19 @@ export function Access({ token, back, logout }: Props) {
             primary
             icon="check"
             disabled={busy || code.length !== 6}
-            label="تأیید و فعال‌سازی"
+            label={tr('تأیید و فعال‌سازی')}
             go={confirm}
           />
         }
       >
         <View style={{ alignItems: 'center', gap: 8 }}>
-          <T style={ui.hint}>در برنامهٔ Authenticator افزودن حساب را بزن و این تصویر را اسکن کن.</T>
+          <T style={ui.hint}>
+            {tr('در برنامهٔ Authenticator افزودن حساب را بزن و این تصویر را اسکن کن.')}
+          </T>
           <Image
             source={{ uri: setup.image }}
             style={{ width: 196, height: 196 }}
-            accessibilityLabel="کد QR خصوصی اتصال"
+            accessibilityLabel={tr('کد QR خصوصی اتصال')}
           />
           <Pressable
             accessibilityRole="button"
@@ -151,7 +162,7 @@ export function Access({ token, back, logout }: Props) {
             style={{ minHeight: 44, justifyContent: 'center' }}
           >
             <T style={{ fontSize: 14, color }}>
-              {manual ? 'بستن کلید' : 'روی همین گوشی هستی؟ نمایش کلید دستی'}
+              {manual ? tr('بستن کلید') : tr('روی همین گوشی هستی؟ نمایش کلید دستی')}
             </T>
           </Pressable>
           {manual && (
@@ -160,28 +171,37 @@ export function Access({ token, back, logout }: Props) {
                 {setup.secret}
               </T>
               <T style={ui.hint}>
-                این کلید را با گزینهٔ ورود دستی و حالت زمان‌محور ثبت کن. آن را برای کسی نفرست.
+                {tr(
+                  'این کلید را با گزینهٔ ورود دستی و حالت زمان‌محور ثبت کن. آن را برای کسی نفرست.',
+                )}
               </T>
             </>
           )}
         </View>
         <View style={ui.section}>
           <T bold style={ui.title}>
-            کد ۶ رقمی برنامه را وارد کن
+            {tr('کد ۶ رقمی برنامه را وارد کن')}
           </T>
           {pin}
-          <T style={ui.hint}>برای اتصال ۵ دقیقه فرصت داری.</T>
+          <T style={ui.hint}>{tr('برای اتصال ۵ دقیقه فرصت داری.')}</T>
         </View>
       </Pane>
     )
   const protectedAction = busy || (!info?.recent && info?.otp && code.length !== 6)
   return (
-    <Pane key="access" title="ورود و امنیت" back={back} error={error} notice={notice} busy={busy}>
+    <Pane
+      key="access"
+      title={tr('ورود و امنیت')}
+      back={back}
+      error={error}
+      notice={notice}
+      busy={busy}
+    >
       {!info ? (
         busy ? (
           <ActivityIndicator color={color} />
         ) : (
-          <Btn label="تلاش دوباره" icon="retry" go={() => run(load)} />
+          <Btn label={tr('تلاش دوباره')} icon="retry" go={() => run(load)} />
         )
       ) : (
         <>
@@ -189,13 +209,15 @@ export function Access({ token, back, logout }: Props) {
             <Surface>
               <View style={ui.panel}>
                 <T bold style={ui.title}>
-                  ورود با گوگل
+                  {tr('ورود با گوگل')}
                 </T>
                 {info.google.email ? (
                   <T style={[ui.hint, ltr]}>{info.google.email}</T>
                 ) : (
                   <T style={ui.hint}>
-                    حساب گوگل خودت را همین‌جا متصل کن تا موقع ورود دوباره به همین دستیار برگردی.
+                    {tr(
+                      'حساب گوگل خودت را همین‌جا متصل کن تا موقع ورود دوباره به همین دستیار برگردی.',
+                    )}
                   </T>
                 )}
                 {!info.member && (
@@ -203,39 +225,41 @@ export function Access({ token, back, logout }: Props) {
                     {!info.recent &&
                       (info.otp ? (
                         <>
-                          <T style={ui.hint}>برای تغییر اتصال، کد Authenticator را وارد کن.</T>
+                          <T style={ui.hint}>
+                            {tr('برای تغییر اتصال، کد Authenticator را وارد کن.')}
+                          </T>
                           {pin}
                         </>
                       ) : (
-                        <T style={ui.hint}>برای تغییر اتصال، یک‌بار دیگر وارد شو.</T>
+                        <T style={ui.hint}>{tr('برای تغییر اتصال، یک‌بار دیگر وارد شو.')}</T>
                       ))}
                     {info.google.email ? (
                       remove === 'google' ? (
                         <Notice
-                          title="اتصال گوگل قطع شود؟"
-                          body="برای ورود بعدی به کلید ورود یا کد نیاز داری."
+                          title={tr('اتصال گوگل قطع شود؟')}
+                          body={tr('برای ورود بعدی به کلید ورود یا کد نیاز داری.')}
                           color={red}
                           action={
                             <View style={s.row}>
                               <Btn
                                 color={red}
-                                label="قطع اتصال"
+                                label={tr('قطع اتصال')}
                                 disabled={protectedAction || (!info.recent && !info.otp)}
                                 go={() =>
                                   run(async () => {
                                     await api('access/google/remove', token, { code })
                                     cancel()
                                     await load()
-                                    note('اتصال گوگل قطع شد.')
+                                    note(tr('اتصال گوگل قطع شد.'))
                                   })
                                 }
                               />
-                              <Btn label="لغو" go={cancel} />
+                              <Btn label={tr('لغو')} go={cancel} />
                             </View>
                           }
                         />
                       ) : (
-                        <Btn label="قطع اتصال" disabled={busy} go={() => choose('google')} />
+                        <Btn label={tr('قطع اتصال')} disabled={busy} go={() => choose('google')} />
                       )
                     ) : (
                       !protectedAction &&
@@ -247,7 +271,7 @@ export function Access({ token, back, logout }: Props) {
                               await api('access/google', token, { ...proof, code })
                               cancel()
                               await load()
-                              note('حساب گوگل متصل شد.')
+                              note(tr('حساب گوگل متصل شد.'))
                             })
                           }
                         />
@@ -267,16 +291,22 @@ export function Access({ token, back, logout }: Props) {
                     Authenticator
                   </T>
                   <T style={{ color: info.otp ? ok : dim, fontSize: 14 }}>
-                    {info.otp ? 'فعال' : 'تنظیم نشده'}
+                    {info.otp ? tr('فعال') : tr('تنظیم نشده')}
                   </T>
                 </View>
                 <T style={ui.hint}>
                   {info.otp
-                    ? 'برای ورود با کد، عدد ۶ رقمی تازهٔ برنامه را وارد کن.'
-                    : 'با Google Authenticator یا برنامه‌های مشابه، بدون پیامک کد ورود بگیر.'}
+                    ? tr('برای ورود با کد، عدد ۶ رقمی تازهٔ برنامه را وارد کن.')
+                    : tr('با Google Authenticator یا برنامه‌های مشابه، بدون پیامک کد ورود بگیر.')}
                 </T>
                 {!info.otp && (
-                  <Btn primary icon="plus" label="اتصال Authenticator" disabled={busy} go={begin} />
+                  <Btn
+                    primary
+                    icon="plus"
+                    label={tr('اتصال Authenticator')}
+                    disabled={busy}
+                    go={begin}
+                  />
                 )}
               </View>
             </Surface>
@@ -286,38 +316,45 @@ export function Access({ token, back, logout }: Props) {
               <View style={s.row}>
                 <Glyph name="fingerprint" />
                 <T bold style={[ui.title, { flex: 1 }]}>
-                  کلید ورود · Passkey
+                  {tr('کلید ورود · Passkey')}
                 </T>
               </View>
               <T style={ui.hint}>
                 {web
-                  ? 'با اثر انگشت، چهره یا قفل دستگاه وارد شو.'
-                  : 'ثبت و استفاده از کلید ورود در مرورگر سازگار روی گوشی یا کامپیوتر در دسترس است.'}
+                  ? tr('با اثر انگشت، چهره یا قفل دستگاه وارد شو.')
+                  : tr(
+                      'ثبت و استفاده از کلید ورود در مرورگر سازگار روی گوشی یا کامپیوتر در دسترس است.',
+                    )}
               </T>
               {!info.recent &&
                 (web || info.keys.length > 0) &&
                 (info.otp ? (
                   <>
-                    <T style={ui.hint}>برای تغییر کلیدها، کد تازهٔ Authenticator را وارد کن.</T>
+                    <T style={ui.hint}>
+                      {tr('برای تغییر کلیدها، کد تازهٔ Authenticator را وارد کن.')}
+                    </T>
                     {pin}
                   </>
                 ) : (
                   <T style={ui.hint}>
                     {info.member
-                      ? 'برای تغییر کلیدها دوباره وارد حساب شو.'
-                      : 'برای تغییر کلیدها، ابتدا Authenticator را فعال کن یا دوباره وارد شو.'}
+                      ? tr('برای تغییر کلیدها دوباره وارد حساب شو.')
+                      : tr('برای تغییر کلیدها، ابتدا Authenticator را فعال کن یا دوباره وارد شو.')}
                   </T>
                 ))}
               {info.keys.map((k, i) => (
                 <View key={k.id} style={{ gap: 9 }}>
                   <View style={s.row}>
                     <View style={{ flex: 1 }}>
-                      <T bold>کلید {fa(i + 1)}</T>
-                      <T style={s.sub}>{new Date(k.created).toLocaleDateString('fa-IR')}</T>
+                      <T bold>
+                        {tr('کلید ')}
+                        {fa(i + 1)}
+                      </T>
+                      <T style={s.sub}>{new Date(k.created).toLocaleDateString(uiLocale)}</T>
                     </View>
                     <Btn
                       round
-                      label="حذف کلید"
+                      label={tr('حذف کلید')}
                       icon="trash"
                       color={red}
                       disabled={busy}
@@ -326,13 +363,13 @@ export function Access({ token, back, logout }: Props) {
                   </View>
                   {remove === k.id && (
                     <Notice
-                      title="این کلید از تیمیفی حذف شود؟"
-                      body="پیش از حذف، مطمئن شو راه دیگری برای ورود داری."
+                      title={tr('این کلید از تیمیفی حذف شود؟')}
+                      body={tr('پیش از حذف، مطمئن شو راه دیگری برای ورود داری.')}
                       color={red}
                       action={
                         <View style={s.row}>
                           <Btn
-                            label="حذف کلید"
+                            label={tr('حذف کلید')}
                             color={red}
                             disabled={protectedAction}
                             go={() =>
@@ -340,11 +377,11 @@ export function Access({ token, back, logout }: Props) {
                                 await api('access/remove', token, { id: k.id, code })
                                 cancel()
                                 await load()
-                                note('کلید حذف شد.')
+                                note(tr('کلید حذف شد.'))
                               })
                             }
                           />
-                          <Btn label="لغو" go={cancel} />
+                          <Btn label={tr('لغو')} go={cancel} />
                         </View>
                       }
                     />
@@ -353,7 +390,7 @@ export function Access({ token, back, logout }: Props) {
               ))}
               {web && (
                 <Btn
-                  label="افزودن کلید ورود"
+                  label={tr('افزودن کلید ورود')}
                   icon="plus"
                   disabled={protectedAction || (!info.recent && !info.otp)}
                   go={() =>
@@ -361,7 +398,7 @@ export function Access({ token, back, logout }: Props) {
                       await registerKey(token, code)
                       cancel()
                       await load()
-                      note('کلید ورود ثبت شد.')
+                      note(tr('کلید ورود ثبت شد.'))
                     })
                   }
                 />

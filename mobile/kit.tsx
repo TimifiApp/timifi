@@ -1,3 +1,4 @@
+import { tr, uiRow, uiDir, uiAlign } from './locale.ts'
 import React from 'react'
 import {
   Pressable,
@@ -53,7 +54,8 @@ const paths: Record<string, string> = {
   usage: 'M4 4v16h17M9 15v-4m5 4V5m5 10V9',
   down: 'M6 9l6 6 6-6',
   bell: 'M6 9a6 6 0 1 1 12 0c0 5 2.5 6 2.5 8H3.5C3.5 15 6 14 6 9ZM10 20a2.4 2.4 0 0 0 4 0',
-  fingerprint: 'M3 11a9 9 0 0 1 18 0v3M6 18c1-2 1-4 1-7a5 5 0 0 1 10 0q0 7 2 8M10 21q2-4 2-10m2 6 1 4',
+  fingerprint:
+    'M3 11a9 9 0 0 1 18 0v3M6 18c1-2 1-4 1-7a5 5 0 0 1 10 0q0 7 2 8M10 21q2-4 2-10m2 6 1 4',
   checks: 'M3 6l2 2 4-5M3 16l2 2 4-5M12 6h9m-9 10h9',
   prev: 'M9 5l7 7-7 7',
   info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 11v5m0-9v.4',
@@ -125,14 +127,16 @@ export function Icon({
 export const T = ({ style, bold, ...props }: TextProps & { bold?: boolean }) => (
   <Text
     {...props}
-    {...(Platform.OS === 'web' ? { dir: StyleSheet.flatten(style)?.writingDirection || 'rtl' } : {})}
+    {...(Platform.OS === 'web'
+      ? { dir: StyleSheet.flatten(style)?.writingDirection || uiDir }
+      : {})}
     style={[
       {
         fontFamily: bold ? 'Bold' : 'Regular',
         fontSize: 15,
         color: ink,
-        writingDirection: 'rtl',
-        textAlign: 'right',
+        writingDirection: uiDir,
+        textAlign: uiAlign,
       },
       style,
     ]}
@@ -206,7 +210,11 @@ export function Sheet({
           direction: 'ltr',
         }}
       >
-        <Pressable accessibilityLabel="بستن" style={StyleSheet.absoluteFill} onPress={close} />
+        <Pressable
+          accessibilityLabel={tr('بستن')}
+          style={StyleSheet.absoluteFill}
+          onPress={close}
+        />
         <View
           style={[
             s.sheet,
@@ -218,7 +226,7 @@ export function Sheet({
             <T bold style={{ fontSize: 17 }}>
               {title}
             </T>
-            <Btn round icon="close" label="بستن" go={close} />
+            <Btn round icon="close" label={tr('بستن')} go={close} />
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12 }}>
             {children}
@@ -288,7 +296,7 @@ export function Notice({
       {!!close && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="بستن پیام"
+          accessibilityLabel={tr('بستن پیام')}
           hitSlop={12}
           onPress={close}
           style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}
@@ -319,9 +327,9 @@ export const shadow = {
   elevation: 2,
 }
 export const s = StyleSheet.create({
-  row: { flexDirection: 'row-reverse', alignItems: 'center', gap: 9 },
+  row: { flexDirection: uiRow, alignItems: 'center', gap: 9 },
   btn: {
-    flexDirection: 'row-reverse',
+    flexDirection: uiRow,
     gap: 7,
     minHeight: 42,
     alignItems: 'center',
@@ -349,7 +357,7 @@ export const s = StyleSheet.create({
     backgroundColor: '#F7F7FB',
     borderRadius: 15,
     padding: 12,
-    textAlign: 'right',
+    textAlign: uiAlign,
     fontFamily: 'Regular',
     fontSize: 16,
     color: ink,

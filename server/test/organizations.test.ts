@@ -76,7 +76,10 @@ test('one server gives two organizations their own look, tools, rules and data',
     { kind: 'shortcut', key: 'requests' },
     { kind: 'action', key: 'requests', item: 'B-204', values: { technician: 'برق' } },
   ])
-    assert.equal((await post('jobs', { id: randomUUID(), room, input }, clinic.token)).statusCode, 403)
+    assert.equal(
+      (await post('jobs', { id: randomUUID(), room, input }, clinic.token)).statusCode,
+      403,
+    )
   assert.equal((await get('jobs/' + first.id, clinic.token)).id, undefined)
   assert.deepEqual(await get('jobs', clinic.token), [])
   assert.deepEqual(context('demo').allowed, ['sample_clinic'])
@@ -90,7 +93,12 @@ test('one server gives two organizations their own look, tools, rules and data',
   // A reader sees the list without its action, and cannot send the action either.
   const read = await job(guard.token, { kind: 'shortcut', key: 'requests' })
   assert.equal(read.output.blocks[0].action, undefined)
-  const act = (values: object, item = 'B-204') => ({ kind: 'action', key: 'requests', item, values })
+  const act = (values: object, item = 'B-204') => ({
+    kind: 'action',
+    key: 'requests',
+    item,
+    values,
+  })
   assert.equal(
     (await post('jobs', { id: randomUUID(), room, input: act({ technician: 'برق' }) }, guard.token))
       .statusCode,
@@ -178,9 +186,36 @@ test('settings of the first release open in the new form', () => {
     ['slots:calendar', 'visits:chart', 'followups:people', 'desk:people'],
   )
   assert.ok(ctx.caps.includes('book'))
-  assert.deepEqual(context('second').caps, ['inventory', 'sales', 'slots', 'reports'])
+  assert.deepEqual(context('second').caps, ['inventory', 'sales'])
   save(old)
   const stored = readFileSync(process.env.TIMIFI_CONFIG!, 'utf8')
   assert.ok(!/"(shop|store|sample)"/.test(stored))
   assert.deepEqual(load(), now)
+})
+
+test('upgrading ordinary shortcut icons preserves historical job identities', async () => {
+  const { hash } = await import('../db.ts')
+  const old = JSON.parse(readFileSync('test/legacy-settings.json', 'utf8'))
+  delete old.accounts.demo
+  delete old.profiles.demo_profile
+  old.servers = {}
+  for (const icon of ['stock', 'clients', 'sales', 'report', 'bag']) {
+    old.profiles.plain.shortcuts = [
+      { id: 'desk', icon, title: 'Desk', prompt: 'Desk', capability: 'inventory' },
+    ]
+    writeFileSync(process.env.TIMIFI_CONFIG!, JSON.stringify(old))
+    const before = hash(
+      JSON.stringify([
+        old.accounts.second,
+        old.profiles.plain,
+        ['inventory', 'sales'],
+        null,
+        null,
+        [],
+      ]),
+    )
+    assert.equal(context('second').generation, before)
+    save(old)
+    assert.equal(context('second').generation, before)
+  }
 })

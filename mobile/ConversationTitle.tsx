@@ -1,3 +1,4 @@
+import { tr, uiDir, uiAlign, uiEnd } from './locale.ts'
 import React, { useContext, useState } from 'react'
 import { Keyboard, Platform, Pressable, TextInput, View, useWindowDimensions } from 'react-native'
 import { T, Btn, Icon, dim, ink, s, Sheet } from './kit'
@@ -38,7 +39,7 @@ export function ConversationTitle({
     <View style={{ flex: 1, minWidth: 0 }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="ویرایش عنوان گفتگو"
+        accessibilityLabel={tr('ویرایش عنوان گفتگو')}
         disabled={!editable}
         onPress={() => {
           Keyboard.dismiss()
@@ -50,7 +51,7 @@ export function ConversationTitle({
           s.row,
           {
             minHeight: 39,
-            alignSelf: 'flex-end',
+            alignSelf: uiEnd,
             maxWidth: '100%',
             gap: 7,
             borderRadius: 11,
@@ -70,7 +71,7 @@ export function ConversationTitle({
         {editable && <Icon name="pencil" size={15} color={dim} />}
       </Pressable>
       {draft !== null && (
-        <Sheet centered={!narrow} title="عنوان گفتگو" close={close}>
+        <Sheet centered={!narrow} title={tr('عنوان گفتگو')} close={close}>
           <View style={[s.row, { gap: 8 }]}>
             <TextInput
               autoFocus
@@ -78,12 +79,12 @@ export function ConversationTitle({
               maxLength={72}
               value={draft}
               editable={!busy}
-              accessibilityLabel="عنوان جدید گفتگو"
+              accessibilityLabel={tr('عنوان جدید گفتگو')}
               onChangeText={(text) => {
                 edit(text)
                 fail(false)
               }}
-              placeholder="عنوان گفتگو"
+              placeholder={tr('عنوان گفتگو')}
               returnKeyType="done"
               onSubmitEditing={() => void submit()}
               onKeyPress={(e) => {
@@ -95,8 +96,8 @@ export function ConversationTitle({
                 ...(Platform.OS === 'web' ? { outlineColor: accent } : {}),
                 color: ink,
                 fontSize: 16,
-                writingDirection: 'rtl',
-                textAlign: 'right',
+                writingDirection: uiDir,
+                textAlign: uiAlign,
                 paddingHorizontal: 13,
                 borderRadius: 14,
                 height: 46,
@@ -109,13 +110,15 @@ export function ConversationTitle({
               round
               primary
               icon="check"
-              label="ذخیره عنوان"
+              label={tr('ذخیره عنوان')}
               disabled={!draft.trim() || busy}
               go={() => void submit()}
             />
           </View>
           <T style={[s.sub, error && { color: '#AA3535' }]}>
-            {error ? 'ذخیره نشد. دوباره امتحان کن.' : 'بعد از ذخیره، فقط خودت می‌تونی عنوان رو عوض کنی.'}
+            {error
+              ? tr('ذخیره نشد. دوباره امتحان کن.')
+              : tr('بعد از ذخیره، فقط خودت می‌تونی عنوان رو عوض کنی.')}
           </T>
         </Sheet>
       )}

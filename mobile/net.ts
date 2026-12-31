@@ -1,3 +1,4 @@
+import { tr, isFa } from './locale.ts'
 import Constants from 'expo-constants'
 import * as SecureStore from 'expo-secure-store'
 import { Platform } from 'react-native'
@@ -72,7 +73,12 @@ export type Turn =
   | { kind: 'text'; text: string }
   | { kind: 'shortcut'; key: string }
   | { kind: 'action'; key: string; item: string; values: Record<string, string | number> }
-export type Upload = { kind: 'image' | 'pdf' | 'text'; name: string; data: string; preview?: string }
+export type Upload = {
+  kind: 'image' | 'pdf' | 'text'
+  name: string
+  data: string
+  preview?: string
+}
 export type FileLabel = Omit<Upload, 'data'> & { size: number }
 export type Folder = 'main' | 'pinned' | 'archive'
 export type Job = {
@@ -117,7 +123,8 @@ export type Job = {
 }
 export const live = (j: Job) => ['queued', 'running', 'approved', 'writing'].includes(j.status)
 export const digits = (s: string) => s.replace(/[۰-۹٠-٩]/g, (d) => String(d.charCodeAt(0) % 16))
-export const fa = (s: unknown) => String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d])
+export const fa = (s: unknown) =>
+  !isFa ? String(s) : String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d])
 const web = Platform.OS === 'web'
 const host = web ? location.hostname : Constants.expoConfig?.hostUri?.split(':')[0]
 const url = (
@@ -160,9 +167,9 @@ export async function api<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   if (!url || (!__DEV__ && !url.startsWith('https://')))
-    throw new Error('نشانی امن سرور در این نسخه تنظیم نشده است.')
+    throw new Error(tr('نشانی امن سرور در این نسخه تنظیم نشده است.'))
   const control = new AbortController()
-  if (signal?.aborted) throw Error('لغو شد.')
+  if (signal?.aborted) throw Error(tr('لغو شد.'))
   const cancel = () => control.abort()
   signal?.addEventListener('abort', cancel)
   const timer = setTimeout(
@@ -191,7 +198,9 @@ export async function api<T>(
     if (Number.isFinite(stamp)) offset = stamp - Date.now()
     const json = await res.json().catch(() => null)
     if (!res.ok || !json) {
-      const e = new NetworkError(json?.error || 'پاسخ سرور معتبر نیست.')
+      const e = new NetworkError(
+        (typeof json?.error === 'string' && tr(json.error)) || tr('پاسخ سرور معتبر نیست.'),
+      )
       e.status = res.status
       throw e
     }
@@ -199,7 +208,9 @@ export async function api<T>(
   } catch (e) {
     if (e instanceof NetworkError) throw e
     throw new NetworkError(
-      control.signal.aborted ? 'سرور دیر جواب داد. دوباره امتحان کن.' : 'اتصال اینترنت را بررسی کن.',
+      control.signal.aborted
+        ? tr('سرور دیر جواب داد. دوباره امتحان کن.')
+        : tr('اتصال اینترنت را بررسی کن.'),
     )
   } finally {
     clearTimeout(timer)
@@ -209,7 +220,7 @@ export async function api<T>(
 export async function transcribe(token: string, uri: string, signal: AbortSignal) {
   const clip = web ? await (await fetch(uri)).blob() : new File(uri)
   if (!clip.size || clip.size > 8000000)
-    throw new NetworkError('اندازهٔ فایل صدا مناسب نیست. دوباره ضبط کن.')
+    throw new NetworkError(tr('اندازهٔ فایل صدا مناسب نیست. دوباره ضبط کن.'))
   const mime = web && !clip.type.includes('mp4') ? 'audio/webm' : 'audio/mp4'
   return api<{ text: string }>('transcribe', token, await clip.arrayBuffer(), mime, signal)
 }

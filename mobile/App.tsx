@@ -1,3 +1,5 @@
+import { Language, SourceLink } from './Language'
+import { tr, uiRow, uiEnd } from './locale.ts'
 import { SeenReply } from './SeenReply'
 import { ConversationTitle } from './ConversationTitle'
 import { threadTitle } from './conversationIndex'
@@ -67,7 +69,7 @@ type Account = { token: string; user: User; jobs?: Job[] }
 type Dialog =
   'voice' | 'history' | 'account' | 'settings' | 'mcp' | 'pending' | 'watches' | 'browser' | ''
 const errorText = (e: unknown) =>
-  e instanceof NetworkError ? e.message : 'ارتباط با برنامه برقرار نشد. دوباره امتحان کن.'
+  e instanceof NetworkError ? e.message : tr('ارتباط با برنامه برقرار نشد. دوباره امتحان کن.')
 export default function App() {
   const [loaded, fontError] = useFonts({ Regular: Vazirmatn_400Regular, Bold: Vazirmatn_700Bold })
   const [auth, setAuth] = useState<Account | null>(null),
@@ -78,7 +80,9 @@ export default function App() {
     [retry, again] = useState(false)
   const [recovery, setRecovery] = useState(false)
   const keyAvailable = personal && canUseKey()
-  const validCode = recovery ? pin.length === 20 : pin.length === 8 || (personal && pin.length === 6)
+  const validCode = recovery
+    ? pin.length === 20
+    : pin.length === 8 || (personal && pin.length === 6)
   async function enter(auto: boolean, passkey = false, google?: GoogleProof) {
     if (!auto && (busy || (!passkey && !google && !validCode))) return
     setBusy(true)
@@ -108,7 +112,7 @@ export default function App() {
       else again(auto)
       fail(
         passkey && !(e instanceof NetworkError)
-          ? 'ورود با کلید کامل نشد. دوباره امتحان کن یا کد را وارد کن.'
+          ? tr('ورود با کلید کامل نشد. دوباره امتحان کن یا کد را وارد کن.')
           : errorText(e),
       )
     } finally {
@@ -179,15 +183,19 @@ export default function App() {
                 <View style={{ width: '100%', maxWidth: 340, alignItems: 'center', gap: 14 }}>
                   <Hero size={60} />
                   <T bold style={{ fontSize: 21 }}>
-                    {personal ? 'تیمیفی' : 'ورود به ' + (customer?.name || 'تیمیفی')}
+                    {personal ? tr('تیمیفی') : tr('ورود به ') + (customer?.name || tr('تیمیفی'))}
                   </T>
+                  <View style={{ flexDirection: uiRow, alignItems: 'center', gap: 16 }}>
+                    <Language compact />
+                    {!customer && <SourceLink />}
+                  </View>
                   {personal && !busy && !recovery && (
                     <GoogleButton complete={(proof) => enter(false, false, proof)} />
                   )}
                   {keyAvailable && !recovery && (
                     <Btn
                       primary
-                      label="ورود با Passkey"
+                      label={tr('ورود با Passkey')}
                       icon="fingerprint"
                       style={{ width: '100%' }}
                       disabled={busy}
@@ -196,15 +204,15 @@ export default function App() {
                   )}
                   <T style={[s.sub, { textAlign: 'center', lineHeight: 23 }]}>
                     {!personal
-                      ? 'کد یک‌بارمصرف حساب را وارد کن.'
+                      ? tr('کد یک‌بارمصرف حساب را وارد کن.')
                       : recovery
-                        ? 'یکی از کدهای بازیابی ذخیره‌شده را وارد کن.'
-                        : 'کد ۶ رقمی Authenticator یا کد اتصال ۸ رقمی'}
+                        ? tr('یکی از کدهای بازیابی ذخیره‌شده را وارد کن.')
+                        : tr('کد ۶ رقمی Authenticator یا کد اتصال ۸ رقمی')}
                   </T>
                   <TextInput
                     key={recovery ? 'recovery' : 'pin'}
                     editable={!busy}
-                    accessibilityLabel={recovery ? 'کد بازیابی' : 'کد ورود'}
+                    accessibilityLabel={recovery ? tr('کد بازیابی') : tr('کد ورود')}
                     autoComplete={recovery ? 'off' : 'one-time-code'}
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -225,7 +233,9 @@ export default function App() {
                           : digits(v).replace(/\D/g, '').slice(0, 8),
                       )
                     }
-                    placeholder={recovery ? 'کد بازیابی' : personal ? '— — — — — —' : '— — — — — — — —'}
+                    placeholder={
+                      recovery ? tr('کد بازیابی') : personal ? '— — — — — —' : '— — — — — — — —'
+                    }
                     placeholderTextColor={dim}
                     style={[
                       s.field,
@@ -243,7 +253,13 @@ export default function App() {
                     <ActivityIndicator color={green} />
                   ) : (
                     <Btn
-                      label={recovery ? 'ورود با کد بازیابی' : keyAvailable ? 'ورود با کد' : 'ورود'}
+                      label={
+                        recovery
+                          ? tr('ورود با کد بازیابی')
+                          : keyAvailable
+                            ? tr('ورود با کد')
+                            : tr('ورود')
+                      }
                       primary={!keyAvailable || recovery}
                       style={{ width: '100%' }}
                       disabled={!validCode}
@@ -253,7 +269,7 @@ export default function App() {
                   {!!error && (
                     <Notice
                       text={error}
-                      {...(retry ? { action: 'تلاش دوباره', go: () => void enter(true) } : {})}
+                      {...(retry ? { action: tr('تلاش دوباره'), go: () => void enter(true) } : {})}
                     />
                   )}
                   {personal && !busy && (
@@ -267,7 +283,7 @@ export default function App() {
                       style={{ minHeight: 44, justifyContent: 'center' }}
                     >
                       <T style={{ color: green, fontSize: 14 }}>
-                        {recovery ? 'بازگشت به ورود' : 'استفاده از کد بازیابی'}
+                        {recovery ? tr('بازگشت به ورود') : tr('استفاده از کد بازیابی')}
                       </T>
                     </Pressable>
                   )}
@@ -340,13 +356,16 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const { brand, settings: shared } = me
   const options = prefs?.values || shared?.values
   const assistantName =
-    prefs?.values.assistantName || (personal ? 'تیمیفی' : brand?.name || customer?.name || me.name)
-  const green = options && options.accent !== 'brand' ? colors[options.accent] : brand?.color || primary
+    (prefs?.values.assistantName === 'تیمیفی' ? tr('تیمیفی') : prefs?.values.assistantName) ||
+    (personal ? tr('تیمیفی') : brand?.name || customer?.name || me.name)
+  const green =
+    options && options.accent !== 'brand' ? colors[options.accent] : brand?.color || primary
   const size = heading[options?.fontSize || 'medium']
   const enter = options?.enterToSend ?? true
   // Messages of another account on this device are never sent from this one.
   const box = useRef<Parcel[]>([])
-  const loadBox = () => (keep.read<Parcel[]>('outbox') || []).filter((p) => p.scope === scope.current)
+  const loadBox = () =>
+    (keep.read<Parcel[]>('outbox') || []).filter((p) => p.scope === scope.current)
   const [parcels, showParcels] = useState<Parcel[]>(
     () =>
       (box.current = (keep.read<Parcel[]>('outbox') || []).filter(
@@ -422,7 +441,10 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     setSaving(true)
     setSettingsError('')
     try {
-      const settings = await apiCall<SharedSettings>('preferences', { patch, revision: shared.revision })
+      const settings = await apiCall<SharedSettings>('preferences', {
+        patch,
+        revision: shared.revision,
+      })
       if (active.current) user((prev) => ({ ...prev, settings }))
       return true
     } catch (e) {
@@ -501,7 +523,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       changedWatch(j.id)
     } else {
       const patch = (list: Job[]) =>
-        list.map((x) => (x.id === j.id && x.unreadAt === j.unreadAt ? { ...x, unreadAt: undefined } : x))
+        list.map((x) =>
+          x.id === j.id && x.unreadAt === j.unreadAt ? { ...x, unreadAt: undefined } : x,
+        )
       save(patch)
       extend((old) => ({ ...old, list: patch(old.list) }))
     }
@@ -533,9 +557,12 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     extend((prev) => ({ ...prev, list: patch(prev.list) }))
   }
   async function renameRoom(title: string) {
-    const change = await apiCall<{ roomTitle: string; titleManual: true }>('rooms/' + room + '/title', {
-      title,
-    })
+    const change = await apiCall<{ roomTitle: string; titleManual: true }>(
+      'rooms/' + room + '/title',
+      {
+        title,
+      },
+    )
     const patch = (list: Job[]) => list.map((j) => (j.room === room ? { ...j, ...change } : j))
     save(patch)
     extend((prev) => ({ ...prev, list: patch(prev.list) }))
@@ -586,7 +613,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             update(current)
             setRoom(current.room)
           } catch {
-            fail('ارسال قبلی پیدا نشد. پیش از تکرار، سوابق را بررسی کن.')
+            fail(tr('ارسال قبلی پیدا نشد. پیش از تکرار، سوابق را بررسی کن.'))
           }
         }
         await storage.del('.pending')
@@ -659,7 +686,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       try {
         const list = await Promise.all(awaiting.split(',').map((id) => apiCall<Job>('jobs/' + id)))
         if (stopped) return
-        if (list.some((j) => j.output?.openSettings || j.output?.settingsChange)) await syncPreferences()
+        if (list.some((j) => j.output?.openSettings || j.output?.settingsChange))
+          await syncPreferences()
         if (stopped) return
         list.forEach(update)
         cut(false)
@@ -719,7 +747,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     if (disabled) return
     fail('')
     Keyboard.dismiss()
-    setVoiceTitle('میکروفون')
+    setVoiceTitle(tr('میکروفون'))
     show('voice')
   }
   // The assistant panel hands over its conversation.
@@ -749,7 +777,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       type('')
       drafts.current.delete(room)
       log.current?.scrollToEnd({ animated: true })
-      fail('برای همین درخواست، «تأیید و ادامه» را بزن.')
+      fail(tr('برای همین درخواست، «تأیید و ادامه» را بزن.'))
       return false
     }
     if (
@@ -761,7 +789,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     ) {
       type('')
       drafts.current.delete(room)
-      fail('پیام فرستاده نشد. کلید رو فقط در فرم اتصال وارد کن.')
+      fail(tr('پیام فرستاده نشد. کلید رو فقط در فرم اتصال وارد کن.'))
       connections({ page: 'new' })
       return false
     }
@@ -806,7 +834,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       return false
     }
     if (!kept && box.current.some((p) => p.id === id))
-      fail('این پیام روی دستگاه ذخیره نشد. تا فرستاده شدنش برنامه را نبند.')
+      fail(tr('این پیام روی دستگاه ذخیره نشد. تا فرستاده شدنش برنامه را نبند.'))
     return true
   }
   const again = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -857,7 +885,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     if (lock.current || (!job.browsing && !job.usingTools && !job.answering)) return
     lock.current = true
     try {
-      update(await apiCall<Job>('jobs/' + job.id + (job.browsing ? '/stop-browser' : '/stop-tools'), {}))
+      update(
+        await apiCall<Job>('jobs/' + job.id + (job.browsing ? '/stop-browser' : '/stop-tools'), {}),
+      )
     } catch (e) {
       if (!(e instanceof NetworkError && e.status === 409)) await problem(e)
     } finally {
@@ -918,9 +948,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     me.member && !me.chat ? (
       <View style={{ gap: 10, padding: 12, alignItems: 'center' }}>
         <T style={[s.sub, { textAlign: 'center' }]}>
-          دستیار تو ساخته شده. مدل گفتگو هنوز برای این حساب فعال نشده است.
+          {tr('دستیار تو ساخته شده. مدل گفتگو هنوز برای این حساب فعال نشده است.')}
         </T>
-        <Btn icon="sparkle" label="شخصی‌سازی دستیار" go={openSettings} />
+        <Btn icon="sparkle" label={tr('شخصی‌سازی دستیار')} go={openSettings} />
       </View>
     ) : voice ? (
       <Voice
@@ -965,7 +995,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         send={() => {
           if (text.trim() || files.length)
             void send(
-              { kind: 'text', text: text.trim() || 'این پیوست‌ها رو بررسی کن.' },
+              { kind: 'text', text: text.trim() || tr('این پیوست‌ها رو بررسی کن.') },
               files,
               !!text.trim(),
             )
@@ -1005,14 +1035,16 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       jobs={history}
       watches={watches}
       reviews={reviews}
-      more={prefs && !archive.done && (jobs.length >= 80 || archive.list.length) ? earlier : undefined}
+      more={
+        prefs && !archive.done && (jobs.length >= 80 || archive.list.length) ? earlier : undefined
+      }
     />
   )
   return (
     <Look avatar={prefs?.values.assistantIcon || 'timifi'} logo={brand?.logo}>
       <Accent.Provider value={green}>
         {front && <Backdrop />}
-        <SafeAreaView style={{ flex: 1, flexDirection: 'row-reverse' }}>
+        <SafeAreaView style={{ flex: 1, flexDirection: uiRow }}>
           {docked && conversations(true)}
           <KeyboardAvoidingView behavior="padding" style={{ flex: 1, minWidth: 0 }}>
             <View
@@ -1031,14 +1063,15 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   key={room}
                   title={threadTitle(items)}
                   editable={
-                    !voice && items.some((j) => !['sending', 'waiting', 'refused'].includes(j.status))
+                    !voice &&
+                    items.some((j) => !['sending', 'waiting', 'refused'].includes(j.status))
                   }
                   rename={renameRoom}
                 />
               ) : (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="حساب من"
+                  accessibilityLabel={tr('حساب من')}
                   disabled={voice}
                   style={[s.row, { flex: 1, minWidth: 0 }]}
                   onPress={() => {
@@ -1067,15 +1100,15 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   reload={refresh}
                   room={switchRoom}
                   changed={
-                    (jobs.filter((j) => j.output?.tracking || j.output?.notification).at(-1)?.id || '') +
-                    watchAck
+                    (jobs.filter((j) => j.output?.tracking || j.output?.notification).at(-1)?.id ||
+                      '') + watchAck
                   }
                 />
               )}
               {prefs && (
                 <Btn
                   round
-                  label="تنظیمات"
+                  label={tr('تنظیمات')}
                   icon="settings"
                   disabled={voice}
                   go={openSettings}
@@ -1087,7 +1120,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   <Btn
                     round
                     disabled={voice || busy}
-                    label="گفتگوهای اخیر"
+                    label={tr('گفتگوهای اخیر')}
                     icon="panel"
                     go={() => {
                       Keyboard.dismiss()
@@ -1097,7 +1130,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   />
                   <Btn
                     round
-                    label="گفتگوی تازه"
+                    label={tr('گفتگوی تازه')}
                     disabled={busy || voice}
                     icon="edit"
                     go={() => switchRoom(uuid())}
@@ -1117,7 +1150,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               >
                 <Btn
                   icon="bell"
-                  label={fa(unread) + ' نتیجهٔ جدید · مشاهدهٔ پیگیری‌ها'}
+                  label={fa(unread) + tr(' نتیجهٔ جدید · مشاهدهٔ پیگیری‌ها')}
                   style={{ backgroundColor: green + '10', borderWidth: 0 }}
                   go={() => {
                     Keyboard.dismiss()
@@ -1216,7 +1249,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                         marginTop: voice ? (small ? 28 : 38) : small ? 6 : 12,
                       }}
                     >
-                      {voice ? voiceTitle : brand?.welcome || 'چطور کمکت کنم؟'}
+                      {voice ? voiceTitle : brand?.welcome || tr('چطور کمکت کنم؟')}
                     </T>
                     {personal && !docked && !voice && (
                       <T numberOfLines={1} style={{ fontSize: 14, color: dim, marginTop: 4 }}>
@@ -1255,7 +1288,10 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   <View
                     key={j.id}
                     onLayout={(e) => {
-                      if (j.id === target || (!pendingTarget.current && j.id === items.at(-1)?.id)) {
+                      if (
+                        j.id === target ||
+                        (!pendingTarget.current && j.id === items.at(-1)?.id)
+                      ) {
                         const { height, y } = e.nativeEvent.layout
                         position.current = { ...position.current, height, y }
                         bottom()
@@ -1332,7 +1368,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                 style={[
                                   s.row,
                                   {
-                                    alignSelf: 'flex-end',
+                                    alignSelf: uiEnd,
                                     maxWidth: '100%',
                                     gap: 9,
                                     backgroundColor: '#FFF3F2',
@@ -1349,10 +1385,13 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                   <Icon name="alert" size={18} color="#BD4137" />
                                 </View>
                                 <View style={{ flexShrink: 1, gap: 2 }}>
-                                  <T bold style={{ fontSize: 14, lineHeight: 22, color: '#A9362F' }}>
+                                  <T
+                                    bold
+                                    style={{ fontSize: 14, lineHeight: 22, color: '#A9362F' }}
+                                  >
                                     {j.status === 'expired'
-                                      ? 'مهلت تأیید تمام شد'
-                                      : 'خطا در انجام درخواست'}
+                                      ? tr('مهلت تأیید تمام شد')
+                                      : tr('خطا در انجام درخواست')}
                                   </T>
                                   <T
                                     selectable
@@ -1362,17 +1401,30 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                       lineHeight: 24,
                                     }}
                                   >
-                                    {j.output.text}
+                                    {['failed', 'cancelled', 'expired'].includes(j.status) ||
+                                    j.output.tracking ||
+                                    j.output.browserOpen
+                                      ? tr(j.output.text)
+                                      : j.output.text}
                                   </T>
                                 </View>
                               </View>
                             ) : (
-                              <RichText body={j.output.text} size={size} />
+                              <RichText
+                                body={
+                                  ['failed', 'cancelled', 'expired'].includes(j.status) ||
+                                  j.output.tracking ||
+                                  j.output.browserOpen
+                                    ? tr(j.output.text)
+                                    : j.output.text
+                                }
+                                size={size}
+                              />
                             )}
                             <View style={[s.row, { flexWrap: 'wrap', gap: 5 }]}>
                               {prefs && j.output.tracking && (
                                 <Btn
-                                  label="پیگیری‌ها و اعلان‌ها"
+                                  label={tr('پیگیری‌ها و اعلان‌ها')}
                                   icon="bell"
                                   go={() => show('watches')}
                                 />
@@ -1384,8 +1436,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                     icon="globe"
                                     label={
                                       j.output.browserTarget
-                                        ? 'باز کردن ' + j.output.browserTarget.split('/')[2]
-                                        : 'مرورگر من'
+                                        ? tr('باز کردن ') + j.output.browserTarget.split('/')[2]
+                                        : tr('مرورگر من')
                                     }
                                     go={() => launchWeb(j.output?.browserTarget)}
                                     style={{
@@ -1400,10 +1452,10 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                   icon="plug"
                                   label={
                                     j.output.mcpOpen.page === 'new'
-                                      ? 'افزودن اتصال'
+                                      ? tr('افزودن اتصال')
                                       : j.output.mcpOpen.page === 'edit'
-                                        ? 'ویرایش اتصال'
-                                        : 'اتصال‌های MCP'
+                                        ? tr('ویرایش اتصال')
+                                        : tr('اتصال‌های MCP')
                                   }
                                   go={() => connections(j.output?.mcpOpen)}
                                   style={{
@@ -1416,7 +1468,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                               {prefs && j.output.openSettings && (
                                 <Btn
                                   icon="settings"
-                                  label="تنظیمات"
+                                  label={tr('تنظیمات')}
                                   go={openSettings}
                                   style={{
                                     minHeight: 38,
@@ -1428,7 +1480,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                               {prefs && j.output.settingsChange?.revision === prefs.revision && (
                                 <Btn
                                   icon="undo"
-                                  label="برگردان"
+                                  label={tr('برگردان')}
                                   disabled={saving}
                                   go={() => {
                                     const change = j.output?.settingsChange
@@ -1447,13 +1499,23 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                     borderWidth: 0,
                                     backgroundColor: 'transparent',
                                   }}
-                                  label={j.files?.length ? 'پیوست را دوباره انتخاب کن' : 'تلاش دوباره'}
+                                  label={
+                                    j.files?.length
+                                      ? tr('پیوست را دوباره انتخاب کن')
+                                      : tr('تلاش دوباره')
+                                  }
                                   disabled={disabled || voice}
                                   go={() => (j.files?.length ? type(j.input) : void send(j.retry!))}
                                 />
                               )}
                               <Copy
-                                value={j.output.text}
+                                value={
+                                  ['failed', 'cancelled', 'expired'].includes(j.status) ||
+                                  j.output.tracking ||
+                                  j.output.browserOpen
+                                    ? tr(j.output.text)
+                                    : j.output.text
+                                }
                                 completedAt={j.completedAt}
                                 created={j.output.notification ? undefined : j.created}
                               />
@@ -1490,10 +1552,11 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                     tone="info"
                     text={
                       parcels.some((p) => !p.fault)
-                        ? fa(parcels.filter((p) => !p.fault).length) + ' پیام منتظر وصل شدن است.'
-                        : 'ارتباط با سرور قطع است. می‌توانی پیامت را بنویسی.'
+                        ? fa(parcels.filter((p) => !p.fault).length) +
+                          tr(' پیام منتظر وصل شدن است.')
+                        : tr('ارتباط با سرور قطع است. می‌توانی پیامت را بنویسی.')
                     }
-                    action="تلاش دوباره"
+                    action={tr('تلاش دوباره')}
                     go={() => void refresh()}
                   />
                 )
@@ -1502,7 +1565,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               {!voice && site?.room === room && (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="مدیریت مرورگر"
+                  accessibilityLabel={tr('مدیریت مرورگر')}
                   onPress={openWeb}
                   style={[
                     s.row,
@@ -1578,8 +1641,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
           <Sheet title={assistantName} close={dismiss}>
             <T>{me.name + ' · ' + me.assistant}</T>
             <T style={s.sub}>
-              {me.chat ? 'گفتگو فعال است' : 'فعلاً میان‌برها فعال‌اند'} ·{' '}
-              {me.voice ? 'گفتار فعال است' : 'گفتار غیرفعال است'}
+              {me.chat ? tr('گفتگو فعال است') : tr('فعلاً میان‌برها فعال‌اند')} ·{' '}
+              {me.voice ? tr('گفتار فعال است') : tr('گفتار غیرفعال است')}
             </T>
             {!!shared?.allowed.length && (
               <View style={{ gap: 18, paddingVertical: 8 }}>
@@ -1590,18 +1653,20 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   save={applyShared}
                   saving={saving}
                 />
-                {!!settingsError && <Notice text={settingsError} close={() => setSettingsError('')} />}
+                {!!settingsError && (
+                  <Notice text={settingsError} close={() => setSettingsError('')} />
+                )}
               </View>
             )}
             <Btn
               icon="retry"
-              label="به‌روزرسانی دسترسی"
+              label={tr('به‌روزرسانی دسترسی')}
               go={() => {
                 dismiss()
                 void refresh()
               }}
             />
-            <Btn label="خروج از حساب" icon="logout" go={signOut} />
+            <Btn label={tr('خروج از حساب')} icon="logout" go={signOut} />
           </Sheet>
         )}
         {dialog === 'history' && conversations(false)}
@@ -1610,9 +1675,15 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   )
 }
 const styles = StyleSheet.create({
-  head: { justifyContent: 'space-between', gap: 6, width: '100%', maxWidth: 1320, alignSelf: 'center' },
+  head: {
+    justifyContent: 'space-between',
+    gap: 6,
+    width: '100%',
+    maxWidth: 1320,
+    alignSelf: 'center',
+  },
   chips: {
-    flexDirection: 'row-reverse',
+    flexDirection: uiRow,
     flexWrap: 'wrap',
     justifyContent: 'center',
     gap: 7,
@@ -1642,7 +1713,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   bubble: {
-    alignSelf: 'flex-end',
+    alignSelf: uiEnd,
     paddingHorizontal: 17,
     paddingVertical: 10,
     maxWidth: '89%',

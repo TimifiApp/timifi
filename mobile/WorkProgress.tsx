@@ -1,3 +1,4 @@
+import { tr, uiLocale, uiEnd } from './locale.ts'
 import React, { useContext, useState } from 'react'
 import { ActivityIndicator, Pressable, View } from 'react-native'
 import { T, Icon, dim, ink, s } from './kit'
@@ -16,19 +17,19 @@ export function WorkProgress({ job, live, stop }: { job: Job; live: boolean; sto
   const active = live && last && !last.result
   const pending =
     job.status === 'sending'
-      ? 'در حال ارسال…'
+      ? tr('در حال ارسال…')
       : last
-        ? 'در حال بررسی نتیجه…'
+        ? tr('در حال بررسی نتیجه…')
         : job.browsing
-          ? 'در حال بررسی سایت…'
+          ? tr('در حال بررسی سایت…')
           : job.usingTools
-            ? 'در حال بررسی ابزارها…'
-            : 'در حال پاسخ…'
+            ? tr('در حال بررسی ابزارها…')
+            : tr('در حال پاسخ…')
   const toggle = !!last && (!live || steps.length > 2)
   const summary =
     live && !open
-      ? (count - visible.length).toLocaleString('fa-IR') + ' مرحلهٔ قبل'
-      : count.toLocaleString('fa-IR') + ' مرحله'
+      ? (count - visible.length).toLocaleString(uiLocale) + tr(' مرحلهٔ قبل')
+      : count.toLocaleString(uiLocale) + tr(' مرحله')
   const spinner = (
     <View style={{ width: 17, alignItems: 'center' }}>
       <ActivityIndicator size="small" color={color} style={{ transform: [{ scale: 0.75 }] }} />
@@ -38,7 +39,11 @@ export function WorkProgress({ job, live, stop }: { job: Job; live: boolean; sto
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={
-        job.browsing ? 'توقف بررسی سایت' : job.usingTools ? 'توقف بررسی ابزارها' : 'توقف پاسخ'
+        job.browsing
+          ? tr('توقف بررسی سایت')
+          : job.usingTools
+            ? tr('توقف بررسی ابزارها')
+            : tr('توقف پاسخ')
       }
       hitSlop={7}
       onPress={stop}
@@ -57,12 +62,12 @@ export function WorkProgress({ job, live, stop }: { job: Job; live: boolean; sto
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
-          accessibilityLabel={open ? 'بستن مراحل کار' : 'نمایش مراحل کار'}
+          accessibilityLabel={open ? tr('بستن مراحل کار') : tr('نمایش مراحل کار')}
           hitSlop={5}
           onPress={() => setOpen((v) => !v)}
           style={({ pressed }) => [
             s.row,
-            { alignSelf: 'flex-end', gap: 6, minHeight: 27, opacity: pressed ? 0.6 : 1 },
+            { alignSelf: uiEnd, gap: 6, minHeight: 27, opacity: pressed ? 0.6 : 1 },
           ]}
         >
           <Icon name="history" size={15} color={dim} />
@@ -71,7 +76,10 @@ export function WorkProgress({ job, live, stop }: { job: Job; live: boolean; sto
         </Pressable>
       )}
       {open && count > steps.length && (
-        <T style={s.sub}>آخرین {steps.length.toLocaleString('fa-IR')} مرحله</T>
+        <T style={s.sub}>
+          {tr('آخرین ')}
+          {steps.length.toLocaleString(uiLocale)} {tr('مرحله')}
+        </T>
       )}
       {visible.map((step) => {
         const busy = active && step.n === count
@@ -99,13 +107,13 @@ export function WorkProgress({ job, live, stop }: { job: Job; live: boolean; sto
                 accessibilityLiveRegion={busy ? 'polite' : 'none'}
                 style={{ color: busy ? color : dim, fontSize: 13, lineHeight: 22, flexShrink: 1 }}
               >
-                {step.label}
+                {tr(step.label)}
               </T>
               {busy && cancel}
             </View>
             {!!step.result && (
               <T selectable style={{ fontSize: 14, lineHeight: 24, paddingRight: 23, color: ink }}>
-                {step.result}
+                {tr(step.result)}
               </T>
             )}
           </View>

@@ -1,3 +1,4 @@
+import { tr, uiAlign, uiEnd } from './locale.ts'
 import React, { useState, useEffect, useContext } from 'react'
 import { View, Pressable, Platform } from 'react-native'
 import { T, Btn, Icon, s, edge, dim, ink } from './kit'
@@ -21,13 +22,13 @@ export function PendingButton({ count, go }: { count: number; go: () => void }) 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={fa(count) + ' درخواست در انتظار تأیید'}
+      accessibilityLabel={fa(count) + tr(' درخواست در انتظار تأیید')}
       onPress={go}
       style={({ pressed }) => [
         s.row,
         {
           backgroundColor: '#FFF5E5',
-          alignSelf: 'flex-end',
+          alignSelf: uiEnd,
           paddingHorizontal: 10,
           paddingVertical: 6,
           borderRadius: 12,
@@ -38,13 +39,18 @@ export function PendingButton({ count, go }: { count: number; go: () => void }) 
     >
       <Icon name="clock" color={amber} size={16} />
       <T bold style={{ flexShrink: 1, color: amber, fontSize: 13 }}>
-        {fa(count)} درخواست در انتظار تأیید
+        {fa(count)} {tr('درخواست در انتظار تأیید')}
       </T>
       <Icon name="next" size={16} color={amber} />
     </Pressable>
   )
 }
-type Props = { job: Job; disabled: boolean; decide: (j: Job, yes: boolean) => void; context?: boolean }
+type Props = {
+  job: Job
+  disabled: boolean
+  decide: (j: Job, yes: boolean) => void
+  context?: boolean
+}
 export function Review({ job, disabled, decide, context }: Props) {
   const [time, tick] = useState(serverNow)
   const color = useContext(Accent)
@@ -70,16 +76,16 @@ export function Review({ job, disabled, decide, context }: Props) {
   // Only elide the duplicate origin. Keep the full destination and any text,
   // write arguments or permission changes visible before granting access.
   const same = address && (address === block.url || address.startsWith(block.url + '/'))
-  const values = same ? params.filter(([key]) => key !== 'نشانی') : params
+  const values = same ? params.filter(([key]) => key !== tr('نشانی')) : params
   const simple = block.browser && !values.length && !context
   const inline = simple && width >= 528 && !expired
   const approve = block.watch
-    ? 'شروع پیگیری'
+    ? tr('شروع پیگیری')
     : block.browser
-      ? 'تأیید و ادامه'
+      ? tr('تأیید و ادامه')
       : call
-        ? 'تأیید همین اجرا'
-        : 'تأیید تغییر'
+        ? tr('تأیید همین اجرا')
+        : tr('تأیید تغییر')
   const actionStyle = {
     minHeight: inline ? 34 : 38,
     paddingVertical: 4,
@@ -100,7 +106,7 @@ export function Review({ job, disabled, decide, context }: Props) {
         }}
       />
       <Btn
-        label="رد کن"
+        label={tr('رد کن')}
         color={dim}
         style={{ ...actionStyle, borderWidth: 0, backgroundColor: '#F4F5F9' }}
         disabled={disabled}
@@ -113,7 +119,7 @@ export function Review({ job, disabled, decide, context }: Props) {
     <View style={[s.row, { gap: 4 }]}>
       <View
         accessible
-        accessibilityLabel={expired ? 'مهلت تأیید تمام شد' : 'مهلت تأیید ' + clock}
+        accessibilityLabel={expired ? tr('مهلت تأیید تمام شد') : tr('مهلت تأیید ') + clock}
         style={[
           s.row,
           {
@@ -135,16 +141,18 @@ export function Review({ job, disabled, decide, context }: Props) {
             fontVariant: ['tabular-nums'],
           }}
         >
-          {expired ? 'منقضی شد' : clock}
+          {expired ? tr('منقضی شد') : clock}
         </T>
       </View>
       {extra && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={raw ? 'بستن جزئیات' : 'نمایش جزئیات'}
+          accessibilityLabel={raw ? tr('بستن جزئیات') : tr('نمایش جزئیات')}
           accessibilityState={{ expanded: raw }}
           hitSlop={5}
-          {...(Platform.OS === 'web' ? { title: raw ? 'بستن جزئیات' : 'نمایش جزئیات' } : {})}
+          {...(Platform.OS === 'web'
+            ? { title: raw ? tr('بستن جزئیات') : tr('نمایش جزئیات') }
+            : {})}
           onPress={() => toggle(!raw)}
           style={({ pressed }) => [
             s.row,
@@ -158,7 +166,11 @@ export function Review({ job, disabled, decide, context }: Props) {
             },
           ]}
         >
-          {batch && <T style={{ fontSize: 12, color }}>{fa(batch.length)} ابزار</T>}
+          {batch && (
+            <T style={{ fontSize: 12, color }}>
+              {fa(batch.length)} {tr('ابزار')}
+            </T>
+          )}
           <Icon name={raw ? 'up' : 'down'} size={16} color={raw ? color : dim} />
         </Pressable>
       )}
@@ -171,12 +183,17 @@ export function Review({ job, disabled, decide, context }: Props) {
         <T
           selectable
           bold
-          style={[{ fontSize: 14, lineHeight: 22 }, call && ltr, { textAlign: 'right' }]}
+          style={[{ fontSize: 14, lineHeight: 22 }, call && ltr, { textAlign: uiAlign }]}
         >
-          {block.title}
+          {tr(block.title)}
         </T>
-        {!block.browser && <T style={{ fontSize: 13, lineHeight: 19, color: ink }}>{block.service}</T>}
-        <T selectable style={[ltr, { textAlign: 'right', fontSize: 12.5, lineHeight: 19, color: dim }]}>
+        {!block.browser && (
+          <T style={{ fontSize: 13, lineHeight: 19, color: ink }}>{block.service}</T>
+        )}
+        <T
+          selectable
+          style={[ltr, { textAlign: uiAlign, fontSize: 12.5, lineHeight: 19, color: dim }]}
+        >
           {same ? address : block.url}
         </T>
       </View>
@@ -189,7 +206,7 @@ export function Review({ job, disabled, decide, context }: Props) {
       style={{
         width: '100%',
         maxWidth: 576,
-        alignSelf: 'flex-end',
+        alignSelf: uiEnd,
         backgroundColor: '#fff',
         borderWidth: 1,
         borderColor: expired ? edge : color + '28',
@@ -218,11 +235,13 @@ export function Review({ job, disabled, decide, context }: Props) {
         <T style={[ui.hint, { color: amber }]}>
           {block.access.other > 0
             ? fa(block.access.other) +
-              ' ابزار ممکن است بدون تأیید دوبارهٔ تو اطلاعات را تغییر دهد یا حذف کند.'
-            : 'دفعات بعد اجرا بدون پرسیدن انجام می‌شود.'}
+              tr(' ابزار ممکن است بدون تأیید دوبارهٔ تو اطلاعات را تغییر دهد یا حذف کند.')
+            : tr('دفعات بعد اجرا بدون پرسیدن انجام می‌شود.')}
         </T>
       )}
-      {batch && block.access.hidden > 0 && <T style={s.sub}>ابزارهای خاموش تغییری نمی‌کنند.</T>}
+      {batch && block.access.hidden > 0 && (
+        <T style={s.sub}>{tr('ابزارهای خاموش تغییری نمی‌کنند.')}</T>
+      )}
       {!batch && values.length > 0 && (
         <View style={{ padding: 9, borderRadius: 10, gap: 5, backgroundColor: '#F7F8FB' }}>
           {values.map(([key, value]) => {
@@ -231,7 +250,10 @@ export function Review({ job, disabled, decide, context }: Props) {
                 ? value
                 : JSON.stringify(value)
             return (
-              <View key={key} style={[s.row, { alignItems: 'flex-start', flexWrap: 'wrap', gap: 5 }]}>
+              <View
+                key={key}
+                style={[s.row, { alignItems: 'flex-start', flexWrap: 'wrap', gap: 5 }]}
+              >
                 <T selectable style={{ fontSize: 12, color: dim, lineHeight: 21 }}>
                   {key}
                 </T>
@@ -253,17 +275,22 @@ export function Review({ job, disabled, decide, context }: Props) {
         <View style={{ gap: 3 }}>
           {!!block.unverified && (
             <T style={{ color: amber, fontSize: 13, lineHeight: 21 }}>
-              سرویس فقط‌خواندنی بودن ابزار را اعلام نکرده. فقط اگر مطمئنی تکرارش تغییری ایجاد نمی‌کند،
-              تأیید کن.
+              {tr(
+                'سرویس فقط‌خواندنی بودن ابزار را اعلام نکرده. فقط اگر مطمئنی تکرارش تغییری ایجاد نمی‌کند،\n              تأیید کن.',
+              )}
             </T>
           )}
-          <T style={s.sub}>فقط همین ورودی، هر دقیقه تا ۲۴ ساعت. توقف از بخش اعلان‌ها.</T>
+          <T style={s.sub}>{tr('فقط همین ورودی، هر دقیقه تا ۲۴ ساعت. توقف از بخش اعلان‌ها.')}</T>
         </View>
       )}
-      {expired && <T style={s.sub}>مهلت تأیید تمام شد. برای ادامه، درخواست را دوباره بفرست.</T>}
+      {expired && (
+        <T style={s.sub}>{tr('مهلت تأیید تمام شد. برای ادامه، درخواست را دوباره بفرست.')}</T>
+      )}
       {raw && extra && (
         <View style={{ backgroundColor: '#F6F7FB', padding: 10, borderRadius: 11, gap: 4 }}>
-          {block.browser && <T style={s.sub}>دستیار بعد از این مرحله بررسی سایت را ادامه می‌دهد.</T>}
+          {block.browser && (
+            <T style={s.sub}>{tr('دستیار بعد از این مرحله بررسی سایت را ادامه می‌دهد.')}</T>
+          )}
           <T
             testID="approval-details"
             selectable

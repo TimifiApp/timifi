@@ -11,6 +11,7 @@ import assert from 'node:assert/strict'
 import { submitKey, fieldHeight, rtl, safeHref, replyTime } from './chatRules.ts'
 import { lex, highlight, languageOf } from './markdown.ts'
 import { activity } from './activity.ts'
+import { inferLanguage, isFa } from './locale.ts'
 import { body, deliver, pause, withParcels } from './outbox.ts'
 import { failed, listener, onlyOnce, phoneBlock } from './phoneRules.ts'
 import { conversationIndex } from './conversationIndex.ts'
@@ -20,8 +21,11 @@ test('reply time uses the device clock and elapsed wall time, even across midnig
   assert.equal(replyTime(), '')
   assert.equal(replyTime(at), '00:00')
   assert.equal(replyTime(at, at + 10), '00:00')
-  assert.equal(replyTime(at, at - 70000), '00:00 · 1 دقیقه و 10 ثانیه')
-  assert.equal(replyTime(at, at - 8000), '00:00 · 8 ثانیه')
+  assert.equal(
+    replyTime(at, at - 70000),
+    isFa ? '00:00 · 1 دقیقه و 10 ثانیه' : '00:00 · 1 min and 10 sec',
+  )
+  assert.equal(replyTime(at, at - 8000), isFa ? '00:00 · 8 ثانیه' : '00:00 · 8 sec')
 })
 
 test('history groups rooms and matches Persian spelling, numerals and earlier replies', () => {
@@ -336,13 +340,26 @@ test('a call on the phone happens once, also after a lost result or a closed app
   assert.equal((await full('d:1', run)).ok, false)
   assert.equal(calls, 1)
   for (let i = 0; i < 30; i++) await once('x:' + i, async () => ({ ok: true, result: '{}' }))
-  assert.equal(Object.keys(saved).length, 20)
+  assert.ok(Object.keys(saved).length <= 2)
+  const valid = 'important:' + (Date.now() + 90000)
+  await once(valid, run)
+  for (let i = 0; i < 30; i++)
+    await once(i + ':' + (Date.now() + 60000), async () => ({ ok: true, result: '{}' }))
+  await once(valid, run)
+  assert.equal(calls, 2)
 })
 
 test('only an open step for the phone is offered to it', () => {
   const block = { type: 'phone', tool: 'call' }
-  const job = { status: 'review', version: 9, until: 9, output: { blocks: [block] } }
+  const job = {
+    status: 'review',
+    version: Date.now() + 60000,
+    until: 0,
+    output: { blocks: [block] },
+  }
+  job.until = job.version
   assert.equal(phoneBlock(job), block)
+  assert.equal(phoneBlock(job, job.until), undefined)
   for (const other of [{ status: 'expired' }, { version: 1 }, { output: null }])
     assert.equal(phoneBlock({ ...job, ...other }), undefined)
 })
@@ -364,4 +381,38 @@ test('listening ends after speech, not in a pause between words, and gives up in
   // Noise around the person is the new silence.
   assert.equal(play([...Array(5).fill(0.4), ...talk, ...Array(40).fill(0.45)])[0], 'finished')
   assert.equal(play(quiet)[0], 'nothing')
+})
+
+test('stop delivery when durable storage did not record the result', async () => {
+  for (const status of [200, 403]) {
+    let n = 0
+    const result = await deliver(
+      () => [{ id: 'x' }],
+      async () => {
+        n++
+        if (status === 403) throw { status }
+        return { id: 'x' }
+      },
+      { sent: () => {}, refused: () => {} },
+    )
+    assert.equal(result, 'storage')
+    assert.equal(n, 1)
+  }
+})
+
+test('UI language uses the time zone unless explicitly chosen', async () => {
+  assert.equal(inferLanguage('Asia/Tehran', 'en-US'), 'fa')
+  assert.equal(inferLanguage('Asia/Kabul'), 'fa')
+  assert.equal(inferLanguage('Europe/Rome', 'fa-IR'), 'en')
+  assert.equal(inferLanguage('', 'fa-IR'), 'fa')
+  for (const [lang, expected] of [
+    ['en', 'Send'],
+    ['fa', 'ارسال'],
+  ]) {
+    globalThis.timifiLanguage = lang
+    const { tr } = await import('./locale.ts?test=' + lang)
+    assert.equal(tr('ارسال'), expected)
+    assert.equal(tr('unknown'), 'unknown')
+  }
+  delete globalThis.timifiLanguage
 })

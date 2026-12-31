@@ -2,8 +2,8 @@ import { requireOptionalNativeModule } from 'expo'
 import { PermissionsAndroid, type Permission } from 'react-native'
 import { assistReady } from './assist'
 import { keep } from './keep'
-import { api, NetworkError, uuid, type Job, type User } from './net'
-import { onlyOnce, type Outcome, type PhoneBlock } from './phoneRules'
+import { api, NetworkError, serverNow, uuid, type Job, type User } from './net'
+import { phoneBlock, onlyOnce, type Outcome, type PhoneBlock } from './phoneRules'
 
 type Native = {
   run: (tool: string, input: string, allowed: boolean) => Promise<string>
@@ -26,7 +26,7 @@ const tools = [
   ...['email', 'apps', 'open', 'alarm', 'timer', 'event', 'map', 'media', 'volume', 'torch'],
   ...['settings', 'status'],
 ]
-type Own = { device: string; off?: boolean }
+type Own = { device: string; off?: boolean; handsFree?: boolean }
 function own(): Own {
   const saved = keep.read<Own>('phone')
   if (saved?.device) return saved
@@ -37,6 +37,7 @@ function own(): Own {
 const once = onlyOnce(
   () => keep.read<Record<string, Outcome | null>>('phone-steps') || {},
   (r) => keep.write('phone-steps', r),
+  serverNow,
 )
 export const phone = {
   possible: !!native,
@@ -50,16 +51,38 @@ export const phone = {
   // Goes with a message, so the assistant knows what this phone can do for it.
   offer: (me: User) => (me.phone && phone.on ? { device: own().device, tools } : undefined),
   who: (ref: string) => native!.who(ref),
+  get handsFree() {
+    return !!own().handsFree
+  },
+  set handsFree(value: boolean) {
+    keep.write('phone', { ...own(), handsFree: value })
+  },
+  canListen: () => !!native && !!own().handsFree && native.isAssistant(),
   isAssistant: () => !!native?.isAssistant(),
   openApp: (room: string) => native?.openApp(room),
   closePanel: () => native?.closePanel(),
   async perform(token: string, job: Job, block: PhoneBlock): Promise<Job> {
     const outcome = await once(job.id + ':' + job.version, async () => {
+      const active = () => phone.on && phone.isThis(block) && job.version > serverNow()
+      if (!active()) throw Error('inactive')
       const permission = needs[block.tool]
       const allowed =
         !permission ||
         (await PermissionsAndroid.request(('android.permission.' + permission) as Permission)) ===
           PermissionsAndroid.RESULTS.GRANTED
+      // The cached card may have been cancelled elsewhere while permission was open.
+      const current = await api<Job>('jobs/' + job.id, token)
+      const pending = phoneBlock(current, serverNow())
+      if (
+        !active() ||
+        current.version !== job.version ||
+        !pending ||
+        pending.device !== block.device ||
+        pending.tool !== block.tool ||
+        pending.confirm !== block.confirm ||
+        JSON.stringify(pending.args) !== JSON.stringify(block.args)
+      )
+        throw Error('inactive')
       const result = await native!.run(block.tool, JSON.stringify(block.args), allowed)
       return { ok: !('error' in JSON.parse(result)), result }
     })

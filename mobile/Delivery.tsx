@@ -1,3 +1,4 @@
+import { tr } from './locale.ts'
 import React, { useEffect, useState } from 'react'
 import { Platform, Pressable, View } from 'react-native'
 import { away } from './background'
@@ -48,8 +49,8 @@ export function Delivery({
   if (job.status === 'refused')
     return (
       <View style={{ gap: 8, alignItems: 'flex-end' }}>
-        <Notice text={'فرستاده نشد. ' + job.fault} action="ویرایش" go={edit} />
-        <Small label="حذف پیام" go={remove} />
+        <Notice text={tr('فرستاده نشد. ') + job.fault} action={tr('ویرایش')} go={edit} />
+        <Small label={tr('حذف پیام')} go={remove} />
       </View>
     )
   if (!waiting && !(working && long)) return null
@@ -63,14 +64,14 @@ export function Delivery({
       <Icon name={waiting ? 'clock' : 'check'} size={15} color={dim} />
       <T style={[s.sub, { flexShrink: 1, lineHeight: 22 }]}>
         {!waiting
-          ? 'پیامت رسید. لازم نیست منتظر بمانی، جواب همین‌جا می‌ماند.'
+          ? tr('پیامت رسید. لازم نیست منتظر بمانی، جواب همین‌جا می‌ماند.')
           : Platform.OS === 'web'
-            ? 'هنوز نرفته. وصل که شد خودش فرستاده می‌شود. این صفحه را نبند.'
-            : 'هنوز نرفته. وصل که شد خودش فرستاده می‌شود و می‌توانی بروی.'}
+            ? tr('هنوز نرفته. وصل که شد خودش فرستاده می‌شود. این صفحه را نبند.')
+            : tr('هنوز نرفته. وصل که شد خودش فرستاده می‌شود و می‌توانی بروی.')}
       </T>
-      {notify && <Small label="خبرم کن" go={() => void away.ask().then(know)} />}
-      {!waiting && !!alerts && <Small label="خبرم کن" go={alerts} />}
-      {waiting && <Small label="لغو ارسال" go={edit} />}
+      {notify && <Small label={tr('خبرم کن')} go={() => void away.ask().then(know)} />}
+      {!waiting && !!alerts && <Small label={tr('خبرم کن')} go={alerts} />}
+      {waiting && <Small label={tr('لغو ارسال')} go={edit} />}
     </View>
   )
 }

@@ -1,3 +1,4 @@
+import { tr } from './locale.ts'
 import { MessageField } from './Composer'
 import { Accent } from './identity'
 import React, { useEffect, useRef, useState } from 'react'
@@ -27,14 +28,14 @@ import { discard, fa, NetworkError, transcribe } from './net'
 
 const LIMIT = 45000
 const caption = {
-  starting: 'میکروفون',
-  recording: 'گوش می‌دم…',
-  paused: 'مکث',
-  stopping: 'یک لحظه…',
-  converting: 'دارم می‌نویسم…',
-  ready: 'متن رو بررسی کن',
-  review: 'صدای ضبط‌شده',
-  error: 'میکروفون',
+  starting: tr('میکروفون'),
+  recording: tr('گوش می‌دم…'),
+  paused: tr('مکث'),
+  stopping: tr('یک لحظه…'),
+  converting: tr('دارم می‌نویسم…'),
+  ready: tr('متن رو بررسی کن'),
+  review: tr('صدای ضبط‌شده'),
+  error: tr('میکروفون'),
 }
 type Stage = keyof typeof caption
 type Props = {
@@ -75,13 +76,23 @@ function Wave({ data, progress, live }: { data: number[]; progress: number; live
   const count = Math.max(1, Math.floor(width / 5))
   const step = data.length / count
   return (
-    <View accessible={false} style={styles.wave} onLayout={(e) => resize(e.nativeEvent.layout.width)}>
+    <View
+      accessible={false}
+      style={styles.wave}
+      onLayout={(e) => resize(e.nativeEvent.layout.width)}
+    >
       {Array.from({ length: count }, (_, i) => {
         const n = data.length - count + i
         const level = live
           ? data[n] || 0
           : Math.max(0, ...data.slice(Math.floor(i * step), Math.ceil((i + 1) * step)))
-        const color = live ? (n < 0 ? green + '25' : green) : i < count * progress ? green : green + '55'
+        const color = live
+          ? n < 0
+            ? green + '25'
+            : green
+          : i < count * progress
+            ? green
+            : green + '55'
         return (
           <View
             key={i}
@@ -198,16 +209,16 @@ export function Voice({
         askSettings(!permission.canAskAgain && Platform.OS !== 'web')
         issue(
           Platform.OS === 'web'
-            ? 'دسترسی میکروفون را در مرورگر فعال کن.'
-            : 'دسترسی میکروفون را فعال کن.',
+            ? tr('دسترسی میکروفون را در مرورگر فعال کن.')
+            : tr('دسترسی میکروفون را فعال کن.'),
         )
         return
       }
-      if (!foreground.current) return issue('برای ضبط دوباره لمس کن.')
+      if (!foreground.current) return issue(tr('برای ضبط دوباره لمس کن.'))
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
       if (!alive.current || !foreground.current) {
         await resetAudio()
-        return issue('ضبط متوقف شد.')
+        return issue(tr('ضبط متوقف شد.'))
       }
       await record.prepareToRecordAsync()
       taking.current = true
@@ -216,14 +227,14 @@ export function Voice({
       if (!alive.current || !foreground.current) {
         const uri = await release()
         if (uri) discard(uri)
-        return issue('ضبط متوقف شد.')
+        return issue(tr('ضبط متوقف شد.'))
       }
       change('recording')
     } catch {
       const uri = await release().catch(() => '')
       if (uri) discard(uri)
       await resetAudio()
-      issue('ضبط شروع نشد. میکروفون را بررسی کن.')
+      issue(tr('ضبط شروع نشد. میکروفون را بررسی کن.'))
     }
   }
   async function convert() {
@@ -236,7 +247,7 @@ export function Voice({
       const result = await transcribe(token, clip.current, controller.signal)
       if (!alive.current || controller.signal.aborted) return
       const text = result.text?.trim()
-      if (!text) throw new NetworkError('صدایی نشنیدم. دوباره ضبط کن.')
+      if (!text) throw new NetworkError(tr('صدایی نشنیدم. دوباره ضبط کن.'))
       const full = [draft.trimEnd(), text].filter(Boolean).join(' ')
       if (handsFree && !disabled && full.length <= 3500) {
         drop()
@@ -248,13 +259,16 @@ export function Voice({
     } catch (e) {
       if (!alive.current || controller.signal.aborted) return
       change('review')
-      err(e instanceof NetworkError && e.status ? e.message : 'ارتباط قطع شد. صدا هنوز اینجاست.')
+      err(
+        e instanceof NetworkError && e.status ? e.message : tr('ارتباط قطع شد. صدا هنوز اینجاست.'),
+      )
     }
   }
   const duration = () =>
     Math.min(
       LIMIT,
-      elapsed.current + (state.current === 'recording' ? Math.max(0, Date.now() - since.current) : 0),
+      elapsed.current +
+        (state.current === 'recording' ? Math.max(0, Date.now() - since.current) : 0),
     )
   async function finish(auto = true) {
     if (!taking.current) return
@@ -266,7 +280,7 @@ export function Voice({
       if (!uri) throw Error()
       if (!alive.current || length < 450) {
         discard(uri)
-        return issue('صدا خیلی کوتاه بود.')
+        return issue(tr('صدا خیلی کوتاه بود.'))
       }
       clip.current = uri
       try {
@@ -274,10 +288,10 @@ export function Voice({
       } catch {}
       if (!active || !auto || !foreground.current) {
         change('review')
-        err(!active ? 'تبدیل صدا برای این حساب فعال نیست.' : 'برای تبدیل صدا، ادامه بده.')
+        err(!active ? tr('تبدیل صدا برای این حساب فعال نیست.') : tr('برای تبدیل صدا، ادامه بده.'))
       } else await convert()
     } catch {
-      issue('صدا ذخیره نشد. دوباره ضبط کن.')
+      issue(tr('صدا ذخیره نشد. دوباره ضبط کن.'))
     }
   }
   function pause() {
@@ -355,7 +369,7 @@ export function Voice({
         else if (next === 'nothing')
           void release()
             .then((uri) => uri && discard(uri))
-            .finally(() => issue('چیزی نشنیدم.'))
+            .finally(() => issue(tr('چیزی نشنیدم.')))
       } catch {
         void finish(false)
       }
@@ -371,7 +385,7 @@ export function Voice({
       if (playback.didJustFinish || playback.currentTime >= ms / 1000 - 0.05) await player.seekTo(0)
       if (alive.current && foreground.current) player.play()
     } catch {
-      if (alive.current) err('پخش صدا ممکن نیست.')
+      if (alive.current) err(tr('پخش صدا ممکن نیست.'))
     }
   }
 
@@ -382,9 +396,11 @@ export function Voice({
   const played = Math.min(ms, (playback.currentTime || 0) * 1000)
   const over = value.length > 3500
   const retry = (fn: () => void) => (
-    <Btn round primary icon="mic" label="ضبط دوباره" go={fn} style={styles.action} />
+    <Btn round primary icon="mic" label={tr('ضبط دوباره')} go={fn} style={styles.action} />
   )
-  const trash = <Btn round icon="trash" label="حذف صدا" color={dim} style={styles.bare} go={abandon} />
+  const trash = (
+    <Btn round icon="trash" label={tr('حذف صدا')} color={dim} style={styles.bare} go={abandon} />
+  )
   return (
     <View style={[styles.base, shadow]}>
       {capturing ? (
@@ -400,7 +416,7 @@ export function Voice({
           <Btn
             round
             icon={paused ? 'play' : 'pause'}
-            label={paused ? 'ادامه ضبط' : 'مکث ضبط'}
+            label={paused ? tr('ادامه ضبط') : tr('مکث ضبط')}
             style={styles.bare}
             go={pause}
           />
@@ -408,16 +424,16 @@ export function Voice({
             round
             primary
             icon="stop"
-            label="توقف و تبدیل به متن"
+            label={tr('توقف و تبدیل به متن')}
             style={styles.action}
             go={() => void finish()}
           />
         </View>
       ) : waiting || stage === 'error' ? (
         <View style={[s.row, styles.strip]}>
-          <Btn round icon="close" label="لغو ضبط" style={styles.bare} go={abandon} />
+          <Btn round icon="close" label={tr('لغو ضبط')} style={styles.bare} go={abandon} />
           <T accessibilityLiveRegion="polite" style={styles.notice}>
-            {error || (stage === 'starting' ? 'آماده‌سازی میکروفون…' : 'در حال ذخیره…')}
+            {error || (stage === 'starting' ? tr('آماده‌سازی میکروفون…') : tr('در حال ذخیره…'))}
           </T>
           {waiting ? (
             <View style={styles.action}>
@@ -425,7 +441,7 @@ export function Voice({
             </View>
           ) : settings ? (
             <Btn
-              label="تنظیمات"
+              label={tr('تنظیمات')}
               go={() => {
                 askSettings(false)
                 void Linking.openSettings().catch(() => {})
@@ -446,7 +462,7 @@ export function Voice({
             <Btn
               round
               icon={playback.playing ? 'pause' : 'play'}
-              label={playback.playing ? 'مکث پخش' : 'پخش صدا'}
+              label={playback.playing ? tr('مکث پخش') : tr('پخش صدا')}
               disabled={!playback.isLoaded}
               go={play}
               style={styles.bare}
@@ -456,7 +472,7 @@ export function Voice({
             <View style={[s.row, styles.wait]}>
               <ActivityIndicator size="small" color={green} />
               <T accessibilityLiveRegion="polite" style={styles.notice}>
-                تبدیل به متن…
+                {tr('تبدیل به متن…')}
               </T>
             </View>
           ) : stage === 'review' ? (
@@ -464,9 +480,16 @@ export function Voice({
               <T accessibilityLiveRegion="polite" style={[styles.notice, { marginRight: 10 }]}>
                 {error}
               </T>
-              <Btn round icon="mic" label="ضبط دوباره" style={styles.bare} go={start} />
+              <Btn round icon="mic" label={tr('ضبط دوباره')} style={styles.bare} go={start} />
               {active && (
-                <Btn round primary icon="retry" label="تلاش دوباره" style={styles.action} go={convert} />
+                <Btn
+                  round
+                  primary
+                  icon="retry"
+                  label={tr('تلاش دوباره')}
+                  style={styles.action}
+                  go={convert}
+                />
               )}
             </View>
           ) : (
@@ -485,7 +508,7 @@ export function Voice({
                 <Btn
                   round
                   icon="mic"
-                  label="ادامه با صدا"
+                  label={tr('ادامه با صدا')}
                   style={styles.bare}
                   disabled={over}
                   go={() => {
@@ -496,7 +519,7 @@ export function Voice({
                 <Btn
                   round
                   primary
-                  label="ارسال"
+                  label={tr('ارسال')}
                   icon="send"
                   disabled={disabled || !value.trim() || over}
                   style={styles.action}
@@ -507,7 +530,7 @@ export function Voice({
                 />
               </View>
               {(over || !!error) && (
-                <T style={styles.warning}>{over ? 'متن را به ۳۵۰۰ حرف کوتاه کن.' : error}</T>
+                <T style={styles.warning}>{over ? tr('متن را به ۳۵۰۰ حرف کوتاه کن.') : error}</T>
               )}
             </>
           )}

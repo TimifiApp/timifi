@@ -1,3 +1,4 @@
+import { tr, uiLocale, uiAlign } from './locale.ts'
 import React, { useState, useEffect, useContext } from 'react'
 import { View, Pressable, ActivityIndicator, Platform } from 'react-native'
 import { Accent } from './identity'
@@ -24,34 +25,38 @@ type Report = {
   lifetime: Counts
   entries: (Counts & { date: number; model: string })[]
 }
-const periods = { day: 'امروز', week: '۷ روز', month: '۳۰ روز', all: 'کل' }
-const format = (n: number) => n.toLocaleString('fa-IR')
+const periods = { day: tr('امروز'), week: tr('۷ روز'), month: tr('۳۰ روز'), all: tr('کل') }
+const format = (n: number) => n.toLocaleString(uiLocale)
 function sum(entries: Counts[]) {
   const counts = { calls: 0, measured: 0, input: 0, output: 0, cached: 0, reasoning: 0 }
-  for (const e of entries) for (const k of Object.keys(counts) as (keyof Counts)[]) counts[k] += e[k]
+  for (const e of entries)
+    for (const k of Object.keys(counts) as (keyof Counts)[]) counts[k] += e[k]
   return counts
 }
-const groupLabels = { weekly: 'هفتگی', monthly: 'ماهانه' }
+const groupLabels = { weekly: tr('هفتگی'), monthly: tr('ماهانه') }
 type Period = keyof typeof periods
 type Interval = 'hourly' | 'daily' | keyof typeof groupLabels
 const calendar = (date: number, opts: Intl.DateTimeFormatOptions) =>
-  new Date(date).toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', ...opts })
+  new Date(date).toLocaleDateString(uiLocale, { timeZone: 'Asia/Tehran', ...opts })
 const hourOf = (date: number) => Math.floor((date + 12600000) / 3600000) % 24
 function timeLabel(date: number, unit: Interval, long = false) {
   if (unit === 'hourly')
     return (
-      (long ? 'ساعت ' : '') +
+      (long ? tr('ساعت ') : '') +
       String(hourOf(date))
         .padStart(2, '0')
         .replace(/[0-9]/g, (n) => format(+n)) +
       (long ? ':۰۰' : '')
     )
-  if (unit === 'monthly') return calendar(date, { month: 'short', year: long ? 'numeric' : undefined })
+  if (unit === 'monthly')
+    return calendar(date, { month: 'short', year: long ? 'numeric' : undefined })
   if (unit === 'weekly' && long)
-    return 'هفتهٔ ' + calendar(date, { day: 'numeric', month: 'long', year: 'numeric' })
+    return tr('هفتهٔ ') + calendar(date, { day: 'numeric', month: 'long', year: 'numeric' })
   return calendar(
     date,
-    long ? { day: 'numeric', month: 'long', weekday: 'long' } : { month: 'numeric', day: 'numeric' },
+    long
+      ? { day: 'numeric', month: 'long', weekday: 'long' }
+      : { month: 'numeric', day: 'numeric' },
   )
 }
 function axis(n: number) {
@@ -122,7 +127,7 @@ function Chart({
       <View style={[s.row, { alignItems: 'flex-start' }]}>
         <View style={{ flex: 1, gap: 3 }}>
           <T style={{ color: dim, fontSize: 13 }}>
-            {selected ? timeLabel(selected.date, unit, true) : 'مجموع توکن‌ها'}
+            {selected ? timeLabel(selected.date, unit, true) : tr('مجموع توکن‌ها')}
           </T>
           <T
             bold
@@ -136,15 +141,20 @@ function Chart({
         {selected ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="نمایش مجموع بازه"
+            accessibilityLabel={tr('نمایش مجموع بازه')}
             onPress={() => pick(null)}
-            style={[s.row, { padding: 7, gap: 5, backgroundColor: accent + '0D', borderRadius: 11 }]}
+            style={[
+              s.row,
+              { padding: 7, gap: 5, backgroundColor: accent + '0D', borderRadius: 11 },
+            ]}
           >
             <Icon name="undo" size={15} color={accent} />
-            <T style={{ color: accent, fontSize: 12 }}>مجموع</T>
+            <T style={{ color: accent, fontSize: 12 }}>{tr('مجموع')}</T>
           </Pressable>
         ) : period === 'all' ? (
-          <View style={[s.row, { borderRadius: 11, gap: 2, padding: 3, backgroundColor: '#F4F5FA' }]}>
+          <View
+            style={[s.row, { borderRadius: 11, gap: 2, padding: 3, backgroundColor: '#F4F5FA' }]}
+          >
             {(Object.keys(groupLabels) as (keyof typeof groupLabels)[]).map((g) => (
               <Pressable
                 key={g}
@@ -167,18 +177,18 @@ function Chart({
           </View>
         ) : (
           <T style={{ fontSize: 12, color: dim, paddingTop: 3 }}>
-            {unit === 'hourly' ? 'ساعتی' : 'روزانه'}
+            {unit === 'hourly' ? tr('ساعتی') : tr('روزانه')}
           </T>
         )}
       </View>
       {arrows && (
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          {arrow(count, 'بازهٔ قدیمی‌تر', end > count)}
+          {arrow(count, tr('بازهٔ قدیمی‌تر'), end > count)}
           <T style={{ flex: 1, textAlign: 'center', fontSize: 12, color: dim }}>
-            {calendar(items[0].date, { year: 'numeric', month: 'long' })} تا{' '}
+            {calendar(items[0].date, { year: 'numeric', month: 'long' })} {tr('تا')}{' '}
             {calendar(items.at(-1)!.date, { year: 'numeric', month: 'long' })}
           </T>
-          {arrow(-count, 'بازهٔ جدیدتر', offset > 0)}
+          {arrow(-count, tr('بازهٔ جدیدتر'), offset > 0)}
         </View>
       )}
       {items.length > 0 && (
@@ -226,7 +236,9 @@ function Chart({
                     key={b.date}
                     disabled={future}
                     accessibilityRole="button"
-                    accessibilityLabel={label + '، ' + (missing ? 'بدون گزارش' : value(b) + ' توکن')}
+                    accessibilityLabel={
+                      label + '، ' + (missing ? tr('بدون گزارش') : value(b) + tr(' توکن'))
+                    }
                     accessibilityState={{ selected: active, disabled: future }}
                     onPress={() => pick(active ? null : i)}
                     {...(Platform.OS === 'web' ? { title: label + ' · ' + value(b) } : {})}
@@ -255,7 +267,9 @@ function Chart({
                           backgroundColor: accent,
                         }}
                       >
-                        <View style={{ height: (barH * b.output) / total, backgroundColor: second }} />
+                        <View
+                          style={{ height: (barH * b.output) / total, backgroundColor: second }}
+                        />
                       </View>
                     ) : (
                       <View
@@ -302,8 +316,8 @@ function Chart({
       <View style={[s.row, { gap: 16, borderTopWidth: 1, borderColor: edge, paddingTop: 11 }]}>
         {(
           [
-            ['ورودی', shown.input, accent],
-            ['خروجی', shown.output, second],
+            [tr('ورودی'), shown.input, accent],
+            [tr('خروجی'), shown.output, second],
           ] as const
         ).map(([label, n, tint]) => (
           <View key={label} style={[s.row, { gap: 6, flex: 1 }]}>
@@ -317,9 +331,9 @@ function Chart({
       </View>
       {selected && (
         <T style={{ color: dim, fontSize: 12 }}>
-          {format(selected.calls)} فراخوانی
+          {format(selected.calls)} {tr('فراخوانی')}
           {selected.measured < selected.calls
-            ? ' · ' + format(selected.calls - selected.measured) + ' بدون گزارش'
+            ? ' · ' + format(selected.calls - selected.measured) + tr(' بدون گزارش')
             : ''}
         </T>
       )}
@@ -350,7 +364,7 @@ export function Usage({
       .catch((err) => {
         if (!live) return
         if (err instanceof NetworkError && err.status === 401) return logout()
-        fail('دریافت گزارش ممکن نشد.')
+        fail(tr('دریافت گزارش ممکن نشد.'))
       })
     return () => {
       live = false
@@ -358,11 +372,11 @@ export function Usage({
   }, [token, reload])
   if (!report)
     return (
-      <Pane title="مصرف · Usage" back={back} error={error}>
+      <Pane title={tr('مصرف · Usage')} back={back} error={error}>
         {error ? (
           <Btn
             icon="retry"
-            label="دوباره تلاش کن"
+            label={tr('دوباره تلاش کن')}
             go={() => {
               fail('')
               refresh((n) => n + 1)
@@ -387,8 +401,14 @@ export function Usage({
   )
   const models = [...new Set(entries.map((x) => x.model))]
   return (
-    <Pane title="مصرف · Usage" back={back}>
-      <Choice label="بازهٔ مصرف" labels={periods} value={period} change={select} disabled={false} />
+    <Pane title={tr('مصرف · Usage')} back={back}>
+      <Choice
+        label={tr('بازهٔ مصرف')}
+        labels={periods}
+        value={period}
+        change={select}
+        disabled={false}
+      />
       <Chart
         key={period + group}
         stats={stats}
@@ -400,29 +420,31 @@ export function Usage({
       {stats.calls ? (
         <Surface>
           <View style={ui.panel}>
-            {row('فراخوانی مدل', stats.calls)}
-            {row('از ورودی، کش‌شده', stats.cached)}
-            {!!stats.reasoning && row('از خروجی، استدلال', stats.reasoning)}
+            {row(tr('فراخوانی مدل'), stats.calls)}
+            {row(tr('از ورودی، کش‌شده'), stats.cached)}
+            {!!stats.reasoning && row(tr('از خروجی، استدلال'), stats.reasoning)}
             {stats.measured < stats.calls && (
               <T style={ui.hint}>
-                برای {format(stats.calls - stats.measured)} فراخوانی، مدل تعداد توکن گزارش نکرده است.
+                {tr('برای ')}
+                {format(stats.calls - stats.measured)}{' '}
+                {tr('فراخوانی، مدل تعداد توکن گزارش نکرده است.')}
               </T>
             )}
           </View>
         </Surface>
       ) : (
-        <T style={ui.hint}>در این بازه هنوز مصرفی ثبت نشده.</T>
+        <T style={ui.hint}>{tr('در این بازه هنوز مصرفی ثبت نشده.')}</T>
       )}
       {period !== 'all' && models.length > 0 && (
         <View style={{ gap: 9 }}>
           <T bold style={ui.title}>
-            مصرف هر مدل در بازه
+            {tr('مصرف هر مدل در بازه')}
           </T>
           {models.map((model) => {
             const tally = sum(entries.filter((x) => x.model === model))
             return (
               <View key={model} style={s.row}>
-                <T style={{ color: dim, flex: 1, writingDirection: 'ltr', textAlign: 'right' }}>
+                <T style={{ color: dim, flex: 1, writingDirection: 'ltr', textAlign: uiAlign }}>
                   {model}
                 </T>
                 <T bold>{value(tally)}</T>
@@ -431,10 +453,11 @@ export function Usage({
           })}
         </View>
       )}
-      <T style={ui.hint}>زمان تهران · کش و استدلال در جمع دوباره حساب نمی‌شوند.</T>
+      <T style={ui.hint}>{tr('زمان تهران · کش و استدلال در جمع دوباره حساب نمی‌شوند.')}</T>
       {report.since !== null && (
         <T style={ui.hint}>
-          شروع ثبت مصرف {new Date(report.since).toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran' })}
+          {tr('شروع ثبت مصرف ')}
+          {new Date(report.since).toLocaleDateString(uiLocale, { timeZone: 'Asia/Tehran' })}
         </T>
       )}
     </Pane>
