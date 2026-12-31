@@ -16,7 +16,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           run="${GITHUB_REF_NAME#verify-apk-}"
-          if [[ "$run" =~ ^(site|notify)-([1-9][0-9]*)-([0-9a-f]{64})(-from-([1-9][0-9]*)-([0-9a-f]{64}))?$ ]]; then
+          if [[ "$run" =~ ^(site|notify)-([1-9][0-9]*)-([0-9a-f]{64})(-from-([1-9][0-9]*)-([0-9a-f]{64}))?(-test[0-9]+)?$ ]]; then
             mode="${BASH_REMATCH[1]}"
             version="${BASH_REMATCH[2]}"
             expected="${BASH_REMATCH[3]}"
@@ -90,6 +90,9 @@ jobs:
             adb install previous.apk
             adb shell dumpsys package ir.timifi.app | grep 'versionCode='
             if test -f expected-version; then
+              # Only grant install permission on this disposable test device.
+              adb shell appops set ir.timifi.app REQUEST_INSTALL_PACKAGES allow
+              adb logcat -c
               adb shell am start -W -n ir.timifi.app/.MainActivity
               for i in {1..12}; do
                 sleep 3
@@ -99,13 +102,49 @@ jobs:
               done
               adb exec-out screencap -p > update.png
               grep -Fq "Timifi $(cat expected-version)" update.xml
-              grep -Eq 'Download|دانلود' update.xml
+              grep -Eiq 'Download|دانلود' update.xml
+              cat > tap.py <<'PY'
+          import re, subprocess, sys, xml.etree.ElementTree as ET
+          for node in ET.parse(sys.argv[1]).iter('node'):
+              if not re.search(sys.argv[2], node.get('text', ''), re.I):
+                  continue
+              package = node.get('package', '')
+              if not re.fullmatch(sys.argv[3], package) or node.get('enabled') != 'true':
+                  continue
+              x,y,r,b = map(int,re.findall(r'\d+',node.get('bounds')))
+              subprocess.run(['adb','shell','input','tap',str((x+r)//2),str((y+b)//2)],check=True)
+              break
+          else:
+              sys.exit(1)
+          PY
+              python3 tap.py update.xml 'download|دانلود' 'ir[.]timifi[.]app'
+              accepted=no
+              for i in {1..30}; do
+                sleep 3
+                adb shell uiautomator dump /sdcard/install.xml >/dev/null || continue
+                adb exec-out cat /sdcard/install.xml > install.xml
+                if python3 tap.py install.xml '^(update|install)$' 'com[.](android|google[.]android)[.]packageinstaller'; then
+                  accepted=yes
+                  break
+                fi
+              done
+              adb exec-out screencap -p > installer.png
+              test "$accepted" = yes
+              code="$(jq -er .versionCode live.json)"
+              for i in {1..20}; do
+                sleep 2
+                adb shell dumpsys package ir.timifi.app > package.txt
+                if grep -Fq "versionCode=$code " package.txt; then break; fi
+              done
+              adb exec-out screencap -p > result.png
+              grep -F "versionCode=$code " package.txt
+              echo 'Android system installer upgraded the running site app'
               adb shell am force-stop ir.timifi.app
             fi
           fi
       - name: Install, launch and check the actual packaged login screen
         run: |
-          adb install -r Timifi-Personal.apk
+          if ! test -f expected-version; then adb install -r Timifi-Personal.apk; fi
           adb shell dumpsys package ir.timifi.app | grep 'versionCode='
           adb logcat -c
           adb shell am start -W -n ir.timifi.app/.MainActivity
@@ -153,6 +192,7 @@ jobs:
       - name: Diagnostics on this fresh device only
         if: failure()
         run: |
+          timeout 10 adb logcat -d -s PackageInstaller PackageInstallerSession PackageManager PackageInstallerActivity InstallStaging | tail -70 || true
           tail -28 emulator.txt || true
           tail -c 1000 sdk-install.txt || true
           timeout 8 adb logcat -d -s ReactNativeJS:E AndroidRuntime:E | tail -90 || true
@@ -164,5 +204,8 @@ jobs:
             sign-in.png
             assistant.png
             update.png
+            installer.png
+            result.png
+            install.xml
           retention-days: 1
           if-no-files-found: ignore
