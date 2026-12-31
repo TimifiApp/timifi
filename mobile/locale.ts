@@ -496,9 +496,7 @@ const labels: Record<string, string> = {
   'دستیار می‌تواند متن صفحهٔ': 'Your assistant can read',
   'را بخواند و بخش‌های نمایشی را باز کند.': 'and navigate the page.',
   'ادامهٔ بررسی «': 'Continue reviewing “',
-  'ذخیرهٔ ورود تا': 'Remember sign-in for',
   روز: 'days',
-  'ذخیرهٔ ورود': 'Remember sign-in',
   'اطلاعات ورود این سایت روی سرور رمزگذاری می‌شود.': 'Session data is encrypted on the server.',
   'اشتراک صفحه و ادامه': 'Share page & continue',
   'همهٔ صفحه‌های این نشست بسته شوند؟': 'Close every page in this session?',
@@ -770,8 +768,8 @@ const labels: Record<string, string> = {
   '۷ روز': '7 days',
   '۳۰ روز': '30 days',
   'مدت نگهداری برای ذخیره‌های بعدی تغییر کرد.': 'Updated for future sign-ins.',
-  'فقط وقتی خودت «ذخیرهٔ ورود» را روشن کنی، این مدت برای ذخیرهٔ جدید اعمال می‌شود.':
-    'Applies to new sessions when you choose “Remember sign-in”.',
+  'وقتی در مرورگر تیمیفی وارد سایتی شوی، ورودت تا این مدت در همهٔ گفتگوها می‌ماند.':
+    'When you sign in to a site in the Timifi browser, it stays signed in for this long in every chat.',
   'نگهداری تا': 'Saved until',
   'حذف ورود': 'Forget',
   'حذف ورود ذخیره‌شده': 'Forget saved sign-in',

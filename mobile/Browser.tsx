@@ -5,7 +5,6 @@ import {
   View,
   Pressable,
   TextInput,
-  Switch,
   Modal,
   KeyboardAvoidingView,
   Image,
@@ -78,8 +77,7 @@ export function BrowserWindow({
   const [state, set] = useState<State>(),
     [url, type] = useState(''),
     [error, fail] = useState('')
-  const [remember, save] = useState(false),
-    [show, manual] = useState(false),
+  const [show, manual] = useState(false),
     [input, write] = useState(''),
     [visibility, see] = useState<boolean>()
   const [active, foreground] = useState(true),
@@ -175,7 +173,6 @@ export function BrowserWindow({
       (v.rev !== latest.current?.rev && !v.field)
     ) {
       clear()
-      if (v.origin !== latest.current?.origin) save(false)
     }
     latest.current = v
     set(v)
@@ -233,7 +230,6 @@ export function BrowserWindow({
         chooseSite(false)
         manual(false)
         setMenu('')
-        save(false)
         type('')
       }
       if (op === 'share') {
@@ -975,32 +971,22 @@ export function BrowserWindow({
                             {task.input}»
                           </T>
                         )}
-                        <View style={s.row}>
-                          <T style={{ fontSize: 13, flex: 1 }}>
-                            {tr('ذخیرهٔ ورود تا ')}
-                            {fa(days)} {tr('روز')}
-                          </T>
-                          <Switch
-                            value={remember}
-                            onValueChange={save}
-                            accessibilityLabel={tr('ذخیرهٔ ورود')}
-                            trackColor={{ true: color, false: theme.edge }}
-                          />
-                        </View>
-                        {remember && (
-                          <T style={s.sub}>
-                            {isFa
-                              ? 'ورود رمزگذاری‌شده در همهٔ گفتگوها و دستگاه‌های این حساب برای همین سایت استفاده می‌شود. ممکن است سایت زودتر ورود مجدد بخواهد.'
-                              : 'This encrypted sign-in is reused for this site across chats and devices on your account. The site can expire it sooner.'}
-                          </T>
-                        )}
+                        <T style={s.sub}>
+                          {isFa
+                            ? 'ورودت رمزگذاری‌شده تا ' +
+                              fa(days) +
+                              ' روز می‌ماند و در همهٔ گفتگوها استفاده می‌شود. از «تنظیمات ← مدیریت نشست‌ها» حذفش کن.'
+                            : 'Your encrypted sign-in stays for ' +
+                              days +
+                              ' days and works in every chat. Remove it in Settings, Sessions.'}
+                        </T>
                         <View style={s.row}>
                           <Btn
                             primary
                             label={tr('اشتراک صفحه و ادامه')}
                             icon="chat"
                             disabled={busy || !!input}
-                            go={() => void run('share', { remember, resumeJob: task?.id })}
+                            go={() => void run('share', { remember: false, resumeJob: task?.id })}
                             style={{ minHeight: 39, paddingHorizontal: 13 }}
                           />
                           <Btn label={tr('انصراف')} go={goBack} style={{ borderWidth: 0 }} />

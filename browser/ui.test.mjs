@@ -857,7 +857,7 @@ for (const width of [390, 1240]) {
         assert.equal(await field.getAttribute('type'), 'password')
         await page.getByRole('button', { name: 'درج در سایت', exact: true }).click()
         await page.getByRole('button', { name: 'ادامه در چت', exact: true }).click()
-        await page.getByText('ذخیرهٔ ورود تا ۱ روز').waitFor()
+        await page.getByText('تا ۱ روز می‌ماند و در همهٔ گفتگوها').waitFor()
         await shot('handoff')
         await choose('اشتراک صفحه و ادامه')
         await screen.waitFor({ state: 'hidden' })

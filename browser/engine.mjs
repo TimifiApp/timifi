@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { address } from './egress.mjs'
-import { digest, cookieId, applies, valid } from './vault.mjs'
+import { digest, cookieId, applies, valid, stored } from './vault.mjs'
 import { inspect, focusField, canBrowse, readAddress } from './surface.mjs'
 const nonce = () => randomBytes(16).toString('hex')
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -44,6 +44,13 @@ const handoff = (s) => {
   return { manual: true, origin: origin(s) }
 }
 const idle = 600000
+// A page that stopped answering must not hold up the other chats.
+const ask = (p, fn) =>
+  Promise.race([p.evaluate(fn), pause(2500).then(() => Promise.reject(Error('loading')))])
+const siteStorage = () => ({
+  local: Object.entries(localStorage).map(([name, value]) => ({ name, value })),
+  session: Object.entries(sessionStorage),
+})
 const cookieMap = (cookies) => new Map(cookies.filter(valid).map((c) => [cookieId(c), c]))
 const belongs = (c, sites) => [...sites.keys()].some((site) => applies(c, new URL(site).hostname))
 // For the account owner only. No text, field values, or cookies leave the tab.
@@ -94,6 +101,44 @@ export class Engine {
     const current = cookieMap(await s.context.cookies())
     if (s.sites.size) this.vault.refreshCookies(s.owner, s.cookies, current, s.sites)
     s.cookies = current
+    await this.keep(s).catch(() => {})
+  }
+  // A sign-in belongs to the account, like in any browser. The person typed a secret on this
+  // tab and got past the form, or the page offers to sign out. A visited page alone is not kept.
+  async keep(s, shared) {
+    const p = current(s),
+      host = origin(s)
+    if (!p || !host) return
+    const hint = await ask(p, loginHint)
+    const storage = await ask(p, siteStorage)
+    if (current(s) !== p || origin(s) !== host) return
+    const now = stored(storage.local, storage.session)
+    const before = s.storage
+    s.storage = { host, value: now }
+    if (s.sites.has(host) && before?.host === host && before.value !== now)
+      this.vault.refreshStorage(s.owner, host, s.sites.get(host), storage)
+    if (!s.session || hint === 'login') return
+    const known = s.forgotten.has(host) || !!this.vault.find(s.owner, host)
+    // Sites without a password field or a sign-out button still show a session of their own.
+    const session =
+      shared &&
+      ([...s.cookies.values()].some((c) => c.httpOnly && applies(c, new URL(host).hostname)) ||
+        storage.local.some((v) => /token|auth|session|logged.?in/i.test(v.name)))
+    if (!s.signed.size && (known || (hint !== 'logout' && !session))) return
+    const state = await s.context.storageState()
+    if (current(s) !== p || origin(s) !== host) return
+    state.session = storage.session
+    for (const site of new Set([...s.signed, host])) {
+      if (s.forgotten.has(site)) continue
+      try {
+        const session = site === host ? state.session : []
+        s.sites.set(site, this.vault.put(s.owner, site, { ...state, session }, s.days))
+      } catch {
+        // A site without any sign-in data, or no more room. The tab itself keeps working.
+      }
+    }
+    s.signed.clear()
+    s.cookies = cookieMap(state.cookies)
   }
   async sync(owner, tabs) {
     for (const tab of tabs) await this.checkpoint(tab)
@@ -134,7 +179,14 @@ export class Engine {
   async create(q, user, saved, profile) {
     const { owner, url, mobile = true, restore } = q
     const u = address(url)
-    if (this.tabs.size >= 2) fail('busy')
+    if (this.tabs.size >= 2) {
+      // Sign-ins are kept, so a page left behind in another chat can make room.
+      const left = [...this.tabs.values()]
+        .filter((tab) => tab.owner === owner && Date.now() - tab.at > 20000)
+        .sort((a, b) => a.at - b.at)[0]
+      if (!left) fail('busy')
+      await this.drop(left.slot)
+    }
     if (restore && !saved) fail('expired')
     // Chromium enforces domain, path, SameSite and Secure on each request,
     // including redirects. Never copy a live page or its grant between chats.
@@ -158,6 +210,13 @@ export class Engine {
       at: Date.now(),
       mobile,
       originalMobile: mobile,
+      days: q.days,
+      signed: new Set(),
+      forgotten: new Set(),
+      storage: saved && {
+        host: u.origin,
+        value: stored(saved.state.origins[0]?.localStorage || [], saved.session),
+      },
       overrides: new WeakMap(),
       ...viewport,
     }
@@ -388,7 +447,7 @@ export class Engine {
     if (op === 'prune') {
       for (const [key, s] of this.tabs)
         if (Date.now() - s.at > idle || !current(s)) await this.drop(key)
-        else if (s.sites.size) await this.checkpoint(s)
+        else await this.checkpoint(s).catch(() => {})
       this.vault.prune()
       return {}
     }
@@ -408,7 +467,8 @@ export class Engine {
         ? await this.sync(owner, mine)
         : null
     const saved = opening ? this.vault.find(owner, targetOrigin) : null
-    // Unsaved sign-ins stay in memory only while a manual browser is live.
+    if (q.days) for (const tab of mine) tab.days = q.days
+    // Other unsaved cookies stay in memory only while a manual browser is live.
     // They are never silently granted to an agent or written to the vault.
     if (opening && op !== 'visit') {
       for (const tab of mine) {
@@ -432,7 +492,13 @@ export class Engine {
       return {}
     }
     if (op === 'forget') {
-      this.vault.forget(owner, address(q.origin).origin)
+      const site = address(q.origin).origin
+      this.vault.forget(owner, site)
+      // An open tab may still be signed in. Only a new sign-in there is kept again.
+      for (const tab of mine) {
+        tab.forgotten.add(site)
+        tab.signed.delete(site)
+      }
       return this.info(s, q)
     }
     if (
@@ -643,8 +709,9 @@ export class Engine {
         if (q.rev !== s.rev || origin(s) !== host) fail('stale')
         const until = this.vault.put(owner, host, state, q.days)
         s.sites.set(host, until)
+        s.forgotten.delete(host)
         s.cookies = cookieMap(state.cookies)
-      }
+      } else await this.keep(s, true).catch(() => {})
       if (q.rev !== s.rev || origin(s) !== host) fail('stale')
       revision(s)
       s.space = q.room
@@ -671,6 +738,10 @@ export class Engine {
         current(s) !== p
       )
         fail('stale')
+      if (focus.secret) {
+        s.signed.add(origin(s))
+        s.forgotten.clear()
+      }
       await p.keyboard.insertText(q.value)
     } else if (op === 'back') {
       if (s.context.pages().length > 1) await p.close()

@@ -55,6 +55,8 @@ type Props = {
   // Stops when the person stops talking and sends at once, for the assistant panel.
   handsFree?: boolean
   holdForReview?: boolean
+  // Ends the recording and keeps the microphone off until the returned function is called.
+  quiet?: React.RefObject<(() => Promise<() => void>) | null>
 }
 const preset = RecordingPresets.HIGH_QUALITY
 const options = {
@@ -197,6 +199,7 @@ export function Voice({
   saveDraft,
   handsFree,
   holdForReview,
+  quiet,
 }: Props) {
   const theme = useTheme()
   const { s, dim } = theme
@@ -267,18 +270,42 @@ export function Voice({
     if (uri) discard(uri)
     close()
   }
+  // Android closes the whole app when it pauses a recorder that is just being stopped. A system
+  // window over the app does exactly that, so it opens only after the recorder is gone.
+  const opening = useRef<Promise<void>>(undefined),
+    closing = useRef<Promise<string>>(undefined),
+    blocked = useRef(false)
+  useEffect(() => {
+    if (!quiet) return
+    quiet.current = async () => {
+      blocked.current = true
+      await opening.current
+      await finish(false)
+      await closing.current?.catch(() => {})
+      return () => {
+        blocked.current = false
+      }
+    }
+    return () => {
+      quiet.current = null
+    }
+  }, [])
   async function release() {
     if (!taking.current) return ''
     taking.current = false
-    try {
-      await record.stop()
-      return record.uri || ''
-    } finally {
-      await resetAudio()
-    }
+    closing.current = (async () => {
+      try {
+        await record.stop()
+        return record.uri || ''
+      } finally {
+        await resetAudio()
+      }
+    })()
+    return closing.current
   }
-  async function start() {
-    if (taking.current || !alive.current) return
+  const start = () => (opening.current = begin())
+  async function begin() {
+    if (taking.current || blocked.current || !alive.current) return
     change('starting')
     Keyboard.dismiss()
     drop()
@@ -300,11 +327,12 @@ export function Voice({
         )
         return
       }
-      if (!foreground.current) return issue(tr('برای ضبط دوباره لمس کن.'))
+      if (!foreground.current || blocked.current) return issue(tr('برای ضبط دوباره لمس کن.'))
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
       if (
         !alive.current ||
         !foreground.current ||
+        blocked.current ||
         (handsFree && AppState.currentState === 'background')
       ) {
         await resetAudio()
@@ -314,7 +342,7 @@ export function Voice({
       taking.current = true
       record.record()
       since.current = Date.now()
-      if (!alive.current || !foreground.current) {
+      if (!alive.current || !foreground.current || blocked.current) {
         const uri = await release()
         if (uri) discard(uri)
         return issue(tr('ضبط متوقف شد.'))

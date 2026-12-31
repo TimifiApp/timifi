@@ -508,3 +508,97 @@ test(
     assert.deepEqual(await get(fresh.id), [])
   },
 )
+
+test(
+  'Chrome keeps a sign-in for every chat of the account without a separate save step',
+  { skip: process.env.TIMIFI_CHROME_TEST !== '1' },
+  async (t) => {
+    const proxy = await relay()
+    const v = vault(t)
+    const app = 'https://app.example.net',
+      login = 'https://login.example.org'
+    // Sign-in on one site, the result on another, like a common identity provider.
+    const serve = (r) => {
+      const u = new URL(r.request().url())
+      const html = (body) => r.fulfill({ contentType: 'text/html; charset=utf-8', body })
+      if (u.origin === login)
+        return html(`<title>Login</title><input id="u" autocomplete="username"><input id="p" type="password">
+          <button onclick="document.cookie='idp=1; path=/; secure';location='${app}/done'">Go</button>`)
+      if (u.pathname === '/done')
+        return html(
+          `<script>document.cookie='sid=1; path=/; secure';localStorage.setItem('authToken','first');location='/'</script>`,
+        )
+      return html(`<body><script>
+        document.body.textContent = document.cookie.includes('sid=1') && localStorage.getItem('authToken')
+          ? 'Welcome ' + localStorage.getItem('authToken') : 'Signed out'</script></body>`)
+    }
+    const engine = new Engine(async () => {
+      const b = await launch(proxy)
+      const make = b.newContext.bind(b)
+      b.newContext = async (options) => {
+        const c = await make(options)
+        const route = c.route.bind(c)
+        c.route = async (...args) => {
+          await route(...args)
+          await route('https://**/*', serve)
+        }
+        return c
+      }
+      return b
+    }, v)
+    t.after(async () => {
+      for (const slot of [...engine.tabs.keys()]) await engine.drop(slot)
+      proxy.close()
+    })
+    const run = (op, extra = {}) =>
+      engine.dispatch({ owner, session, room: 'first', url: app + '/', op, ...extra })
+    const page = (id) =>
+      [...engine.tabs.values()]
+        .find((x) => x.id === id)
+        .context.pages()
+        .at(-1)
+    const says = async (id, text) => assert.equal(await page(id).locator('body').innerText(), text)
+
+    // Looking at a sign-in form, or leaving it, stores nothing.
+    let tab = await run('open', { url: login + '/' })
+    await run('stop', { id: tab.id })
+    assert.deepEqual(v.list(owner), [])
+
+    tab = await run('open', { url: login + '/' })
+    await page(tab.id).locator('#p').focus()
+    const frame = await run('frame', { id: tab.id })
+    assert.equal(frame.field.secret, true)
+    await run('text', { id: tab.id, rev: frame.rev, value: 'demo' })
+    await page(tab.id).getByText('Go').click()
+    await page(tab.id).waitForURL(app + '/')
+    await says(tab.id, 'Welcome first')
+    await run('stop', { id: tab.id })
+    assert.deepEqual(
+      v
+        .list(owner)
+        .map((x) => x.origin)
+        .sort(),
+      [app, login],
+    )
+
+    // A new chat by hand, and another where the assistant opens the site.
+    tab = await run('open', { room: 'second' })
+    await says(tab.id, 'Welcome first')
+    // The site renews its token while this chat uses it.
+    await page(tab.id).evaluate(() => localStorage.setItem('authToken', 'renewed'))
+    const until = v.find(owner, app).until
+    const read = await run('visit', { room: 'third', session: '' })
+    assert.match(read.text, /Welcome renewed/)
+    assert.equal(v.find(owner, app).until, until)
+    // A third chat does not find the browser full because of chats left behind.
+    for (const s of engine.tabs.values()) s.at -= 60000
+    const next = await run('open', { room: 'fourth', session: 'phone' })
+    await says(next.id, 'Welcome renewed')
+
+    // Another account sees nothing, and a forgotten sign-in does not come back by itself.
+    assert.deepEqual(v.list('b'.repeat(64)), [])
+    await run('forget', { origin: app, room: 'fourth', session: 'phone' })
+    await run('prune')
+    assert.equal(v.find(owner, app), null)
+  },
+)

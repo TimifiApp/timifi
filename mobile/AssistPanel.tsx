@@ -322,6 +322,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
   const last = sending || waiting ? undefined : jobs.at(-1)
   const working = sending || jobs.some(live)
   const busy = working || !!waiting
+  const quiet = useRef<(() => Promise<() => void>) | null>(null)
   async function screenshot() {
     if (busy || sharing.current || lock.current || !me.chat) return
     sharing.current = true
@@ -329,7 +330,10 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     fail('')
     Keyboard.dismiss()
     phone.stopAnswer()
+    let resume: (() => void) | undefined
     try {
+      resume = await quiet.current?.()
+      if (!alive.current) return
       const result = await phone.screenPhoto()
       if (alive.current && result) attach({ ...result, kind: 'image', name: 'screen.jpg' })
     } catch (e) {
@@ -345,6 +349,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
               : 'Could not take a screenshot. Try again. Some apps restrict capture.',
         )
     } finally {
+      resume?.()
       sharing.current = false
       if (alive.current) capture(false)
     }
@@ -666,6 +671,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
               key={turn}
               handsFree
               holdForReview={!!photo || capturing}
+              quiet={quiet}
               enter={prefs?.enterToSend ?? true}
               token={token}
               active={me.voice}

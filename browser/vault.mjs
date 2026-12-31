@@ -11,6 +11,26 @@ export const applies = (c, host) =>
   c.domain === host ||
   (c.domain.startsWith('.') && (host === c.domain.slice(1) || host.endsWith(c.domain)))
 export const valid = (c) => c.expires == null || c.expires < 0 || c.expires * 1000 > Date.now()
+const localOf = (entries) =>
+  entries.filter((p) => !/(password|passcode|passwd|otp|secret|credit.card)/i.test(p.name))
+// Only explicit session credentials, never arbitrary form drafts or the full tab.
+const sessionOf = (entries = []) =>
+  entries.filter(
+    ([k, v]) =>
+      typeof k === 'string' &&
+      typeof v === 'string' &&
+      /token|auth|session|logged.?in/i.test(k) &&
+      !/password|passcode|passwd|otp|secret|credit.card|draft/i.test(k) &&
+      !/"(?:password|passwd|passcode|otp|secret)"\s*:/i.test(v),
+  )
+// One comparable form of what a site keeps in its own storage.
+export const stored = (local, session) =>
+  JSON.stringify([
+    localOf(local)
+      .map((p) => [p.name, p.value])
+      .sort(),
+    [...sessionOf(session)].sort(),
+  ])
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 // Save only first-party session data for an exact origin. No screenshots, passwords,
@@ -89,23 +109,13 @@ export class Vault {
       .filter((v) => v.origin === origin)
       .map((v) => ({
         origin: v.origin,
-        localStorage: v.localStorage.filter(
-          (p) => !/(password|passcode|passwd|otp|secret|credit.card)/i.test(p.name),
-        ),
+        localStorage: localOf(v.localStorage),
       }))
-    // Only explicit session credentials, never arbitrary form drafts or the full tab.
-    const session = (state.session || []).filter(
-      ([k, v]) =>
-        typeof k === 'string' &&
-        typeof v === 'string' &&
-        /token|auth|session|logged.?in/i.test(k) &&
-        !/password|passcode|passwd|otp|secret|credit.card|draft/i.test(k) &&
-        !/"(?:password|passwd|passcode|otp|secret)"\s*:/i.test(v),
-    )
+    const session = sessionOf(state.session)
     if (!cookies.length && !session.length && !origins.some((v) => v.localStorage.length))
       throw Error('empty')
     const list = this.list(owner)
-    if (!list.some((v) => v.origin === origin) && list.length >= 8) throw Error('limit')
+    if (!list.some((v) => v.origin === origin) && list.length >= 24) throw Error('limit')
     const until = Date.now() + days * day
     this.write(owner, {
       origin,
@@ -115,7 +125,7 @@ export class Vault {
     })
     return until
   }
-  // Only a user's explicit save creates an entry or extends its lifetime.
+  // Only a sign-in or a save by the user creates an entry or extends its lifetime.
   // Merge changes from live tabs against their last observed values. An idle
   // tab cannot roll back a token rotation or undo a logout in another chat.
   refreshCookies(owner, previous, current, allowed) {
@@ -149,6 +159,17 @@ export class Vault {
         else this.write(owner, entry)
       }
     }
+  }
+  // Sites that keep their sign-in in page storage renew it there. The entry keeps its lifetime.
+  refreshStorage(owner, origin, until, { local, session }) {
+    const entry = this.find(owner, origin)
+    if (!entry || entry.until !== until) return
+    const localStorage = localOf(local)
+    entry.state.origins = localStorage.length ? [{ origin, localStorage }] : []
+    entry.session = sessionOf(session)
+    if (!entry.state.cookies.length && !entry.session.length && !localStorage.length)
+      this.forget(owner, origin)
+    else this.write(owner, entry)
   }
   // Never expose this profile through info/status or to a model. Only cookies
   // travel with requests. Storage and page grants stay scoped to the origin.
