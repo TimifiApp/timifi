@@ -136,8 +136,15 @@ jobs:
                 adb shell dumpsys package ir.timifi.app > package.txt
                 if grep -Fq "versionCode=$code " package.txt; then break; fi
               done
-              adb exec-out screencap -p > result.png
               grep -F "versionCode=$code " package.txt
+              for i in {1..8}; do
+                sleep 2
+                adb shell uiautomator dump /sdcard/result.xml >/dev/null || continue
+                adb exec-out cat /sdcard/result.xml > result.xml
+                adb exec-out screencap -p > result.png
+                if python3 tap.py result.xml '^done$' 'com[.](android|google[.]android)[.]packageinstaller'; then break; fi
+              done
+              adb shell input keyevent KEYCODE_HOME
               echo 'Android system installer upgraded the running site app'
               adb shell am force-stop ir.timifi.app
             fi
@@ -207,5 +214,6 @@ jobs:
             installer.png
             result.png
             install.xml
+            screen.xml
           retention-days: 1
           if-no-files-found: ignore
