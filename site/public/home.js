@@ -23,64 +23,81 @@ document.addEventListener('keydown', (e) => {
   }
 })
 
+// Keep examples local. The first conversation is readable even without JavaScript.
+const next = $('.another')
+const labels = [...document.querySelectorAll('#demo b, .ask, .step span, .answer, .agenda span')]
 const examples = [
-  [
-    english ? 'Let me know when the report is ready.' : 'گزارش آماده شد، خبرم کن.',
-    english ? 'Your sales report is ready.' : 'گزارش فروش آماده‌ست.',
-  ],
-  [
-    english ? 'When’s my next meeting?' : 'جلسهٔ بعدی چه ساعتیه؟',
-    english ? 'It starts at 3 pm.' : 'جلسه‌ات ساعت ۳ شروع می‌شه.',
-  ],
-  [
-    english ? 'Summarize this for me.' : 'این متن رو خلاصه کن.',
-    english ? 'Your three-line summary is ready.' : 'خلاصهٔ سه‌خطی آماده‌ست.',
-  ],
+  labels.map((node) => node.textContent),
+  english
+    ? [
+        'Weekly sales',
+        'How did our store do this week?',
+        'Checked the sales report',
+        'Sales rose 12% this week. Friday was your busiest day.',
+        'Total sales',
+        '$8,640',
+        'Orders',
+        '120',
+        'Average order',
+        '$72',
+      ]
+    : [
+        'فروش هفتگی',
+        'فروش این هفته چطور بود؟',
+        'گزارش فروش رو بررسی کردم',
+        'فروش این هفته ۱۲٪ رشد داشته. پنجشنبه بیشترین سفارش رو داشتی.',
+        'فروش کل',
+        '۸۴ میلیون تومان',
+        'سفارش‌ها',
+        '۱۲۰',
+        'میانگین خرید',
+        '۷۰۰ هزار تومان',
+      ],
+  english
+    ? [
+        'Project update',
+        'Let me know when the files are ready.',
+        'Followed up in the background',
+        'All three files are ready. I checked the project folder.',
+        'Design',
+        'PDF',
+        'Budget',
+        'XLSX',
+        'Slide deck',
+        'PPTX',
+      ]
+    : [
+        'پیگیری پروژه',
+        'فایل‌ها که آماده شد خبرم کن.',
+        'در پس‌زمینه پیگیری کردم',
+        'پوشهٔ پروژه رو بررسی کردم. هر سه فایل آماده‌ست.',
+        'طرح نهایی',
+        'PDF',
+        'بودجه',
+        'XLSX',
+        'ارائه',
+        'PPTX',
+      ],
 ]
 let index = 0
-const next = $('.another')
 next.hidden = false
 next.onclick = () => {
   index = (index + 1) % examples.length
-  const [q, a] = examples[index]
-  $('.question span').textContent = q
-  $('.reply span').textContent = a
+  labels.forEach((label, i) => {
+    label.textContent = examples[index][i]
+  })
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    document.querySelectorAll('.speech').forEach((bubble, i) =>
-      bubble.animate?.(
+    document.querySelectorAll('.ask, .step, .answer, .agenda').forEach((node, i) =>
+      node.animate?.(
         [
-          { opacity: 0, transform: 'translateY(8px)' },
-          { opacity: 1, transform: 'translateY(0)' },
+          { opacity: 0, transform: 'translateY(6px)' },
+          { opacity: 1, transform: 'none' },
         ],
-        { duration: 280, delay: i * 120, fill: 'backwards', easing: 'ease-out' },
+        { duration: 260, delay: i * 140, fill: 'backwards', easing: 'ease-out' },
       ),
     )
   }
 }
-
-function ribbon(group, density, makePath) {
-  const fragment = document.createDocumentFragment()
-  for (let i = 0; i <= density; i++) {
-    const line = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-    const t = i / density
-    line.setAttribute('d', makePath(t))
-    line.setAttribute('opacity', 0.19 + t * 0.47)
-    fragment.append(line)
-  }
-  $(group).append(fragment)
-}
-ribbon(
-  '#silk-a',
-  42,
-  (t) =>
-    `M-20 ${236 + 236 * t} C190 ${-55 + 410 * t} 298 ${463 + 70 * t} 459 ${276 + 23 * t} S693 ${47 + 229 * t} 940 ${260 - 139 * t}`,
-)
-ribbon(
-  '#silk-b',
-  29,
-  (t) =>
-    `M-20 ${150 + 65 * t} C183 ${390 + 246 * t} 304 ${-40 + 182 * t} 490 ${259 - 6 * t} S711 ${94 + 289 * t} 941 ${197 + 212 * t}`,
-)
 
 const modal = $('#request'),
   form = $('#lead'),

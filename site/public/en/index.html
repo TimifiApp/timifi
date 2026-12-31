@@ -30,8 +30,8 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Timifi, your open-source AI assistant" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="stylesheet" href="/home.css?v=5" />
-    <script defer src="/home.js?v=5"></script>
+    <link rel="stylesheet" href="/home.css?v=6" />
+    <script defer src="/home.js?v=6"></script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -130,88 +130,82 @@
       <section id="personal" class="hero" aria-labelledby="intro">
         <div class="wrap hero-in">
           <div class="copy">
-            <div class="state">Timifi <span>Available</span></div>
+            <div class="state">Timifi <span>Available now</span></div>
             <h1 id="intro">An AI assistant <br /><em>for everyday tasks</em></h1>
             <p>
-              Talk or type, connect the tools you use and let Timifi get to work.
-              Results land right in your chat.
+              Ask by voice or text. Timifi checks your connected tools, follows up in the background and
+              brings the results back to your chat.
             </p>
             <div class="actions">
               <a class="btn primary" href="/personal/?lang=en"
                 >Start a chat<svg><use href="#arrow" /></svg
               ></a>
               <button class="btn another" type="button" aria-controls="demo" hidden>
-                <svg><use href="#switch" /></svg>Try another
+                <svg><use href="#switch" /></svg>Next example
               </button>
             </div>
             <a class="source" href="https://github.com/TimifiApp/timifi">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16" />
+              </svg>
               <span>Open source</span><b dir="ltr">GitHub ↗</b>
             </a>
           </div>
-          <div class="art">
-            <svg class="silk" viewBox="0 0 900 540" preserveAspectRatio="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="lilac">
-                  <stop stop-color="#9d8bf6" stop-opacity="0" />
-                  <stop offset=".24" stop-color="#9272ff" />
-                  <stop offset=".6" stop-color="#a293ff" />
-                  <stop offset=".84" stop-color="#c0a4ff" />
-                  <stop offset="1" stop-color="#dfd6ff" stop-opacity="0" />
-                </linearGradient>
-                <linearGradient id="sky">
-                  <stop stop-color="#e7baf8" stop-opacity="0" />
-                  <stop offset=".26" stop-color="#ae75ff" />
-                  <stop offset=".62" stop-color="#709eff" />
-                  <stop offset="1" stop-color="#bdd9ff" stop-opacity="0" />
-                </linearGradient>
-              </defs>
-              <g id="silk-a" stroke="url(#lilac)"></g>
-              <g id="silk-b" stroke="url(#sky)"></g>
-            </svg>
-            <svg class="star one" aria-hidden="true"><use href="#spark" /></svg
-            ><svg class="star two" aria-hidden="true"><use href="#spark" /></svg
-            ><svg class="star three" aria-hidden="true"><use href="#spark" /></svg>
-            <div class="sphere" aria-hidden="true">
-              <svg class="face" viewBox="0 0 64 64">
-                <defs>
-                  <linearGradient id="iris" x1="0" y1="0" x2="0.8" y2="1">
-                    <stop stop-color="#9765ff" />
-                    <stop offset=".58" stop-color="#6b46ea" />
-                    <stop offset="1" stop-color="#4e30cc" />
-                  </linearGradient>
-                </defs>
-                <path
-                  fill="url(#iris)"
-                  d="M23.2 4a5.5 5.5 0 0 1 5.4 6.5L27.6 16H42a5 5 0 0 1 0 10H25.8l-2 11.4C21.2 52.3 44.8 55 52.8 41.8a4.4 4.4 0 0 1 7.7 4.2C50.7 68.1 7.2 65.6 12.4 36.4L14.2 26H8a5 5 0 0 1 0-10h8l1.6-7.5A5.5 5.5 0 0 1 23.2 4Z M34.4 30a3.15 3.15 0 0 1 3.1 3.7l-.9 5a3.15 3.15 0 0 1-6.2-1.1l.9-5a3.15 3.15 0 0 1 3.1-2.6Z"
-                />
-                <path
-                  class="open-eye"
-                  d="M46.5 30a3.15 3.15 0 0 1 3.1 3.7l-.9 5a3.15 3.15 0 0 1-6.2-1.1l.9-5a3.15 3.15 0 0 1 3.1-2.6Z"
-                />
-                <path
-                  class="closed-eye"
-                  d="M42.3 36.3 Q45.9 32.4 49.6 36"
-                  stroke="currentColor"
-                  stroke-width="2.9"
-                  fill="none"
-                />
-                <path
-                  class="twinkle"
-                  d="M53.9 2.5Q54.9 0 55.8 2.5Q57.1 7.6 62.2 9.1Q64.8 10 62.2 10.9Q57.1 12.4 55.8 17.5Q54.9 20 53.9 17.5Q52.6 12.4 47.5 10.9Q44.9 10 47.5 9.1Q52.6 7.6 53.9 2.5Z"
-                />
-              </svg>
+          <div class="showcase" role="group" aria-label="Example conversations">
+            <div class="orbit" aria-hidden="true">
+              <svg class="glint"><use href="#spark" /></svg>
+              <svg class="glint"><use href="#spark" /></svg>
+              <i
+                ><svg><use href="#wave" /></svg
+              ></i>
+              <i
+                ><svg><use href="#bell" /></svg
+              ></i>
             </div>
-            <div id="demo" aria-live="polite" aria-atomic="true">
-              <span class="sr">Sample conversation with Timifi</span>
-              <p class="speech question">
-                <svg aria-hidden="true"><use href="#wave" /></svg><span>Let me know when the report is ready.</span>
-              </p>
-              <p class="speech reply">
-                <i
-                  ><svg aria-hidden="true"><use href="#done" /></svg></i
-                ><span>Your sales report is ready.</span>
-              </p>
+            <div class="phone">
+              <div class="screen">
+                <div class="status" dir="ltr" aria-hidden="true">
+                  9:41<i></i>
+                  <svg viewBox="0 0 56 12">
+                    <path d="M1 10V9m4 1V7m4 3V5m4 5V3" stroke-width="2.5" />
+                    <path d="M18 4q6-5 12 0m-10 2.5q4-3 8 0M22.5 9q1.5-1 3 0" />
+                    <rect x="35" y="1" width="18" height="10" rx="3" stroke-width=".9" />
+                    <path d="M55 5v2" />
+                    <rect x="37" y="3" width="14" height="6" rx="1" fill="currentColor" stroke="none" />
+                  </svg>
+                </div>
+                <div id="demo" aria-live="polite" aria-atomic="true">
+                  <div class="chat-head">
+                    <svg viewBox="0 0 24 24"><path d="M3 8h18M3 16h12" /></svg>
+                    <b>My day</b>
+                    <svg viewBox="0 0 24 24">
+                      <path
+                        d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M10 14l1-4 8-8 3 3-8 8z"
+                      />
+                    </svg>
+                  </div>
+                  <div class="ask">What’s on my calendar today?</div>
+                  <div class="by">
+                    <img src="/brand/personal.svg?v=3" width="19" height="19" alt="" />Timifi
+                  </div>
+                  <div class="step">
+                    <svg><use href="#done" /></svg><span>Checked your calendar</span>
+                  </div>
+                  <div class="answer">You’ve got three meetings. You’re free after 3 pm.</div>
+                  <div class="agenda">
+                    <div><b>Team sync</b><span>9:30 am</span></div>
+                    <div><b>Design review</b><span>11:00 am</span></div>
+                    <div><b>Client call</b><span>2:00 pm</span></div>
+                  </div>
+                </div>
+                <div class="compose" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+                  Message Timifi…
+                  <i
+                    ><svg><use href="#mic" /></svg
+                  ></i>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -281,8 +275,8 @@
           <span>For teams</span>
           <h2 id="org-title">Your brand, your assistant</h2>
           <p>
-            Get a custom assistant with your name, logo and colors.
-            Choose the knowledge, tools and permissions for each team.
+            Get a custom assistant with your name, logo and colors. Choose the knowledge, tools and
+            permissions for each team.
           </p>
         </div>
         <button class="btn order" id="order" aria-haspopup="dialog">
@@ -295,31 +289,30 @@
           <details>
             <summary>How do I get started?</summary>
             <p>
-              Choose <a href="/personal/?lang=en">Sign in</a> to open your personal assistant. Send a text or voice message.
-              Model access depends on your account.
+              Choose <a href="/personal/?lang=en">Sign in</a> to open your personal assistant. Send a text or
+              voice message. Model access depends on your account.
             </p>
           </details>
           <details>
             <summary>How do I connect my apps?</summary>
             <p>
-              Open MCP connections in Settings. Add a compatible service
-              and set permissions individually or in groups.
-              You can also ask Timifi to help you connect it.
+              Open MCP connections in Settings. Add a compatible service and set permissions individually or
+              in groups. You can also ask Timifi to help you connect it.
             </p>
           </details>
           <details>
             <summary>Will a task keep running after I leave?</summary>
             <p>
-              Yes. With a status tool enabled, say “Let me know when it’s ready.”
-              Once monitoring starts, Timifi checks every minute for up to 24 hours.
-              Results appear in chat. Enable browser notifications under the bell for alerts.
+              Yes. With a status tool enabled, say “Let me know when it’s ready.” Once monitoring starts,
+              Timifi checks every minute for up to 24 hours. Results appear in chat. Enable browser
+              notifications under the bell for alerts.
             </p>
           </details>
           <details>
             <summary>Do I need to install an app on my phone?</summary>
             <p>
-              Timifi runs in your phone or desktop browser. Sign in with the same account
-              to continue a conversation on another device.
+              Timifi runs in your phone or desktop browser. Sign in with the same account to continue a
+              conversation on another device.
             </p>
           </details>
         </div>
@@ -327,7 +320,8 @@
     </main>
     <footer>
       <div class="wrap">
-        <a class="brand" href="/en/"><img width="28" height="28" src="/brand/timifi.svg?v=3" alt="" />Timifi</a
+        <a class="brand" href="/en/"
+          ><img width="28" height="28" src="/brand/timifi.svg?v=3" alt="" />Timifi</a
         ><a href="https://github.com/TimifiApp/timifi" dir="ltr">GitHub ↗</a><span dir="ltr">© Timifi</span
         ><a class="top" href="#top"
           >Back to top<svg><use href="#up" /></svg
