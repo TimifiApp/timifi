@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Linking, Platform, Pressable, View } from 'react-native'
+import Svg, { Path } from 'react-native-svg'
 import * as Crypto from 'expo-crypto'
 import { api, storage } from './net'
 import { phone } from './phone'
@@ -18,7 +19,7 @@ const pending = '.google-app'
 const digest = (value: string) =>
   Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, value)
 export function GoogleButton({ token, complete }: GoogleProps) {
-  const { s, edge, ink } = useTheme()
+  const { s, edge, ink, dark } = useTheme()
   const [error, fail] = useState(false)
   const [busy, wait] = useState(false)
   const callback = useRef(complete)
@@ -81,17 +82,23 @@ export function GoogleButton({ token, complete }: GoogleProps) {
     }
   }
   return (
-    <View style={{ alignItems: 'center', gap: 6 }}>
+    <View style={{ alignItems: 'center', gap: 6, width: '100%' }}>
       <Pressable
         disabled={busy}
+        accessibilityLabel="Sign in with Google"
+        accessibilityState={{ busy, disabled: busy }}
         accessibilityRole="button"
         onPress={() => void begin()}
         style={({ pressed }) => [
           s.row,
           {
             direction: 'ltr',
-            minHeight: 46,
-            borderRadius: 23,
+            width: '100%',
+            minHeight: 44,
+            justifyContent: 'center',
+            flexDirection: 'row',
+            backgroundColor: dark ? '#131314' : '#fff',
+            borderRadius: 22,
             borderColor: edge,
             borderWidth: 1,
             paddingHorizontal: 22,
@@ -100,8 +107,28 @@ export function GoogleButton({ token, complete }: GoogleProps) {
           },
         ]}
       >
-        <T bold style={{ color: ink, fontSize: 15 }}>
-          {isFa ? 'ورود با Google' : 'Sign in with Google'}
+        <View style={{ backgroundColor: '#fff', padding: 4, borderRadius: 14 }}>
+          <Svg width={18} height={18} viewBox="0 0 48 48">
+            <Path
+              fill="#4285F4"
+              d="M46.5 24.55c0-1.64-.15-3.22-.42-4.75H24v9h12.63a10.8 10.8 0 0 1-4.68 7.08v5.85h7.58c4.44-4.09 6.97-10.11 6.97-17.18Z"
+            />
+            <Path
+              fill="#34A853"
+              d="M24 47c6.34 0 11.67-2.1 15.53-5.27l-7.58-5.85c-2.1 1.41-4.77 2.23-7.95 2.23-6.1 0-11.3-4.14-13.16-9.69H3v6.04A23 23 0 0 0 24 47Z"
+            />
+            <Path
+              fill="#FBBC04"
+              d="M10.84 28.42a14.2 14.2 0 0 1 0-8.84V13.54H3a23 23 0 0 0 0 20.92Z"
+            />
+            <Path
+              fill="#EA4335"
+              d="M24 9.89c3.45 0 6.53 1.19 8.97 3.52l6.72-6.72A22.68 22.68 0 0 0 24 1 23 23 0 0 0 3 13.54l7.84 6.04C12.7 14.03 17.9 9.89 24 9.89Z"
+            />
+          </Svg>
+        </View>
+        <T bold style={{ color: ink, fontSize: 15, writingDirection: 'ltr', textAlign: 'center' }}>
+          Sign in with Google
         </T>
       </Pressable>
       {error && (

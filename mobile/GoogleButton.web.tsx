@@ -1,5 +1,5 @@
 import { useTheme } from './theme'
-import { isFa, tr, uiLang } from './locale.ts'
+import { isFa, tr } from './locale.ts'
 import React, { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { T, Btn } from './kit'
@@ -32,7 +32,7 @@ function load() {
         reject(Error('GIS'))
       }
       const timer = setTimeout(stop, 12000)
-      script.src = 'https://accounts.google.com/gsi/client'
+      script.src = 'https://accounts.google.com/gsi/client?hl=en'
       script.async = true
       script.onerror = stop
       script.onload = () => {
@@ -86,7 +86,7 @@ export function GoogleButton({ token = '', complete }: GoogleProps) {
         shape: 'pill',
         theme: theme.dark ? 'filled_black' : 'outline',
         size: 'large',
-        locale: uiLang,
+        locale: 'en',
         width: Math.max(200, Math.min(320, node.clientWidth || window.innerWidth - 90)),
       })
       timer = setTimeout(() => {
@@ -111,7 +111,20 @@ export function GoogleButton({ token = '', complete }: GoogleProps) {
         ...(mode === 'hidden' ? { height: 0, position: 'absolute', overflow: 'hidden' } : {}),
       }}
     >
-      <div ref={ref} style={{ display: 'flex', justifyContent: 'center', width: '100%' }} />
+      {/* Match the GIS iframe's light color scheme even on the dark page. */}
+      <div
+        ref={ref}
+        lang="en"
+        dir="ltr"
+        translate="no"
+        style={{
+          colorScheme: 'only light',
+          display: 'flex',
+          justifyContent: 'center',
+          width: '100%',
+          minHeight: 40,
+        }}
+      />
       {mode === 'ready' && !token && (
         <T style={[s.sub, { textAlign: 'center' }]}>
           {tr('با اولین ورود گوگل، حساب شخصی‌ات ساخته می‌شود.')}
