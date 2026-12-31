@@ -9,6 +9,8 @@ import {
   Easing,
   Keyboard,
   KeyboardAvoidingView,
+  Image,
+  Modal,
   PanResponder,
   Pressable,
   ScrollView,
@@ -236,26 +238,14 @@ function Frame({
               {title}
             </T>
             {capture && (
-              <Pressable
-                onPress={capture}
-                accessibilityRole="button"
-                accessibilityLabel={isFa ? 'پیوست تصویر صفحه' : 'Share screen snapshot'}
-                style={({ pressed }) => [
-                  s.row,
-                  {
-                    gap: 5,
-                    backgroundColor: pressed ? theme.edge : theme.muted,
-                    minHeight: 36,
-                    paddingHorizontal: 11,
-                    borderRadius: 20,
-                  },
-                ]}
-              >
-                <Icon name="monitor" color={accent} size={17} />
-                <T style={{ fontSize: 12, color: theme.ink }}>
-                  {isFa ? 'تصویر صفحه' : 'Share screen'}
-                </T>
-              </Pressable>
+              <Btn
+                round
+                icon="snapshot"
+                label={isFa ? 'پیوست تصویر صفحه' : 'Share screen snapshot'}
+                color={accent}
+                style={styles.action}
+                go={capture}
+              />
             )}
             {room !== undefined && (
               <Btn
@@ -528,11 +518,8 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
       last.output.mcpOpen ||
       last.output.openSettings ||
       last.output.tracking)
-  const title = speaking
-    ? caption || tr('میکروفون')
-    : !jobs.length && !busy
-      ? tr('چطور کمکت کنم؟')
-      : prefs?.assistantName || tr('تیمیفی')
+  const title = speaking ? caption || tr('میکروفون') : prefs?.assistantName || tr('تیمیفی')
+  const snapshot = photo ? <Snapshot photo={photo} remove={() => attach(undefined)} /> : null
   const answers = useMemo(
     () =>
       jobs.map((j) => (
@@ -593,7 +580,11 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
       <Accent.Provider value={accent}>
         <Frame
           title={title}
-          capture={me.chat && !busy && !photo && !capturing ? () => void screenshot() : undefined}
+          capture={
+            speaking && me.chat && !busy && !photo && !capturing
+              ? () => void screenshot()
+              : undefined
+          }
           room={jobs.length || waiting ? room : ''}
           energy={energy}
         >
@@ -652,24 +643,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
           {!!error && <Notice text={error} close={() => fail('')} />}
           {quote && <QuoteLine quote={quote} clear={() => select(undefined)} />}
           {capturing && <ActivityIndicator size="small" color={accent} />}
-          {photo && (
-            <View style={[s.row, { paddingHorizontal: 6 }]}>
-              <Chips files={[photo]} remove={() => attach(undefined)} />
-              <T style={[s.sub, { flex: 1 }]}>
-                {isFa ? 'پیش‌نمایش · منتظر ارسال تو' : 'Preview · not sent'}
-              </T>
-              {!speaking && !text.trim() && (
-                <Btn
-                  round
-                  primary
-                  icon="send"
-                  disabled={busy}
-                  label={isFa ? 'ارسال تصویر' : 'Send screenshot'}
-                  go={() => void send('', false, true)}
-                />
-              )}
-            </View>
-          )}
+          {speaking && snapshot}
           {speaking ? (
             <Voice
               key={turn}
@@ -690,6 +664,23 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
             <Composer
               focusQuote={quote}
               inPanel
+              preview={snapshot}
+              leading={
+                !photo && me.chat && !capturing ? (
+                  <Btn
+                    round
+                    icon="snapshot"
+                    style={styles.action}
+                    label={isFa ? 'پیوست تصویر صفحه' : 'Share screen snapshot'}
+                    disabled={busy}
+                    color={accent}
+                    go={() => void screenshot()}
+                  />
+                ) : undefined
+              }
+              sendLabel={
+                photo && !text.trim() ? (isFa ? 'ارسال تصویر' : 'Send screenshot') : undefined
+              }
               value={text}
               change={type}
               enter={prefs?.enterToSend ?? true}
@@ -707,6 +698,80 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
         </Frame>
       </Accent.Provider>
     </Look>
+  )
+}
+function Snapshot({ photo, remove }: { photo: import('./net').Upload; remove: () => void }) {
+  const { dim, ink, s, fine } = useTheme()
+  const [open, show] = useState(false)
+  const label = isFa ? 'تصویر صفحه' : 'Screenshot'
+  const uri = 'data:image/jpeg;base64,'
+  return (
+    <View
+      style={[
+        s.row,
+        {
+          paddingHorizontal: 6,
+          paddingTop: 4,
+          paddingBottom: 8,
+          marginHorizontal: 4,
+          borderBottomWidth: 1,
+          borderBottomColor: fine,
+        },
+      ]}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={isFa ? 'پیش‌نمایش تصویر' : 'Preview screenshot'}
+        onPress={() => show(true)}
+        style={({ pressed }) => [
+          s.row,
+          { gap: 11, flex: 1, minHeight: 44, opacity: pressed ? 0.6 : 1 },
+        ]}
+      >
+        <Image
+          source={{ uri: uri + (photo.preview || photo.data) }}
+          resizeMode="cover"
+          style={{ width: 34, height: 42, borderRadius: 9, borderWidth: 1, borderColor: fine }}
+        />
+        <View style={{ flex: 1 }}>
+          <T bold style={{ fontSize: 13, color: ink }}>
+            {label}
+          </T>
+          <T style={{ fontSize: 11, color: dim }}>{isFa ? 'هنوز ارسال نشده' : 'Not sent yet'}</T>
+        </View>
+      </Pressable>
+      <Btn
+        round
+        icon="close"
+        label={isFa ? 'حذف تصویر' : 'Remove screenshot'}
+        color={dim}
+        go={remove}
+        style={{ backgroundColor: 'transparent', borderWidth: 0 }}
+      />
+      {open && (
+        <Modal visible transparent onRequestClose={() => show(false)} animationType="fade">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={tr('بستن')}
+            onPress={() => show(false)}
+            style={{
+              flex: 1,
+              padding: 18,
+              backgroundColor: '#090A0EF5',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Image
+              source={{ uri: uri + photo.data }}
+              style={{ height: '88%', width: '100%' }}
+              resizeMode="contain"
+            />
+            <Icon name="close" color="white" size={21} />
+          </Pressable>
+        </Modal>
+      )}
+    </View>
   )
 }
 const useStyles = themed((theme) =>
@@ -731,9 +796,9 @@ const useStyles = themed((theme) =>
       borderRadius: 32,
       borderColor: theme.dark ? '#53535C' : '#DEDFE8',
       borderWidth: 1,
-      paddingHorizontal: 10,
-      paddingBottom: 8,
-      gap: 3,
+      paddingHorizontal: 12,
+      paddingBottom: 12,
+      gap: 9,
       overflow: 'hidden',
       shadowColor: '#242B40',
       elevation: 5,
@@ -747,14 +812,14 @@ const useStyles = themed((theme) =>
       borderRadius: 2,
       backgroundColor: theme.dim + '55',
     },
-    header: { gap: 4, paddingHorizontal: 2 },
+    header: { gap: 7, paddingHorizontal: 5, marginTop: 3 },
     action: {
       width: 40,
       height: 40,
       minHeight: 40,
       borderRadius: 20,
       borderWidth: 0,
-      backgroundColor: theme.muted,
+      backgroundColor: 'transparent',
     },
   }),
 )

@@ -122,14 +122,21 @@ export function MessageField({
   )
 }
 export function Composer(
-  props: InputProps & { dictate: () => void; attach?: Attach; inPanel?: boolean },
+  props: InputProps & {
+    dictate: () => void
+    attach?: Attach
+    inPanel?: boolean
+    preview?: React.ReactNode
+    leading?: React.ReactNode
+    sendLabel?: string
+  },
 ) {
   const theme = useTheme()
   const { edge, ink, s } = theme
   const [focus, setFocus] = useState(false)
   const accent = useContext(Accent)
   const [loading, wait] = useState(false)
-  const hasText = !!props.value.trim() || !!props.attach?.files.length
+  const hasText = !!props.preview || !!props.value.trim() || !!props.attach?.files.length
   const attached = props.attach?.files.length || 0
   return (
     <View
@@ -142,7 +149,7 @@ export function Composer(
           backgroundColor: theme.surface + '80',
           padding: 5,
           gap: 2,
-          borderRadius: 29,
+          borderRadius: props.preview ? 24 : 29,
           borderWidth: 1,
           borderColor: focus ? accent + '90' : props.inPanel ? theme.fine : edge,
           shadowColor: focus ? accent : ink,
@@ -150,7 +157,8 @@ export function Composer(
         },
       ]}
     >
-      <Glass radius={28} />
+      <Glass radius={props.preview ? 23 : 28} />
+      {props.preview}
       {!!props.attach && !!attached && (
         <View style={{ paddingHorizontal: 6 }}>
           <Chips
@@ -167,18 +175,30 @@ export function Composer(
         </View>
       )}
       <View style={[s.row, { gap: 3, alignItems: 'flex-end' }]}>
+        {props.leading}
+        {props.preview && !props.value.trim() && (
+          <Btn
+            round
+            icon="mic"
+            label={tr('پیام صوتی')}
+            color={accent}
+            style={{ backgroundColor: 'transparent', borderWidth: 0, margin: 1 }}
+            disabled={props.disabled}
+            go={props.dictate}
+          />
+        )}
         {props.attach && <AttachMenu attach={props.attach} loading={loading} wait={wait} />}
         <MessageField
           {...props}
           disabled={props.disabled || loading}
-          ready={!!attached}
+          ready={!!attached || !!props.preview}
           focus={setFocus}
           limit={3500}
         />
         <Btn
           round
           primary
-          label={hasText ? tr('ارسال') : tr('پیام صوتی')}
+          label={hasText ? props.sendLabel || tr('ارسال') : tr('پیام صوتی')}
           icon={hasText ? 'send' : 'mic'}
           disabled={props.disabled || loading}
           go={hasText ? props.send : props.dictate}

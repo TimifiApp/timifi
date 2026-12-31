@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { AppState, Linking, Pressable, View, AccessibilityInfo } from 'react-native'
+import { AppState, Platform, Linking, Pressable, View, AccessibilityInfo } from 'react-native'
 import { Icon, T } from './kit'
 import { phone } from './phone'
 import { isFa } from './locale'
@@ -40,12 +40,12 @@ export function AnswerVoice({ body, auto }: { body: string; auto: boolean }) {
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') stop()
     })
-    const blur = AppState.addEventListener('blur', stop)
+    const blur = Platform.OS === 'android' ? AppState.addEventListener('blur', stop) : undefined
     return () => {
       ticket.current++
       phone.stopAnswer()
       sub.remove()
-      blur.remove()
+      blur?.remove()
     }
   }, [body])
   if (!text) return null
