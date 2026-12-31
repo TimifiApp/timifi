@@ -14,7 +14,11 @@ import { rows } from './db.ts'
 import { runPersonal } from './personalAgent.ts'
 import type { PhoneOffer } from './phone.ts'
 export const input = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('text'), text: z.string().trim().min(1).max(3500) }),
+  z.object({
+    kind: z.literal('text'),
+    text: z.string().trim().min(1).max(3500),
+    replyTo: z.object({ id: z.uuid(), role: z.enum(['user', 'assistant']) }).optional(),
+  }),
   z.object({ kind: z.literal('shortcut'), key: z.string().max(30) }),
   chosen,
 ])
@@ -421,8 +425,8 @@ export async function run(
 ): Promise<Reply> {
   if (ctx.member || ctx.chat?.baseUrl === 'local:codex') {
     if (i.kind !== 'text') throw Error('DENIED')
-    const { phone } = i as { phone?: PhoneOffer }
-    return runPersonal(ctx, room, i.text, confirmed, signal, undefined, files, slice, phone)
+    const { phone, quote } = i as { phone?: PhoneOffer; quote?: { role: string; text: string } }
+    return runPersonal(ctx, room, i.text, confirmed, signal, undefined, files, slice, phone, quote)
   }
   const tools = await catalog(ctx)
   try {
