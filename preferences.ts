@@ -60,7 +60,7 @@ export const organizationDefaults = shared.partial()
 type Shared = z.infer<typeof shared>
 export const defaults: Values = {
   modelChoice: 'gpt-6.2-sol',
-  effort: 'low',
+  effort: 'medium',
   browserDays: '7',
   ...identity,
   accent: 'iris',

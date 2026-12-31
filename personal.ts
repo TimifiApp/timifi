@@ -2,6 +2,7 @@ import { createConnection } from 'node:net'
 import { z } from 'zod'
 import type { Ctx } from './config.ts'
 import { defaults } from './preferences.ts'
+import { invocation } from './inference.ts'
 import { recordUsage } from './usage.ts'
 import { isMemberId, auth } from './config.ts'
 
@@ -159,12 +160,16 @@ export function personalChat(
 ) {
   if (!isPersonal(ctx)) throw Error('DENIED')
   signal.throwIfAborted()
-  const { modelChoice, effort, ...display } = preferences
+  const scope = invocation.getStore()
+  const { modelChoice: accountModel, effort: accountEffort, ...visible } = preferences
+  const pinned = scope?.account === ctx.name ? scope.settings : undefined
+  const modelChoice = pinned?.modelChoice ?? accountModel
+  const effort = pinned?.effort ?? accountEffort
   const data =
     JSON.stringify({
       history: preferences.context ? history : [],
       prompt,
-      preferences: display,
+      preferences: visible,
       mcp,
       ...(!ctx.member && { inference: { model: modelChoice, effort } }),
     }) + '\n'
@@ -200,8 +205,8 @@ export function personalChat(
         if (!body.trim()) return reject(Error('CODEX_BUSY'))
         const raw = JSON.parse(body)
         if (typeof raw?.model === 'string') {
-          await recordUsage(ctx.name, raw.model, raw.usage).catch(() =>
-            console.error('Usage storage unavailable'),
+          await recordUsage(ctx.name, raw.model, raw.usage, Date.now(), raw.effort ?? effort).catch(
+            () => console.error('Usage storage unavailable'),
           )
         }
         const result = parseReply(raw, !!mcp.watchCheck)

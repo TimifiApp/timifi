@@ -72,7 +72,29 @@ export async function init() {
     await rows(
       'CREATE TABLE IF NOT EXISTS personal_usage (id TEXT PRIMARY KEY, account TEXT NOT NULL, created BIGINT NOT NULL, model TEXT NOT NULL, input_tokens BIGINT, output_tokens BIGINT, cached_tokens BIGINT, reasoning_tokens BIGINT)',
     )
-    await rows('CREATE INDEX IF NOT EXISTS personal_usage_account ON personal_usage(account,created)')
+    await rows(
+      'CREATE TABLE IF NOT EXISTS personal_room_models(account TEXT NOT NULL,generation TEXT NOT NULL,room TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT,created BIGINT NOT NULL,PRIMARY KEY(account,generation,room,revision))',
+    )
+    // Leave historic readings unknown. A present-day preference cannot reconstruct them.
+    for (const [table, fields] of Object.entries({
+      jobs: ['inference'],
+      personal_usage: ['effort', 'request_id', 'room', 'choice_source', 'choice_version'],
+    })) {
+      const existing = postgres ? [] : await rows('PRAGMA table_info(' + table + ')')
+      for (const field of fields)
+        if (!existing.some((c) => c.name === field))
+          await rows(
+            'ALTER TABLE ' +
+              table +
+              ' ADD COLUMN ' +
+              (postgres ? 'IF NOT EXISTS ' : '') +
+              field +
+              ' TEXT',
+          )
+    }
+    await rows(
+      'CREATE INDEX IF NOT EXISTS personal_usage_account ON personal_usage(account,created)',
+    )
     await rows(
       'CREATE TABLE IF NOT EXISTS personal_google (account TEXT PRIMARY KEY, subject TEXT UNIQUE NOT NULL, email TEXT NOT NULL, created BIGINT NOT NULL)',
     )

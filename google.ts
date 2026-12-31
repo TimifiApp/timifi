@@ -10,6 +10,10 @@ function client() {
   const id = process.env.TIMIFI_GOOGLE_CLIENT_ID || ''
   return /^[0-9]+-[a-z0-9_-]+\.apps\.googleusercontent\.com$/i.test(id) ? id : null
 }
+function androidClient() {
+  const id = process.env.TIMIFI_GOOGLE_ANDROID_ID || ''
+  return /^[0-9]+-[a-z0-9_-]+\.apps\.googleusercontent\.com$/i.test(id) ? id : null
+}
 type Guard = {
   origins: Set<string>
   issue: (ctx: Ctx, req: FastifyRequest) => Promise<unknown>
@@ -25,9 +29,14 @@ const identity = z.object({
   azp: z.string().optional(),
 })
 const body = z.strictObject({
+  platform: z.literal('android').optional(),
   challenge: z.string().regex(/^[a-f0-9]{60}$/),
   credential: z.string().min(100).max(16000),
   code: z.string().max(6).optional(),
+  returnKey: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
 })
 export async function googleAccess(account: string) {
   const link = await one('SELECT email FROM personal_google WHERE account=?', account)
@@ -36,11 +45,33 @@ export async function googleAccess(account: string) {
 export function googleLogin(app: FastifyInstance, g: Guard, getKeys: JWTVerifyGetKey = keys) {
   const challenges = new Map<string, { origin: string; session: string; until: number }>()
   const invalid = { error: 'ورود با گوگل تأیید نشد. دوباره تلاش کن.' }
+  // The browser never puts an ID token or session in a return URL. Only
+  // the app holding both the one-time code and the original secret can redeem it.
+  const returns = new Map<string, { until: number; key: string; account: string }>()
+  app.post('/v1/login/google/app', async (req, r) => {
+    r.header('Cache-Control', 'no-store')
+    const input = z
+      .strictObject({
+        handoff: z.string().regex(/^[a-f0-9]{60}$/),
+        verifier: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .parse(req.body)
+    const id = hash(input.handoff),
+      item = returns.get(id)
+    if (!client() || !item || item.until <= Date.now() || item.key !== hash(input.verifier))
+      return r.code(403).send(invalid)
+    returns.delete(id)
+    const ctx = context(item.account)
+    if (!isPersonal(ctx)) return r.code(403).send(invalid)
+    return g.issue(ctx, req)
+  })
   for (const link of [false, true]) {
     const path = link ? '/v1/access/google' : '/v1/login/google'
     app.post(path + '/options', async (req, r) => {
-      const origin = req.headers.origin
-      if (!origin || !g.origins.has(origin)) return r.code(403).send(invalid)
+      const android = !link && (req.body as { platform?: string } | null)?.platform === 'android'
+      if (android && (req.headers.origin || !androidClient())) return r.code(403).send(invalid)
+      const origin = android ? 'android' : req.headers.origin
+      if (!origin || (!android && !g.origins.has(origin))) return r.code(403).send(invalid)
       const id = client()
       if (!id) return { clientId: null }
       if (link && g.account(req).name !== 'owner') return r.code(403).send(invalid)
@@ -48,7 +79,11 @@ export function googleLogin(app: FastifyInstance, g: Guard, getKeys: JWTVerifyGe
       for (const [n, x] of challenges) if (x.until <= time) challenges.delete(n)
       if (challenges.size >= 1500) return r.code(429).send(invalid)
       const challenge = token()
-      challenges.set(challenge, { origin, session: link ? g.current(req) : '', until: time + 600000 })
+      challenges.set(challenge, {
+        origin,
+        session: link ? g.current(req) : '',
+        until: time + 600000,
+      })
       return { clientId: id, challenge }
     })
     app.post(path, async (req, r) => {
@@ -57,9 +92,11 @@ export function googleLogin(app: FastifyInstance, g: Guard, getKeys: JWTVerifyGe
         ch = challenges.get(input.challenge)
       if (
         !id ||
+        (input.platform && (link || req.headers.origin || input.returnKey || !androidClient())) ||
+        (link && !!input.returnKey) ||
         !ch ||
         ch.until <= Date.now() ||
-        ch.origin !== req.headers.origin ||
+        ch.origin !== (input.platform ?? req.headers.origin) ||
         ch.session !== (link ? g.current(req) : '')
       )
         return r.code(403).send(invalid)
@@ -75,7 +112,12 @@ export function googleLogin(app: FastifyInstance, g: Guard, getKeys: JWTVerifyGe
           clockTolerance: 10,
         })
         payload = identity.parse(verified.payload)
-        if (payload.nonce !== input.challenge || (payload.azp && payload.azp !== id))
+        if (
+          payload.nonce !== input.challenge ||
+          (payload.azp &&
+            payload.azp !== id &&
+            !(input.platform === 'android' && payload.azp === androidClient()))
+        )
           return r.code(403).send(invalid)
       } catch {
         return r.code(403).send(invalid)
@@ -84,9 +126,9 @@ export function googleLogin(app: FastifyInstance, g: Guard, getKeys: JWTVerifyGe
       const subject = hash('google:' + payload.sub)
       if (link) {
         if (g.account(req).name !== 'owner' || !(await g.stepUp(req)))
-          return r
-            .code(403)
-            .send({ error: 'برای اتصال گوگل، دوباره وارد تیمیفی شو یا کد تازهٔ Authenticator را بده.' })
+          return r.code(403).send({
+            error: 'برای اتصال گوگل، دوباره وارد تیمیفی شو یا کد تازهٔ Authenticator را بده.',
+          })
         const linked = await one(
           'INSERT INTO personal_google(account,subject,email,created) VALUES(?,?,?,?) ON CONFLICT DO NOTHING RETURNING account',
           'owner',
@@ -111,6 +153,18 @@ export function googleLogin(app: FastifyInstance, g: Guard, getKeys: JWTVerifyGe
       )
       const ctx = context(row.account)
       if (!isPersonal(ctx)) return r.code(403).send(invalid)
+      if (input.returnKey) {
+        r.header('Cache-Control', 'no-store')
+        for (const [k, v] of returns) if (v.until <= Date.now()) returns.delete(k)
+        if (returns.size >= 500) return r.code(429).send(invalid)
+        const handoff = token()
+        returns.set(hash(handoff), {
+          until: Date.now() + 90000,
+          key: input.returnKey,
+          account: ctx.name,
+        })
+        return { handoff }
+      }
       return g.issue(ctx, req)
     })
   }

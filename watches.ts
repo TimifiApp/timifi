@@ -3,6 +3,7 @@ import { context, type Ctx } from './config.ts'
 import { one, rows } from './db.ts'
 import { fingerprint as digestOf, observation } from './toolData.ts'
 import { settingsFor } from './preferences.ts'
+import { withinRequest } from './inference.ts'
 import { isPersonal, personalChat } from './personal.ts'
 import { invoke, registry, hasCredential, type Call, type Registry } from './personalLinks.ts'
 import { notify } from './push.ts'
@@ -106,7 +107,9 @@ export async function startWatch(ctx: Ctx, room: string, title: string, plan: St
   )
   return {
     started: false,
-    text: existing ? 'این پیگیری از قبل فعال است.' : '۸ پیگیری فعال داری. برای شروع، یکی را متوقف کن.',
+    text: existing
+      ? 'این پیگیری از قبل فعال است.'
+      : '۸ پیگیری فعال داری. برای شروع، یکی را متوقف کن.',
     blocks: [],
     tracking: !!existing,
   }
@@ -194,7 +197,12 @@ async function outcome(
   if (digest === body.baseline) return
   const { values } = await settingsFor(ctx.name)
   const answer = await model(ctx, [], body.goal, signal, values, {
-    watchCheck: { tool: body.call.tool, args: body.call.args, previous: body.previous, current: raw },
+    watchCheck: {
+      tool: body.call.tool,
+      args: body.call.args,
+      previous: body.previous,
+      current: raw,
+    },
     servers: [],
     results: [],
     canCall: false,
@@ -249,14 +257,18 @@ export async function watchStep(
         const result = await execute(ctx, body.call, tool.mode === 'ask', signal)
         if (!(await active())) return true
         validate(await registry(ctx), body)
-        message = await outcome(ctx, body, result.result, model, signal)
+        message = await withinRequest(ctx, w, () =>
+          outcome(ctx, body, result.result, model, signal),
+        )
         validate(await registry(ctx), body)
         body.failures = 0
       } catch (e) {
         message = undefined
         const reason = e instanceof Error ? e.message : ''
         if (
-          ['MCP_CONFLICT', 'MCP_OFF', 'MCP_CHANGED', 'MCP_AUTH', 'DENIED', 'MCP_ARGS'].includes(reason)
+          ['MCP_CONFLICT', 'MCP_OFF', 'MCP_CHANGED', 'MCP_AUTH', 'DENIED', 'MCP_ARGS'].includes(
+            reason,
+          )
         )
           message = 'دسترسی یا مشخصات ابزار تغییر کرده است. پیگیری متوقف شد. اتصال را بررسی کن.'
         else if (++body.failures >= 5)

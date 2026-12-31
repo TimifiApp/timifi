@@ -1,3 +1,4 @@
+import { withinRequest } from './inference.ts'
 import { activityLog } from './progress.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { init, one, rows } from './db.ts'
@@ -80,16 +81,18 @@ export async function step(execute: typeof run = run) {
       if (!live) throw Error('CANCELLED')
     }
     const payload = JSON.parse(job.payload)
-    const result = await execute(
-      ctx,
-      job.room,
-      payload,
-      saved,
-      signal,
-      isPersonal(ctx) && payload.digest && !writing
-        ? await loadParts(ctx.name, job.id, payload.digest)
-        : undefined,
-      { check, progress },
+    const result = await withinRequest(ctx, job, async () =>
+      execute(
+        ctx,
+        job.room,
+        payload,
+        saved,
+        signal,
+        isPersonal(ctx) && payload.digest && !writing
+          ? await loadParts(ctx.name, job.id, payload.digest)
+          : undefined,
+        { check, progress },
+      ),
     )
     signal.throwIfAborted()
     const { pending, ...output } = result
