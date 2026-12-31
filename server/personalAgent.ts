@@ -239,6 +239,7 @@ export async function runPersonal(
   files?: import('./attachments.ts').Part[],
   slice?: import('./browser.ts').BrowserSlice,
   phone?: PhoneOffer,
+  quotedMessage?: { role: string; text: string },
 ) {
   if (!isPersonal(ctx)) throw Error('DENIED')
   signal.throwIfAborted()
@@ -322,6 +323,7 @@ export async function runPersonal(
       signal,
       before.values,
       {
+        quotedMessage,
         titleRequest: topic?.request,
         canCall: false,
         final: true,
@@ -419,6 +421,7 @@ export async function runPersonal(
   }
   const canSearch = ctx.name === 'owner' && !ctx.member
   const catalogNow = () => ({
+    quotedMessage,
     now: today(),
     failures: trace.failures,
     servers: handset ? [...servers, handset] : servers,
@@ -728,6 +731,7 @@ export async function runPersonal(
             type: 'phone',
             device: phone!.device,
             tool: onPhone.name,
+            readOnly: !!onPhone.read,
             title: onPhone.title,
             args: parsed.data,
             confirm,
@@ -887,7 +891,9 @@ export async function runPersonal(
         )
       const names = selected.map((t) => t.name)
       const label = { auto: 'اجرای خودکار', ask: 'هر بار بپرس', off: 'خاموش' }[mode]
-      const group = { readOnly: 'فقط‌خواندنی‌ها', other: 'سایر ابزارها', all: 'همهٔ ابزارها' }[scope]
+      const group = { readOnly: 'فقط‌خواندنی‌ها', other: 'سایر ابزارها', all: 'همهٔ ابزارها' }[
+        scope
+      ]
       return review(
         label + ' · ' + group + ' · ' + names.length.toLocaleString('fa-IR') + ' تغییر',
         link.name,

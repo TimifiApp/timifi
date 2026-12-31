@@ -156,9 +156,49 @@
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
+    .bar { display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap }
+    .bar h1 {margin-block:8px}
+    .bar select {font-size:13px;padding:4px 9px}
+    :root[data-theme=dark] {color-scheme:dark}
+    [data-theme=dark] body {background:#11191a;color:#e8f5f0}
+    [data-theme=dark] :is(section,details) {background:#192325;border-color:#304143}
+    [data-theme=dark] :is(fieldset,#toolList > div) {border-color:#354846}
+    [data-theme=dark] :is(input,select,textarea,button.alt) {background:#212e31;color:#e7f6ef;border-color:#3a504f}
+    [data-theme=dark] :is(p,bdi,small) {color:#afc7c3}
+    [data-theme=dark] #code {color:#ffc580}
+    [data-theme=dark] button:not(.alt) {background:#167465}
+    [data-theme=dark] button:hover {background:#1a5f55}
   </style>
   <main>
-    <h1>تی می فی · مدیریت محلی</h1>
+    <div class="bar">
+      <h1>تیمیفی · مدیریت محلی</h1>
+      <select id="appearance" aria-label="حالت نمایش">
+        <option value="system">سیستم</option><option value="light">روشن</option><option value="dark">تیره</option>
+      </select>
+    </div>
+    <script>
+      ;(() => {
+        const key = 'timifi.ui.theme'
+        const mode = document.getElementById('appearance')
+        const system = matchMedia('(prefers-color-scheme: dark)')
+        function apply() {
+          document.documentElement.dataset.theme =
+            mode.value === 'system' ? (system.matches ? 'dark' : 'light') : mode.value
+        }
+        function read() {
+          try { mode.value = localStorage.getItem(key) || 'system' } catch {}
+          if (!mode.value) mode.value='system'
+          apply()
+        }
+        read()
+        system.addEventListener('change', apply)
+        window.addEventListener('storage', read)
+        mode.onchange = () => {
+          try {localStorage.setItem(key,mode.value)} catch {}
+          apply()
+        }
+      })()
+    </script>
     <section class="row">
       <div class="grow">
         <h2>اتصال گوشی</h2>

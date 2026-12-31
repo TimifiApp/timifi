@@ -7,6 +7,7 @@ export type Parcel = {
   room: string
   scope: string
   input: Turn
+  quote?: import('./net').Quote
   label: string
   media: Upload[]
   created: number
@@ -56,6 +57,7 @@ export function withParcels(jobs: Job[], parcels: Parcel[], sending: string): Jo
       id: p.id,
       room: p.room,
       input: p.label,
+      quote: p.quote,
       files: p.media.map(({ data, ...f }) => ({ ...f, size: Math.floor(data.length * 0.75) })),
       status: p.fault ? 'refused' : p.id === sending ? 'sending' : 'waiting',
       created: p.created,

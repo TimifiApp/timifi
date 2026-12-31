@@ -1,9 +1,9 @@
 import { requireOptionalNativeModule } from 'expo'
-import { PermissionsAndroid, type Permission } from 'react-native'
+import { AppState, PermissionsAndroid, type Permission } from 'react-native'
 import { assistReady } from './assist'
 import { keep } from './keep'
 import { api, NetworkError, serverNow, uuid, type Job, type User } from './net'
-import { phoneBlock, onlyOnce, type Outcome, type PhoneBlock } from './phoneRules'
+import { phoneBlock, passiveRead, onlyOnce, type Outcome, type PhoneBlock } from './phoneRules'
 
 type Native = {
   run: (tool: string, input: string, allowed: boolean) => Promise<string>
@@ -61,20 +61,32 @@ export const phone = {
   isAssistant: () => !!native?.isAssistant(),
   openApp: (room: string) => native?.openApp(room),
   closePanel: () => native?.closePanel(),
-  async perform(token: string, job: Job, block: PhoneBlock): Promise<Job> {
-    const outcome = await once(job.id + ':' + job.version, async () => {
+  async readyToRead(block: PhoneBlock) {
+    const permission = needs[block.tool]
+    const granted =
+      !permission ||
+      (await PermissionsAndroid.check(('android.permission.' + permission) as Permission))
+    return granted && AppState.currentState === 'active' && phone.on && phone.isThis(block)
+  },
+  async perform(token: string, job: Job, block: PhoneBlock, passive = false): Promise<Job> {
+    // Off-screen checks may be interrupted by an app switch or revoked permission.
+    // Do not save such a cancellation as a completed phone action.
+    const execute = async () => {
       const active = () => phone.on && phone.isThis(block) && job.version > serverNow()
       if (!active()) throw Error('inactive')
       const permission = needs[block.tool]
-      const allowed =
-        !permission ||
-        (await PermissionsAndroid.request(('android.permission.' + permission) as Permission)) ===
-          PermissionsAndroid.RESULTS.GRANTED
+      const allowed = passive
+        ? await phone.readyToRead(block)
+        : !permission ||
+          (await PermissionsAndroid.request(('android.permission.' + permission) as Permission)) ===
+            PermissionsAndroid.RESULTS.GRANTED
       // The cached card may have been cancelled elsewhere while permission was open.
       const current = await api<Job>('jobs/' + job.id, token)
       const pending = phoneBlock(current, serverNow())
       if (
         !active() ||
+        (passive &&
+          (!allowed || !pending || !passiveRead(pending) || AppState.currentState !== 'active')) ||
         current.version !== job.version ||
         !pending ||
         pending.device !== block.device ||
@@ -85,7 +97,8 @@ export const phone = {
         throw Error('inactive')
       const result = await native!.run(block.tool, JSON.stringify(block.args), allowed)
       return { ok: !('error' in JSON.parse(result)), result }
-    })
+    }
+    const outcome = passive ? await execute() : await once(job.id + ':' + job.version, execute)
     for (let attempt = 1; ; attempt++)
       try {
         return await api<Job>('jobs/' + job.id + '/phone', token, {

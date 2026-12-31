@@ -1,7 +1,8 @@
+import { useTheme } from './theme'
 import { tr, uiLang } from './locale.ts'
 import React, { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
-import { T, Btn, s } from './kit'
+import { T, Btn } from './kit'
 import { api } from './net'
 import type { GoogleProps } from './GoogleButton'
 export type { GoogleProof } from './GoogleButton'
@@ -44,6 +45,8 @@ function load() {
   return loading
 }
 export function GoogleButton({ token = '', complete }: GoogleProps) {
+  const theme = useTheme()
+  const { s } = theme
   const ref = useRef<HTMLDivElement>(null),
     cb = useRef(complete)
   cb.current = complete
@@ -81,7 +84,7 @@ export function GoogleButton({ token = '', complete }: GoogleProps) {
         type: 'standard',
         text: 'continue_with',
         shape: 'pill',
-        theme: 'outline',
+        theme: theme.dark ? 'filled_black' : 'outline',
         size: 'large',
         locale: uiLang,
         width: Math.max(200, Math.min(320, node.clientWidth || window.innerWidth - 90)),
@@ -98,7 +101,7 @@ export function GoogleButton({ token = '', complete }: GoogleProps) {
       clearTimeout(timer)
       node?.replaceChildren()
     }
-  }, [token, attempt])
+  }, [token, attempt, theme.dark])
   return (
     <View
       style={{

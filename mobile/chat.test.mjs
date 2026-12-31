@@ -8,13 +8,53 @@ import {
 } from './permissionRules.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { submitKey, fieldHeight, rtl, safeHref, replyTime } from './chatRules.ts'
+import {
+  visibleCards,
+  submitKey,
+  fieldHeight,
+  rtl,
+  messageAlign,
+  safeHref,
+  replyTime,
+} from './chatRules.ts'
 import { lex, highlight, languageOf } from './markdown.ts'
 import { activity } from './activity.ts'
 import { inferLanguage, isFa } from './locale.ts'
 import { body, deliver, pause, withParcels } from './outbox.ts'
-import { failed, listener, onlyOnce, phoneBlock } from './phoneRules.ts'
+import { horizontal, positionAt, completes } from './motion.ts'
+import { failed, passiveRead, listener, onlyOnce, phoneBlock } from './phoneRules.ts'
 import { conversationIndex } from './conversationIndex.ts'
+
+test('navigation respects vertical scroll, swipe speed and playback boundaries', () => {
+  assert.equal(horizontal(32, 70), false)
+  assert.equal(horizontal(-24, 3), true)
+  assert.equal(completes(13, 1.6, 58), false)
+  assert.equal(completes(30, 0.9, 58), true)
+  assert.equal(completes(64, 0, 58), true)
+  assert.deepEqual(
+    [-5, 30, 80].map((x) => positionAt(x, 60)),
+    [0, 0.5, 1],
+  )
+})
+test('an off-screen step must be a known read with no confirmation', () => {
+  const read = { tool: 'agenda', readOnly: true, confirm: false }
+  assert.equal(passiveRead(read), true)
+  assert.equal(passiveRead({ ...read, confirm: true }), false)
+  assert.equal(passiveRead({ ...read, tool: 'sms' }), false)
+  assert.equal(passiveRead({ ...read, readOnly: undefined }), false)
+})
+test('a progress summary never leaves an empty card or hides a useful result', () => {
+  const receipt = { type: 'mcpReceipt' }
+  const phone = { type: 'phone' }
+  const result = { ...receipt, result: 'Status unavailable' }
+  const table = { type: 'table', headers: ['Time'] }
+  const cards = (blocks, progress = [{ n: 1 }, { n: 2 }]) =>
+    visibleCards({ version: 1, output: { blocks }, progress })
+  assert.deepEqual(cards([receipt, receipt]), [])
+  assert.deepEqual(cards([phone]), [])
+  assert.deepEqual(cards([phone, receipt, table, result]), [table, result])
+  assert.deepEqual(cards([receipt], []), [receipt])
+})
 
 test('reply time uses the device clock and elapsed wall time, even across midnight', () => {
   const at = new Date(2026, 2, 4, 0, 0, 9).getTime()
@@ -364,23 +404,37 @@ test('only an open step for the phone is offered to it', () => {
     assert.equal(phoneBlock({ ...job, ...other }), undefined)
 })
 
-test('listening ends after speech, not in a pause between words, and gives up in silence', () => {
-  const play = (levels) => {
+test('hands-free keeps speaking through pauses and recognizes quiet or immediate speech', () => {
+  for (const [background, talk] of [
+    [-59, -29],
+    [-72, -55],
+    [-43, -32],
+    [-160, -24],
+  ]) {
     const hear = listener()
-    for (const [i, level] of levels.entries()) {
-      const state = hear(level, i * 100)
-      if (state !== 'go on') return [state, i]
+    for (let ms = 0; ms <= 12500; ms += 100) {
+      const level = ms > 2200 && ms < 5000 ? background : talk
+      assert.equal(hear(level, ms), 'go on')
     }
-    return ['go on']
+    for (let ms = 12600; ms < 15700; ms += 100) assert.equal(hear(background, ms), 'go on')
+    assert.equal(hear(background, 15700), 'finished')
   }
-  const talk = Array(20).fill(0.7),
-    pause = Array(10).fill(0.1),
-    quiet = Array(100).fill(0.1)
-  assert.deepEqual(play([...pause, ...talk, ...pause, ...talk]), ['go on'])
-  assert.deepEqual(play([...pause, ...talk, ...quiet]), ['finished', 47])
-  // Noise around the person is the new silence.
-  assert.equal(play([...Array(5).fill(0.4), ...talk, ...Array(40).fill(0.45)])[0], 'finished')
-  assert.equal(play(quiet)[0], 'nothing')
+})
+
+test('hands-free retains unverified audio for review, including an unreliable Android meter', () => {
+  for (const level of [undefined, -160, -61, -20]) {
+    const hear = listener()
+    for (let ms = 0; ms < 45000; ms += 100) assert.equal(hear(level, ms), 'go on')
+    assert.equal(hear(level, 45000), 'review')
+  }
+  const delayed = listener()
+  for (let ms = 0; ms < 12000; ms += 100) assert.equal(delayed(-73, ms), 'go on')
+  delayed(-43, 12000)
+  delayed(-39, 12100)
+  assert.equal(delayed(-72, 15400), 'finished')
+  const silent = listener()
+  silent(-74, 0)
+  assert.equal(silent(-74, 16000), 'review')
 })
 
 test('stop delivery when durable storage did not record the result', async () => {
@@ -415,4 +469,25 @@ test('UI language uses the time zone unless explicitly chosen', async () => {
     assert.equal(tr('unknown'), 'unknown')
   }
   delete globalThis.timifiLanguage
+})
+
+test('message alignment follows prose, independently of the interface', () => {
+  for (const text of [
+    'سلام',
+    '۱۲. پرداخت شد',
+    'MCP رو بررسی کن',
+    'https://example.org نتیجه آماده شد',
+    '✅ متن فارسی English',
+  ]) {
+    assert.deepEqual(messageAlign(text, false), { writingDirection: 'rtl', textAlign: 'right' })
+  }
+  for (const text of [
+    'Hello',
+    '42. Task complete',
+    'Translate سلام to English',
+    'https://example.org',
+  ]) {
+    assert.deepEqual(messageAlign(text), { writingDirection: 'ltr', textAlign: 'left' })
+  }
+  assert.equal(messageAlign('123', false).textAlign, 'left')
 })

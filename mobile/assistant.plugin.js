@@ -82,7 +82,9 @@ const style = {
   'android:windowContentOverlay': '@null',
   'android:windowAnimationStyle': '@null',
   'android:backgroundDimEnabled': 'true',
-  'android:backgroundDimAmount': '0.22',
+  'android:backgroundDimAmount': '0.08',
+  'android:statusBarColor': '@android:color/transparent',
+  'android:navigationBarColor': '@android:color/transparent',
 }
 module.exports = (config) => {
   config = AndroidConfig.Permissions.withPermissions(config, permissions)
@@ -141,7 +143,11 @@ module.exports = (config) => {
     'android',
     (c) => {
       const id = c.android.package
-      const folder = path.join(c.modRequest.platformProjectRoot, 'app/src/main/java', ...id.split('.'))
+      const folder = path.join(
+        c.modRequest.platformProjectRoot,
+        'app/src/main/java',
+        ...id.split('.'),
+      )
       fs.mkdirSync(folder, { recursive: true })
       fs.writeFileSync(path.join(folder, 'AssistActivity.kt'), source(id))
       return c

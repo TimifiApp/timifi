@@ -1,11 +1,12 @@
+import { useTheme } from './theme'
 import { tr } from './locale.ts'
 import React, { useContext, useState } from 'react'
 import { View, Pressable } from 'react-native'
 import { Accent } from './identity'
 import type { Activity } from './activity'
-import { T, s, Icon, Sheet, edge, dim, shadow } from './kit'
+import { T, Icon, Sheet, shadow } from './kit'
 import { fa } from './net'
-import { ok, amber } from './SettingsUI'
+import {} from './SettingsUI'
 
 const labels = {
   review: tr('منتظر تأیید تو'),
@@ -23,6 +24,8 @@ export function ActivityList({
   compact: boolean
   open: (item: Activity) => void
 }) {
+  const theme = useTheme()
+  const { amber, ok, s, edge, dim } = theme
   const color = useContext(Accent)
   const [all, show] = useState(false)
   if (!items.length) return null
@@ -107,7 +110,7 @@ export function ActivityList({
       <View
         style={[
           shadow,
-          { borderRadius: 20, borderWidth: 1, borderColor: edge, backgroundColor: '#fff' },
+          { borderRadius: 20, borderWidth: 1, borderColor: edge, backgroundColor: theme.surface },
         ]}
       >
         {items.slice(0, limit).map(row)}

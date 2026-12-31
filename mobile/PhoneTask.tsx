@@ -1,15 +1,17 @@
+import { useTheme } from './theme'
 import { tr, uiAlign, uiEnd } from './locale.ts'
 import React, { useContext, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, View } from 'react-native'
-import { Btn, Icon, Notice, T, dim, edge, ink, s } from './kit'
+import { AppState, ActivityIndicator, View } from 'react-native'
+import { Btn, Icon, Notice, T } from './kit'
 import { Accent } from './identity'
 import { api, NetworkError, serverNow, type Job } from './net'
 import { phone } from './phone'
-import { phoneBlock, type PhoneBlock } from './phoneRules'
+import { passiveRead, phoneBlock, type PhoneBlock } from './phoneRules'
 import { Glyph, ltr } from './SettingsUI'
 
 type Props = { job: Job; token: string; update: (job: Job) => void }
 export function PhoneTask(props: Props) {
+  const { s } = useTheme()
   const block = phoneBlock(props.job, serverNow())
   if (!block) return null
   if (!phone.isThis(block))
@@ -22,11 +24,57 @@ export function PhoneTask(props: Props) {
   // Every step has its own version, and starts with a clean state.
   return <Step key={props.job.version} {...props} block={block} />
 }
+// Keep an already authorized read moving when its conversation is not mounted.
+// A permission dialog, confirmation or write always stays in the visible thread.
+export function OtherPhoneReads({
+  jobs,
+  room,
+  token,
+  update,
+}: Omit<Props, 'job'> & { jobs: Job[]; room: string }) {
+  const attempted = useRef(new Set<string>())
+  const latest = useRef(jobs)
+  latest.current = jobs
+  useEffect(() => {
+    if (!phone.on) return
+    let disposed = false
+    const resume = async () => {
+      for (const job of jobs) {
+        if (disposed || AppState.currentState !== 'active') return
+        const block = phoneBlock(job, serverNow())
+        if (!block || job.room === room || !passiveRead(block) || !phone.isThis(block)) continue
+        const key = job.id + ':' + job.version
+        if (attempted.current.has(key)) continue
+        try {
+          attempted.current.add(key)
+          if (!(await phone.readyToRead(block)) || disposed) continue
+          const next = await phone.perform(token, job, block, true)
+          if (latest.current.some((j) => j.id === job.id && j.version === job.version)) update(next)
+        } catch {
+          // The visible step can retry delivery. Never open a permission dialog here.
+        } finally {
+          attempted.current.delete(key)
+        }
+      }
+    }
+    void resume()
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void resume()
+    })
+    return () => {
+      disposed = true
+      subscription.remove()
+    }
+  }, [jobs, room, token])
+  return null
+}
 const words: Record<string, { icon: string; go: string }> = {
   call: { icon: 'call', go: tr('تماس بگیر') },
   sms: { icon: 'chat', go: tr('بفرست') },
 }
 function Step({ job, token, update, block }: Props & { block: PhoneBlock }) {
+  const theme = useTheme()
+  const { dim, edge, ink, s } = theme
   const color = useContext(Accent)
   const [state, set] = useState<'ask' | 'busy'>(block.confirm ? 'ask' : 'busy'),
     [error, fail] = useState(''),
@@ -102,7 +150,7 @@ function Step({ job, token, update, block }: Props & { block: PhoneBlock }) {
         borderRadius: 18,
         borderWidth: 1,
         borderColor: color + '28',
-        backgroundColor: 'white',
+        backgroundColor: theme.surface,
       }}
     >
       <View style={[s.row, { gap: 10 }]}>
@@ -116,7 +164,7 @@ function Step({ job, token, update, block }: Props & { block: PhoneBlock }) {
               {person.number}
             </T>
           )}
-          {!!person?.error && <T style={{ fontSize: 13, color: '#A9362F' }}>{person.error}</T>}
+          {!!person?.error && <T style={{ fontSize: 13, color: theme.red }}>{person.error}</T>}
         </View>
       </View>
       {lines.map((line, i) => (
@@ -124,7 +172,7 @@ function Step({ job, token, update, block }: Props & { block: PhoneBlock }) {
           key={i}
           selectable
           style={{
-            backgroundColor: '#F7F8FB',
+            backgroundColor: theme.soft,
             borderRadius: 12,
             borderWidth: 1,
             borderColor: edge,
@@ -153,7 +201,12 @@ function Step({ job, token, update, block }: Props & { block: PhoneBlock }) {
         <Btn
           label={tr('نه')}
           color={dim}
-          style={{ minHeight: 40, paddingVertical: 5, borderWidth: 0, backgroundColor: '#F4F5F9' }}
+          style={{
+            minHeight: 40,
+            paddingVertical: 5,
+            borderWidth: 0,
+            backgroundColor: theme.muted,
+          }}
           go={() => void refuse()}
         />
       </View>

@@ -1,11 +1,13 @@
+import { useTheme } from './theme'
 import { tr, uiDir, uiEnd } from './locale.ts'
+import { visibleCards } from './chatRules'
 import { DataTable } from './DataTable'
 import { Review } from './Review'
 import { reviewBlock } from './permissionRules'
 import { Accent } from './identity'
 import React, { useContext, useEffect, useState } from 'react'
 import { Linking, Pressable, View, TextInput, ScrollView } from 'react-native'
-import { T, Btn, Icon, Notice, Sheet, edge, dim, s } from './kit'
+import { T, Btn, Icon, Notice, Sheet } from './kit'
 import { digits, fa, serverNow, type Turn, type Job } from './net'
 type Item = { id: string; title: string; details: string[]; left?: number }
 type Field = {
@@ -36,6 +38,7 @@ function Entry({
   set: (v: string) => void
   max?: number
 }) {
+  const { s } = useTheme()
   if (f.kind === 'count') {
     const n = Number(value) || 1
     return (
@@ -114,6 +117,7 @@ function Items({
   send: Props['send']
   disabled: boolean
 }) {
+  const { s, edge, dim } = useTheme()
   const accent = useContext(Accent)
   const [q, query] = useState(''),
     [item, select] = useState<Item | null>(null),
@@ -232,6 +236,7 @@ function Grid({ headers, rows }: { headers: string[]; rows: string[][] }) {
   return <DataTable rows={[headers, ...rows].map((row) => row.map(fa))} size={13} compact />
 }
 function Sources({ items }: { items: { url: string; title: string }[] }) {
+  const { dim, s } = useTheme()
   return (
     <View style={{ gap: 4 }}>
       {items.map((x) => (
@@ -256,6 +261,7 @@ function Sources({ items }: { items: { url: string; title: string }[] }) {
   )
 }
 function Chart({ points, unit }: { points: { label: string; value: number }[]; unit: string }) {
+  const { dim, s } = useTheme()
   const [asGrid, toggle] = useState(false)
   const accent = useContext(Accent)
   const max = Math.max(...points.map((p) => p.value), 0.001)
@@ -316,6 +322,7 @@ function Form({
   send: Props['send']
   disabled: boolean
 }) {
+  const { s } = useTheme()
   const [values, fill] = useState<string[]>(fields.map(() => '')),
     [sent, mark] = useState(false)
   const set = (index: number, value: string) =>
@@ -347,6 +354,7 @@ function Form({
   )
 }
 function Deadline({ until }: { until: number }) {
+  const { s } = useTheme()
   const [now, tick] = useState(serverNow)
   const left = Math.max(0, Math.ceil((until - now) / 1000))
   useEffect(() => {
@@ -363,16 +371,14 @@ function Deadline({ until }: { until: number }) {
   )
 }
 export function Cards({ job, disabled, send, decide }: Props) {
-  const { output } = job
+  const { dim, s } = useTheme()
   const accent = useContext(Accent)
   if (reviewBlock(job)) return <Review job={job} disabled={disabled} decide={decide} />
-  if (!output || !output.blocks.length || job.version !== 1) return null
+  const cards = visibleCards(job)
+  if (!cards.length) return null
   return (
     <View style={s.card}>
-      {output.blocks.map((b, i) => {
-        // PhoneTask shows it, because only the phone itself can do it.
-        if (b.type === 'phone') return null
-        if (b.type === 'mcpReceipt' && !b.result && job.progress?.length) return null
+      {cards.map((b, i) => {
         if (b.type === 'mcpReceipt')
           return (
             <View key={i} style={{ gap: 6 }}>

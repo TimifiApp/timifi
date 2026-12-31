@@ -26,6 +26,10 @@ export const uiStart = isFa ? 'flex-start' : 'flex-end'
 
 // Only application-owned copy goes through this catalogue. User content remains untouched.
 const labels: Record<string, string> = {
+  'پاسخ به پیام': 'Reply to message',
+  'لغو پاسخ': 'Cancel reply',
+  'پیام انتخاب‌شده در دسترس نیست.': 'The selected message is unavailable.',
+  'موقعیت پخش': 'Playback position',
   'ورودی معتبر نیست.': 'Invalid input.',
   'حجم فایل زیاد است.': 'File too large.',
   'سرویس موقتاً در دسترس نیست.': 'Service temporarily unavailable.',

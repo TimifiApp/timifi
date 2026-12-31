@@ -1,10 +1,11 @@
+import { useTheme } from './theme'
 import { tr, uiLocale } from './locale.ts'
 import React, { useState, useContext, useEffect } from 'react'
 import { View, Image, TextInput, Pressable, ActivityIndicator } from 'react-native'
 import { Accent } from './identity'
-import { Pane, Surface, Glyph, Notice, ui, ltr, ok, red } from './SettingsUI'
+import { Pane, Surface, Glyph, Notice, ltr } from './SettingsUI'
 import { api, NetworkError, digits, fa } from './net'
-import { T, Btn, s, dim } from './kit'
+import { T, Btn } from './kit'
 import { canUseKey, registerKey } from './loginKey'
 import { GoogleButton } from './GoogleButton'
 type Info = {
@@ -17,6 +18,7 @@ type Info = {
 type Setup = { image: string; secret: string }
 type Props = { token: string; back: () => void; logout: () => void }
 export function Access({ token, back, logout }: Props) {
+  const { ui, ok, red, s, dim } = useTheme()
   const color = useContext(Accent)
   const [info, set] = useState<Info>()
   const [setup, show] = useState<Setup>()

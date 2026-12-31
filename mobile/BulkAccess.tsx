@@ -1,13 +1,16 @@
+import { useTheme } from './theme'
 import { tr } from './locale.ts'
 import React, { useState, useContext } from 'react'
 import { View, Pressable } from 'react-native'
 import { Accent } from './identity'
-import { T, Btn, Icon, dim, edge, s } from './kit'
-import { Pane, Choice, ui, Surface, amber, ltr, muted } from './SettingsUI'
+import { T, Btn, Icon } from './kit'
+import { Pane, Choice, Surface, ltr } from './SettingsUI'
 import { fa, type McpLink } from './net'
 import { filterTools, planAccess, permissions, type Mode, type Scope } from './permissionRules'
 
 function Box({ checked }: { checked: boolean }) {
+  const theme = useTheme()
+  const { edge } = theme
   const accent = useContext(Accent)
   return (
     <View
@@ -17,12 +20,12 @@ function Box({ checked }: { checked: boolean }) {
         borderRadius: 7,
         borderWidth: 1.5,
         borderColor: checked ? accent : edge,
-        backgroundColor: checked ? accent : 'white',
+        backgroundColor: checked ? accent : theme.surface,
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
-      {checked && <Icon name="check" size={16} color="white" />}
+      {checked && <Icon name="check" size={16} color={theme.onAccent} />}
     </View>
   )
 }
@@ -36,6 +39,7 @@ type Props = {
   save: (body: object) => void
 }
 export function BulkAccess({ link, query, filter, busy, error, back, save }: Props) {
+  const { edge, s, ui, amber, muted } = useTheme()
   const accent = useContext(Accent)
   const tools = filterTools(link.tools, query, filter)
   const read = tools.filter((t) => t.readOnly).length

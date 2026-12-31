@@ -1,11 +1,14 @@
+import { messageAlign } from './chatRules'
+import { useTheme } from './theme'
 import { tr, uiLocale, uiEnd } from './locale.ts'
 import React, { useContext, useState } from 'react'
 import { ActivityIndicator, Pressable, View } from 'react-native'
-import { T, Icon, dim, ink, s } from './kit'
+import { T, Icon } from './kit'
 import { Accent } from './identity'
 import type { Job } from './net'
 
 export function WorkProgress({ job, live, stop }: { job: Job; live: boolean; stop: () => void }) {
+  const { dim, ink, s } = useTheme()
   const color = useContext(Accent)
   const [open, setOpen] = useState(false)
   const steps = job.progress || []
@@ -105,14 +108,29 @@ export function WorkProgress({ job, live, stop }: { job: Job; live: boolean; sto
               )}
               <T
                 accessibilityLiveRegion={busy ? 'polite' : 'none'}
-                style={{ color: busy ? color : dim, fontSize: 13, lineHeight: 22, flexShrink: 1 }}
+                style={{
+                  ...messageAlign(tr(step.label)),
+                  color: busy ? color : dim,
+                  fontSize: 13,
+                  lineHeight: 22,
+                  flexShrink: 1,
+                }}
               >
                 {tr(step.label)}
               </T>
               {busy && cancel}
             </View>
             {!!step.result && (
-              <T selectable style={{ fontSize: 14, lineHeight: 24, paddingRight: 23, color: ink }}>
+              <T
+                selectable
+                style={{
+                  fontSize: 14,
+                  lineHeight: 24,
+                  paddingHorizontal: 23,
+                  color: ink,
+                  ...messageAlign(tr(step.result)),
+                }}
+              >
                 {tr(step.result)}
               </T>
             )}

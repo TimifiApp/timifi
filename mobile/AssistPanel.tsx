@@ -1,12 +1,15 @@
+import { useTheme, themed, ThemeRoot } from './theme'
 import { tr, uiEnd } from './locale.ts'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   AppState,
   Easing,
   Keyboard,
   KeyboardAvoidingView,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,7 +20,7 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFonts, Vazirmatn_400Regular, Vazirmatn_700Bold } from '@expo-google-fonts/vazirmatn'
 import { Accent, Brand, Look, colors, heading, primary } from './identity'
-import { Btn, Icon, Notice, T, dim, s } from './kit'
+import { Btn, Icon, Notice, T } from './kit'
 import { Cards } from './Cards'
 import { Composer } from './Composer'
 import { PhoneTask } from './PhoneTask'
@@ -26,11 +29,13 @@ import { Voice } from './Voice'
 import { WorkProgress } from './WorkProgress'
 import { onAgain } from './assist'
 import { away } from './background'
-import { rtl } from './chatRules'
+import { messageAlign } from './chatRules'
 import { keep } from './keep'
 import { api, live, NetworkError, serverNow, storage, uuid, type Job, type User } from './net'
 import { body, deliver, pause, type Parcel } from './outbox'
 import { reviewBlock } from './permissionRules'
+import { AnswerBubble, ReplySwipe, QuoteLine, complexText } from './ChatMotion'
+import { MaterialRoot } from './Glass'
 import { phone } from './phone'
 
 type Session = { token: string; user: User }
@@ -55,26 +60,30 @@ export function AssistPanel() {
   useEffect(() => void load(), [])
   if (!loaded && !fontError) return null
   return (
-    <SafeAreaProvider>
-      {session ? (
-        <Talk {...session} signedOut={() => set(null)} />
-      ) : (
-        <Frame title={tr('تیمیفی')}>
-          {error ? (
-            <Notice text={error} action={tr('تلاش دوباره')} go={() => void load()} />
-          ) : session === null ? (
-            <View style={{ alignItems: 'center', gap: 12, paddingVertical: 10 }}>
-              <T style={{ textAlign: 'center', lineHeight: 26 }}>
-                {tr('برای شروع، یک بار وارد تیمیفی شو.')}
-              </T>
-              <Btn primary icon="expand" label={tr('باز کردن تیمیفی')} go={() => leave('')} />
-            </View>
+    <ThemeRoot>
+      <MaterialRoot>
+        <SafeAreaProvider>
+          {session ? (
+            <Talk {...session} signedOut={() => set(null)} />
           ) : (
-            <ActivityIndicator color={primary} style={{ margin: 18 }} />
+            <Frame title={tr('تیمیفی')}>
+              {error ? (
+                <Notice text={error} action={tr('تلاش دوباره')} go={() => void load()} />
+              ) : session === null ? (
+                <View style={{ alignItems: 'center', gap: 12, paddingVertical: 10 }}>
+                  <T style={{ textAlign: 'center', lineHeight: 26 }}>
+                    {tr('برای شروع، یک بار وارد تیمیفی شو.')}
+                  </T>
+                  <Btn primary icon="expand" label={tr('باز کردن تیمیفی')} go={() => leave('')} />
+                </View>
+              ) : (
+                <ActivityIndicator color={primary} style={{ margin: 18 }} />
+              )}
+            </Frame>
           )}
-        </Frame>
-      )}
-    </SafeAreaProvider>
+        </SafeAreaProvider>
+      </MaterialRoot>
+    </ThemeRoot>
   )
 }
 function leave(room: string) {
@@ -92,31 +101,90 @@ function Frame({
   energy?: Animated.Value
   children: React.ReactNode
 }) {
+  const styles = useStyles()
+  const theme = useTheme()
+  const { s, dim } = theme
   const accent = React.useContext(Accent)
   const insets = useSafeAreaInsets()
   const shown = useRef(new Animated.Value(0)).current
   const closing = useRef(false)
+  const drag = useRef(new Animated.Value(0)).current
+  const [reduced, setReduced] = useState(false)
+  const [opaque, setOpaque] = useState(true)
   useEffect(() => {
-    Animated.timing(shown, {
-      toValue: 1,
-      duration: 240,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start()
-  }, [])
-  function close() {
+    let mounted = true
+    const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', (on) => {
+      setReduced(on)
+    })
+    const contrast = AccessibilityInfo.addEventListener('highTextContrastChanged', setOpaque)
+    void (AccessibilityInfo.isHighTextContrastEnabled?.() ?? Promise.resolve(false))
+      .then((on) => {
+        if (mounted) setOpaque(on)
+      })
+      .catch(() => {
+        if (mounted) setOpaque(false)
+      })
+    void AccessibilityInfo.isReduceMotionEnabled()
+      .catch(() => false)
+      .then((on) => {
+        if (!mounted || closing.current) return
+        setReduced(on)
+        if (on) shown.setValue(1)
+        else
+          Animated.timing(shown, {
+            toValue: 1,
+            duration: 210,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }).start()
+      })
+    return () => {
+      mounted = false
+      motion.remove()
+      contrast.remove()
+    }
+  }, [shown])
+  const close = React.useCallback(() => {
     if (closing.current) return
     closing.current = true
     Keyboard.dismiss()
-    Animated.timing(shown, { toValue: 0, duration: 150, useNativeDriver: true }).start(
+    if (reduced) return phone.closePanel()
+    Animated.timing(shown, { toValue: 0, duration: 145, useNativeDriver: true }).start(
       phone.closePanel,
     )
-  }
-  const bare = { width: 40, height: 40, minHeight: 40 }
+  }, [shown, reduced])
+  // Only the handle and title respond to a swipe. Scrolling answers never dismisses the panel.
+  const swipe = useMemo(() => {
+    function restore() {
+      if (reduced) drag.setValue(0)
+      else
+        Animated.spring(drag, {
+          toValue: 0,
+          overshootClamping: true,
+          useNativeDriver: true,
+        }).start()
+    }
+    return PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => g.dy > 7 && g.dy > Math.abs(g.dx) * 1.4,
+      onPanResponderMove: (_, g) => drag.setValue(Math.max(0, Math.min(g.dy, 140))),
+      onPanResponderRelease: (_, g) => {
+        if (g.dy >= 64 || (g.dy > 24 && g.vy > 0.7)) close()
+        else restore()
+      },
+      onPanResponderTerminate: restore,
+    })
+  }, [drag, close, reduced])
   return (
     <KeyboardAvoidingView
       behavior="padding"
-      style={{ flex: 1, justifyContent: 'flex-end', direction: 'ltr' }}
+      style={{
+        flex: 1,
+        justifyContent: 'flex-end',
+        direction: 'ltr',
+        paddingTop: insets.top + 6,
+        paddingLeft: insets.left + 10,
+        paddingRight: insets.right + 10,
+      }}
     >
       <Pressable
         accessibilityLabel={tr('بستن دستیار')}
@@ -130,50 +198,68 @@ function Frame({
           styles.panel,
           {
             marginBottom: Math.max(insets.bottom, 10),
-            shadowColor: accent,
+            backgroundColor: opaque ? theme.surface : theme.glass,
             opacity: shown,
             transform: [
-              { translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [70, 0] }) },
+              {
+                translateY: Animated.add(
+                  drag,
+                  shown.interpolate({ inputRange: [0, 1], outputRange: [38, 0] }),
+                ),
+              },
             ],
           },
         ]}
       >
         <LinearGradient
           pointerEvents="none"
-          colors={[accent + '1F', accent + '00']}
-          style={styles.glow}
+          colors={[accent + '0A', accent + '00']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0.8, y: 1 }}
+          style={StyleSheet.absoluteFill}
         />
-        <View style={[s.row, { gap: 9 }]}>
-          <Animated.View
-            style={
-              energy && {
-                transform: [
-                  { scale: energy.interpolate({ inputRange: [0, 1], outputRange: [1, 1.22] }) },
-                ],
+        <View {...swipe.panHandlers}>
+          <View style={styles.handle} />
+          <View style={[s.row, styles.header]}>
+            <Animated.View
+              style={
+                energy &&
+                !reduced && {
+                  transform: [
+                    { scale: energy.interpolate({ inputRange: [0, 1], outputRange: [1, 1.14] }) },
+                  ],
+                }
               }
-            }
-          >
-            <Brand size={28} />
-          </Animated.View>
-          <T
-            bold
-            numberOfLines={1}
-            accessibilityLiveRegion="polite"
-            style={{ flex: 1, fontSize: 15 }}
-          >
-            {title}
-          </T>
-          {room !== undefined && (
+            >
+              <Brand size={24} />
+            </Animated.View>
+            <T
+              bold
+              numberOfLines={1}
+              accessibilityLiveRegion="polite"
+              style={{ flex: 1, fontSize: 15 }}
+            >
+              {title}
+            </T>
+            {room !== undefined && (
+              <Btn
+                round
+                icon="expand"
+                label={tr('ادامه در تیمیفی')}
+                color={dim}
+                style={styles.action}
+                go={() => leave(room)}
+              />
+            )}
             <Btn
               round
-              icon="expand"
-              label={tr('ادامه در تیمیفی')}
+              icon="close"
+              label={tr('بستن')}
               color={dim}
-              style={bare}
-              go={() => leave(room)}
+              style={styles.action}
+              go={close}
             />
-          )}
-          <Btn round icon="close" label={tr('بستن')} color={dim} style={bare} go={close} />
+          </View>
         </View>
         {children}
       </Animated.View>
@@ -181,6 +267,10 @@ function Frame({
   )
 }
 function Talk({ token, user: known, signedOut }: Session & { signedOut: () => void }) {
+  const theme = useTheme()
+  const { dim, s } = theme
+  const styles = useStyles()
+  const [quote, select] = useState<import('./net').Quote>()
   const [me, user] = useState(known),
     [room, setRoom] = useState(uuid),
     [jobs, save] = useState<Job[]>([]),
@@ -197,7 +287,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
   const log = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const { height } = useWindowDimensions()
   const prefs = me.preferences?.values
-  const accent = prefs ? colors[prefs.accent] : primary
+  const accent = theme.accent((prefs && colors[prefs.accent]) || primary)
   const size = heading[prefs?.fontSize || 'medium']
   const alive = useRef(true)
   const lock = useRef(false)
@@ -230,6 +320,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     )
     const again = onAgain(() => {
       if (latest.current.busy) return
+      select(undefined)
       setRoom(uuid())
       save([])
       fail('')
@@ -294,14 +385,21 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
       id: uuid(),
       room,
       scope: me.scope,
-      input: { kind: 'text', text: message },
+      quote,
+      input: {
+        kind: 'text',
+        text: message,
+        ...(quote && { replyTo: { id: quote.id, role: quote.role } }),
+      },
       label: message,
       media: [],
       created: serverNow(),
       phone: phone.offer(me),
     }
-    if (keep.write('outbox', [...line(), parcel])) await push(parcel)
-    else {
+    if (keep.write('outbox', [...line(), parcel])) {
+      select(undefined)
+      await push(parcel)
+    } else {
       type(message)
       fail(tr('پیام روی گوشی ذخیره نشد. حافظهٔ گوشی را بررسی کن.'))
     }
@@ -384,7 +482,17 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     () =>
       jobs.map((j) => (
         <View key={j.id} style={{ gap: 9 }}>
-          <T style={[styles.said, { textAlign: rtl(j.input) ? 'right' : 'left' }]}>{j.input}</T>
+          <ReplySwipe
+            skipDrag={complexText(j.input)}
+            onReply={
+              j.status === 'done'
+                ? () => select({ id: j.id, role: 'user', text: j.input })
+                : undefined
+            }
+          >
+            {j.quote && <QuoteLine quote={j.quote} />}
+            <T style={[styles.said, messageAlign(j.input)]}>{j.input}</T>
+          </ReplySwipe>
           {live(j) && (
             <WorkProgress
               job={j}
@@ -398,7 +506,18 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
             (j.status === 'failed' || j.status === 'expired' ? (
               <Notice text={j.output.text} />
             ) : (
-              <RichText body={j.output.text} size={size} />
+              <ReplySwipe
+                skipDrag={complexText(j.output.text)}
+                onReply={
+                  j.status === 'done'
+                    ? () => select({ id: j.id, role: 'assistant', text: j.output!.text })
+                    : undefined
+                }
+              >
+                <AnswerBubble body={j.output.text}>
+                  <RichText body={j.output.text} size={size} />
+                </AnswerBubble>
+              </ReplySwipe>
             ))}
           <Cards
             job={j}
@@ -411,7 +530,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
           />
         </View>
       )),
-    [jobs, busy, size],
+    [jobs, busy, size, styles, theme, quote],
   )
   return (
     <Look avatar={prefs?.assistantIcon || 'timifi'}>
@@ -420,7 +539,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
           {(!!jobs.length || busy) && (
             <ScrollView
               ref={log}
-              style={{ maxHeight: Math.round(height * 0.46), flexGrow: 0 }}
+              style={{ maxHeight: Math.round(height * 0.46), flexGrow: 0, flexShrink: 1 }}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={{ gap: 18, paddingVertical: 4, paddingHorizontal: 3 }}
               onContentSizeChange={() =>
@@ -428,9 +547,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
               }
             >
               {answers}
-              {(waiting || sending) && (
-                <T style={[styles.said, { textAlign: rtl(said) ? 'right' : 'left' }]}>{said}</T>
-              )}
+              {(waiting || sending) && <T style={[styles.said, messageAlign(said)]}>{said}</T>}
               {(waiting || sending) && (
                 <View style={[s.row, { gap: 7 }]}>
                   {sending && !waiting ? (
@@ -461,6 +578,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
             </ScrollView>
           )}
           {!!error && <Notice text={error} close={() => fail('')} />}
+          {quote && <QuoteLine quote={quote} clear={() => select(undefined)} />}
           {speaking ? (
             <Voice
               key={turn}
@@ -478,6 +596,8 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
             />
           ) : (
             <Composer
+              focusQuote={quote}
+              inPanel
               value={text}
               change={type}
               enter={prefs?.enterToSend ?? true}
@@ -496,21 +616,45 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     </Look>
   )
 }
-const styles = StyleSheet.create({
-  said: { color: dim, fontSize: 13.5, lineHeight: 22 },
-  panel: {
-    alignSelf: 'center',
-    width: '96%',
-    maxWidth: 560,
-    backgroundColor: 'white',
-    borderRadius: 30,
-    padding: 12,
-    gap: 10,
-    overflow: 'hidden',
-    shadowOpacity: 0.25,
-    shadowRadius: 28,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 16,
-  },
-  glow: { position: 'absolute', top: 0, left: 0, right: 0, height: 92 },
-})
+const useStyles = themed((theme) =>
+  StyleSheet.create({
+    said: {
+      color: theme.ink,
+      fontSize: 14,
+      lineHeight: 23,
+      paddingHorizontal: 13,
+      paddingVertical: 8,
+      backgroundColor: theme.muted,
+      alignSelf: uiEnd,
+      borderRadius: 18,
+      overflow: 'hidden',
+      maxWidth: '90%',
+    },
+    panel: {
+      alignSelf: 'center',
+      width: '100%',
+      maxWidth: 540,
+      flexShrink: 1,
+      borderRadius: 32,
+      borderColor: theme.rim,
+      borderWidth: 1,
+      paddingHorizontal: 10,
+      paddingBottom: 10,
+      gap: 6,
+      overflow: 'hidden',
+      shadowColor: '#242B40',
+      elevation: 5,
+    },
+    handle: {
+      alignSelf: 'center',
+      marginTop: 7,
+      marginBottom: 1,
+      width: 32,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: theme.dim + '55',
+    },
+    header: { gap: 5, paddingHorizontal: 3 },
+    action: { width: 44, height: 44, minHeight: 44, borderRadius: 22 },
+  }),
+)

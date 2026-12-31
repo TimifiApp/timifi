@@ -1,4 +1,14 @@
-import { tr } from './locale.ts'
+import { tr, isFa } from './locale.ts'
+import type { Job } from './net'
+
+// PhoneTask owns device prompts. WorkProgress already shows successful tool runs.
+export function visibleCards(job: Job) {
+  if (job.version !== 1) return []
+  return (job.output?.blocks ?? []).filter(
+    (b) =>
+      b.type !== 'phone' && (b.type !== 'mcpReceipt' || b.result?.trim() || !job.progress?.length),
+  )
+}
 export const fieldHeight = (height: number) => Math.min(154, Math.max(46, Math.ceil(height)))
 export function replyTime(at?: number, start?: number) {
   if (!at || !Number.isFinite(at)) return ''
@@ -29,10 +39,26 @@ export function submitKey(
     !event.shiftKey
   )
 }
-export function rtl(text: string) {
-  // First strong letter for the input. A blank line starts in Persian.
-  const letter = text.match(/[A-Za-z\u0590-\u05ff\u0620-\u064a\u066e-\u06d5]/)?.[0]
-  return !letter || letter.charCodeAt(0) > 255
+// Pick the direction of the prose, ignoring URLs, code, bullets and digits.
+export function rtl(text: string, fallback = !text || isFa) {
+  const prose = text.replace(/https?:\/\/\S+|`[^`\n]*`/gi, ' ')
+  const words = prose.match(
+    /[A-Za-z\u00c0-\u02af\u0370-\u052f]+|[\u05d0-\u05ea\u0620-\u064a\u066e-\u06d3\u06fa-\u06ff]+/g,
+  )
+  if (!words) return /[a-z]/i.test(text) ? false : fallback
+  const right = (word: string) => word.charCodeAt(0) >= 0x590
+  const first = right(words[0])
+  // A leading product name or acronym should not flip the rest of a sentence.
+  const others = words.filter((w) => right(w) !== first).length
+  return others >= 2 && others > words.length / 2 ? !first : first
+}
+
+export function messageAlign(text: string, fallback = isFa) {
+  const right = rtl(text, fallback)
+  return {
+    writingDirection: right ? 'rtl' : 'ltr',
+    textAlign: right ? 'right' : 'left',
+  } as const
 }
 export function safeHref(href: string) {
   if (!/^https?:\/\//i.test(href)) return false

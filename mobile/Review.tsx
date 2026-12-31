@@ -1,10 +1,11 @@
+import { useTheme } from './theme'
 import { tr, uiAlign, uiEnd } from './locale.ts'
 import React, { useState, useEffect, useContext } from 'react'
 import { View, Pressable, Platform } from 'react-native'
-import { T, Btn, Icon, s, edge, dim, ink } from './kit'
+import { T, Btn, Icon } from './kit'
 import { fa, serverNow, type Job } from './net'
 import { reviewBlock, outstanding } from './permissionRules'
-import { Glyph, amber, ltr, ui } from './SettingsUI'
+import { Glyph, ltr } from './SettingsUI'
 import { Accent } from './identity'
 
 export function useOutstanding(jobs: Job[]) {
@@ -19,6 +20,8 @@ export function useOutstanding(jobs: Job[]) {
   return pending
 }
 export function PendingButton({ count, go }: { count: number; go: () => void }) {
+  const theme = useTheme()
+  const { s, amber } = theme
   return (
     <Pressable
       accessibilityRole="button"
@@ -27,7 +30,7 @@ export function PendingButton({ count, go }: { count: number; go: () => void }) 
       style={({ pressed }) => [
         s.row,
         {
-          backgroundColor: '#FFF5E5',
+          backgroundColor: theme.warning,
           alignSelf: uiEnd,
           paddingHorizontal: 10,
           paddingVertical: 6,
@@ -52,6 +55,8 @@ type Props = {
   context?: boolean
 }
 export function Review({ job, disabled, decide, context }: Props) {
+  const theme = useTheme()
+  const { s, edge, dim, ink, amber, ui } = theme
   const [time, tick] = useState(serverNow)
   const color = useContext(Accent)
   const block = reviewBlock(job)
@@ -108,7 +113,7 @@ export function Review({ job, disabled, decide, context }: Props) {
       <Btn
         label={tr('رد کن')}
         color={dim}
-        style={{ ...actionStyle, borderWidth: 0, backgroundColor: '#F4F5F9' }}
+        style={{ ...actionStyle, borderWidth: 0, backgroundColor: theme.muted }}
         disabled={disabled}
         go={() => decide(job, false)}
       />
@@ -127,7 +132,7 @@ export function Review({ job, disabled, decide, context }: Props) {
             paddingHorizontal: 6,
             paddingVertical: 3,
             borderRadius: 8,
-            backgroundColor: expired ? '#F5F6FA' : '#FFF6E6',
+            backgroundColor: expired ? theme.muted : theme.warning,
           },
         ]}
       >
@@ -207,7 +212,7 @@ export function Review({ job, disabled, decide, context }: Props) {
         width: '100%',
         maxWidth: 576,
         alignSelf: uiEnd,
-        backgroundColor: '#fff',
+        backgroundColor: theme.surface,
         borderWidth: 1,
         borderColor: expired ? edge : color + '28',
         borderRadius: 16,
@@ -243,7 +248,7 @@ export function Review({ job, disabled, decide, context }: Props) {
         <T style={s.sub}>{tr('ابزارهای خاموش تغییری نمی‌کنند.')}</T>
       )}
       {!batch && values.length > 0 && (
-        <View style={{ padding: 9, borderRadius: 10, gap: 5, backgroundColor: '#F7F8FB' }}>
+        <View style={{ padding: 9, borderRadius: 10, gap: 5, backgroundColor: theme.soft }}>
           {values.map(([key, value]) => {
             const text =
               typeof value === 'string' && value.trim() === value && value.length
@@ -287,7 +292,7 @@ export function Review({ job, disabled, decide, context }: Props) {
         <T style={s.sub}>{tr('مهلت تأیید تمام شد. برای ادامه، درخواست را دوباره بفرست.')}</T>
       )}
       {raw && extra && (
-        <View style={{ backgroundColor: '#F6F7FB', padding: 10, borderRadius: 11, gap: 4 }}>
+        <View style={{ backgroundColor: theme.muted, padding: 10, borderRadius: 11, gap: 4 }}>
           {block.browser && (
             <T style={s.sub}>{tr('دستیار بعد از این مرحله بررسی سایت را ادامه می‌دهد.')}</T>
           )}

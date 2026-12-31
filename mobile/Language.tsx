@@ -1,11 +1,58 @@
+import { useTheme, useMode, type Mode } from './theme'
 import React from 'react'
-import { View, Pressable, Linking, Alert } from 'react-native'
+import { View, Pressable, Linking, Alert, useColorScheme } from 'react-native'
 import { currentChoice, switchLanguage, type UiChoice } from './boot'
 import { isFa } from './locale.ts'
-import { T, dim, s } from './kit'
+import { T, Icon } from './kit'
 import { Choice } from './SettingsUI'
 
+export function AppearanceChoice({ compact = false }: { compact?: boolean }) {
+  const { mode, choose } = useMode()
+  const { dim, muted } = useTheme()
+  const prefersDark = useColorScheme() === 'dark'
+  const labels = isFa
+    ? { system: 'سیستم', light: 'روشن', dark: 'تیره' }
+    : { system: 'System', light: 'Light', dark: 'Dark' }
+  const label = isFa ? 'حالت نمایش' : 'Appearance'
+  if (compact) {
+    const first = prefersDark ? 'light' : 'dark'
+    const next =
+      mode === 'system' ? first : mode === first ? (prefersDark ? 'dark' : 'light') : 'system'
+    const description = [label, labels[mode], '→', labels[next]].join(' ')
+    return (
+      <Pressable
+        style={{
+          width: 36,
+          height: 36,
+          borderRadius: 14,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: muted,
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={description}
+        hitSlop={4}
+        onPress={() => choose(next)}
+      >
+        <Icon
+          name={mode === 'system' ? 'system' : mode === 'dark' ? 'moon' : 'sun'}
+          color={dim}
+          size={18}
+        />
+      </Pressable>
+    )
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      <T bold>{label}</T>
+      <Choice<Mode> label={label} value={mode} labels={labels} change={choose} disabled={false} />
+    </View>
+  )
+}
+
 export function Language({ compact = false }: { compact?: boolean }) {
+  const theme = useTheme()
+  const { dim, s } = theme
   const select = (lang: UiChoice) =>
     void switchLanguage(lang).catch(() =>
       Alert.alert(isFa ? 'تغییر زبان انجام نشد' : 'Could not switch language'),
@@ -16,7 +63,7 @@ export function Language({ compact = false }: { compact?: boolean }) {
         style={{
           paddingHorizontal: 10,
           paddingVertical: 5,
-          backgroundColor: '#F1F0F9',
+          backgroundColor: theme.muted,
           borderRadius: 12,
         }}
         accessibilityRole="button"
@@ -43,6 +90,7 @@ export function Language({ compact = false }: { compact?: boolean }) {
   )
 }
 export function SourceLink() {
+  const { dim } = useTheme()
   return (
     <Pressable
       accessibilityRole="link"

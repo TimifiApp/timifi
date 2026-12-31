@@ -16,6 +16,8 @@ for (const width of [390, 1240]) {
       const ctx = await app.newContext({
         viewport: { width, height: 844 },
         hasTouch: width < 500,
+        timezoneId: 'Asia/Tehran',
+        colorScheme: process.env.TIMIFI_TEST_DARK ? 'dark' : 'light',
         serviceWorkers: 'block',
       })
       const me = {
@@ -66,7 +68,8 @@ for (const width of [390, 1240]) {
         ),
       )
       const hours = [
-        0, 0, 0, 0, 0, 0, 33, 70, 286, 440, 250, 171, 189, 431, 312, 164, 516, 334, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 33, 70, 286, 440, 250, 171, 189, 431, 312, 164, 516, 334, 0, 0, 0, 0, 0,
+        0,
       ]
       const usage = {
         today,
@@ -194,7 +197,10 @@ for (const width of [390, 1240]) {
         if (path === 'v1/preferences') {
           const p = r.request().postDataJSON()
           assert.equal(p.revision, me.preferences.revision)
-          me.preferences = { revision: p.revision + 1, values: { ...me.preferences.values, ...p.patch } }
+          me.preferences = {
+            revision: p.revision + 1,
+            values: { ...me.preferences.values, ...p.patch },
+          }
           return r.fulfill({ json: me.preferences })
         }
         if (path === 'v1/jobs' && r.request().method() === 'POST') {
@@ -275,7 +281,10 @@ for (const width of [390, 1240]) {
           }
           if (input.text === 'آزمون خطا') {
             job.status = 'failed'
-            job.output = { text: 'سرویس در دسترس نیست. اتصال و تنظیمات سرور را بررسی کن.', blocks: [] }
+            job.output = {
+              text: 'سرویس در دسترس نیست. اتصال و تنظیمات سرور را بررسی کن.',
+              blocks: [],
+            }
           }
           if (input.text === 'آزمون اجازه') {
             job.until = job.version = Date.now() + 300000
@@ -399,12 +408,20 @@ for (const width of [390, 1240]) {
       try {
         await page.goto('https://ui.invalid/personal/')
         const pin = page.getByLabel('کد ورود', { exact: true })
+        await pin.waitFor()
+        assert.equal(
+          await page.locator('html').evaluate((el) => el.style.colorScheme),
+          process.env.TIMIFI_TEST_DARK ? 'dark' : 'light',
+        )
         await pin.fill('12345678')
         await pin.press('Enter')
         const composer = page.getByLabel('متن پیام', { exact: true })
         const microphone = page.getByRole('button', { name: /پیام صوتی|ادامه با صدا/ })
         await microphone.waitFor()
+        await composer.fill('Hello')
+        assert.equal(await composer.evaluate((el) => getComputedStyle(el).textAlign), 'left')
         await composer.fill('س')
+        assert.equal(await composer.evaluate((el) => getComputedStyle(el).textAlign), 'right')
         await page.getByRole('button', { name: 'ارسال', exact: true }).waitFor()
         assert.equal(await microphone.count(), 0)
         await composer.fill('')
@@ -481,7 +498,48 @@ for (const width of [390, 1240]) {
         await ready.waitFor({ state: 'hidden' })
         await shot('chat')
         const history = () => page.getByRole('button', { name: 'گفتگوهای اخیر', exact: true })
-        if (width < 980) await history().click()
+        const swipe = async (from, to, y) => {
+          const session = await ctx.newCDPSession(page)
+          const touch = (type, x) =>
+            session.send('Input.dispatchTouchEvent', {
+              type,
+              touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+            })
+          try {
+            await touch('touchStart', from)
+            for (let i = 1; i <= 9; i++) await touch('touchMove', from + ((to - from) * i) / 9)
+            await touch('touchEnd', to)
+          } finally {
+            await session.detach()
+          }
+        }
+        if (width < 980) {
+          await swipe(22, width - 45, 290)
+          await page.getByLabel('بستن فهرست', { exact: true }).waitFor({ timeout: 3500 })
+          await page.waitForFunction(
+            () => {
+              const rail = document
+                .querySelector('[data-testid="conversation-rail"]')
+                .getBoundingClientRect()
+              const chat = document
+                .querySelector('[data-testid="conversation-page"]')
+                .getBoundingClientRect()
+              return (
+                chat.left > innerWidth * 0.76 &&
+                chat.left < innerWidth * 0.88 &&
+                Math.abs(rail.right - chat.left) < 1
+              )
+            },
+            undefined,
+            { timeout: 3000 },
+          )
+          await shot('push')
+          await swipe(275, 44, 311)
+          await page
+            .getByLabel('بستن فهرست', { exact: true })
+            .waitFor({ state: 'detached', timeout: 3500 })
+          await history().click()
+        }
         await page.getByRole('button', { name: 'گفتگوی تازه', exact: true }).last().waitFor()
         const option = (label) => page.getByRole('button', { name: label, exact: true }).last()
         const row = option('باز کردن گفتگو ایده برای نام برند')
@@ -515,6 +573,26 @@ for (const width of [390, 1240]) {
           .getByRole('button', { name: 'باز کردن گفتگو برنامه‌ریزی سفر به شیراز', exact: true })
           .click()
         await page.getByText('روز اول را از باغ ارم شروع کنیم.').last().waitFor()
+        const answerText = page
+          .getByText('روز اول را از باغ ارم شروع کنیم.', { exact: true })
+          .last()
+        if (width < 980) {
+          await page.getByLabel('بستن فهرست', { exact: true }).waitFor({ state: 'detached' })
+          const b = await answerText.boundingBox()
+          await swipe(b.x + b.width / 2, b.x + b.width / 2 + 87, b.y + b.height / 2)
+        } else {
+          await answerText.hover()
+          await page
+            .getByTestId('reply-frame')
+            .last()
+            .getByRole('button', { name: 'پاسخ به پیام' })
+            .click()
+        }
+        const cancelReply = page.getByRole('button', { name: 'لغو پاسخ' })
+        await cancelReply.waitFor({ timeout: 3500 })
+        await shot('quote')
+        await cancelReply.click()
+        await cancelReply.waitFor({ state: 'detached' })
         const editTitle = page.getByRole('button', { name: 'ویرایش عنوان گفتگو' })
         await editTitle.click()
         const inputTitle = page.getByLabel('عنوان جدید گفتگو', { exact: true })
@@ -534,7 +612,13 @@ for (const width of [390, 1240]) {
         await page.getByRole('button', { name: 'انتخاب عکس' }).waitFor()
         await shot('plus')
         for (const [action, name, mimeType, buffer, label] of [
-          ['انتخاب عکس', 'sky.png', 'image/png', readFileSync(resolve(folder, 'timifi.png')), 'sky.jpg'],
+          [
+            'انتخاب عکس',
+            'sky.png',
+            'image/png',
+            readFileSync(resolve(folder, 'timifi.png')),
+            'sky.jpg',
+          ],
           ['انتخاب فایل', 'list.csv', 'text/csv', Buffer.from('x,y\\n1,2'), 'list.csv'],
         ]) {
           const chooser = page.waitForEvent('filechooser', { timeout: 5000 })
@@ -633,7 +717,8 @@ for (const width of [390, 1240]) {
             const range = document.createRange()
             range.selectNodeContents(el)
             return (
-              range.getBoundingClientRect().height < parseFloat(getComputedStyle(el).lineHeight) * 1.5
+              range.getBoundingClientRect().height <
+              parseFloat(getComputedStyle(el).lineHeight) * 1.5
             )
           }),
         )
@@ -651,14 +736,18 @@ for (const width of [390, 1240]) {
             .getByTestId('message-table')
             .last()
             .evaluate(
-              (e) => e.scrollWidth > e.clientWidth && document.documentElement.scrollWidth <= innerWidth,
+              (e) =>
+                e.scrollWidth > e.clientWidth && document.documentElement.scrollWidth <= innerWidth,
             ),
         )
         await composer.fill('آزمون خطا')
         await composer.press('Enter')
         const alert = page.getByTestId('reply-error')
         await alert.waitFor()
-        const copy = page.getByTestId('reply-frame').last().getByRole('button', { name: 'کپی پاسخ' })
+        const copy = page
+          .getByTestId('reply-frame')
+          .last()
+          .getByRole('button', { name: 'کپی پاسخ' })
         const opacity = () => copy.evaluate((el) => getComputedStyle(el).opacity)
         const stamp = page.getByTestId('reply-frame').last().getByTestId('reply-time')
         assert.match(await stamp.innerText(), /۱۲ ثانیه/)

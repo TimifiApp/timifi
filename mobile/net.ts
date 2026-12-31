@@ -69,8 +69,9 @@ export type User = {
   voice: boolean
   shortcuts: { id: string; icon: string; title: string }[]
 }
+export type Quote = { id: string; role: 'user' | 'assistant'; text: string }
 export type Turn =
-  | { kind: 'text'; text: string }
+  | { kind: 'text'; text: string; replyTo?: Pick<Quote, 'id' | 'role'> }
   | { kind: 'shortcut'; key: string }
   | { kind: 'action'; key: string; item: string; values: Record<string, string | number> }
 export type Upload = {
@@ -82,6 +83,7 @@ export type Upload = {
 export type FileLabel = Omit<Upload, 'data'> & { size: number }
 export type Folder = 'main' | 'pinned' | 'archive'
 export type Job = {
+  quote?: Quote
   unreadAt?: number
   folder?: Folder
   progress?: {

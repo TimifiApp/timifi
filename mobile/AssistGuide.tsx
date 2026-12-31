@@ -1,14 +1,17 @@
+import { useTheme } from './theme'
 import { tr, uiEnd } from './locale.ts'
 import React, { useContext, useEffect, useState } from 'react'
 import { AppState, View } from 'react-native'
 import { chooseAssistant } from './assist'
 import { phone } from './phone'
 import { Accent, Brand } from './identity'
-import { Btn, Icon, Notice, Sheet, T, dim, edge, ink, s } from './kit'
+import { Btn, Icon, Notice, Sheet, T } from './kit'
 import { fa } from './net'
 
 // The system screen has other words on other phones, so the person sees what to look for first.
 function Line({ text, brand, on }: { text: string; brand?: boolean; on?: boolean }) {
+  const theme = useTheme()
+  const { dim, edge, ink, s } = theme
   const color = useContext(Accent)
   return (
     <View
@@ -19,7 +22,7 @@ function Line({ text, brand, on }: { text: string; brand?: boolean; on?: boolean
           paddingHorizontal: 11,
           paddingVertical: 8,
           borderRadius: 11,
-          backgroundColor: on ? color + '12' : 'white',
+          backgroundColor: on ? color + '12' : theme.surface,
         },
       ]}
     >
@@ -37,13 +40,14 @@ function Line({ text, brand, on }: { text: string; brand?: boolean; on?: boolean
           height: 16,
           borderRadius: 8,
           borderWidth: on ? 5 : 1.5,
-          borderColor: on ? color : '#C9C9D4',
+          borderColor: on ? color : theme.hint,
         }}
       />
     </View>
   )
 }
 function Step({ n, title, children }: { n: number; title: string; children?: React.ReactNode }) {
+  const { s } = useTheme()
   const color = useContext(Accent)
   return (
     <View style={[s.row, { alignItems: 'flex-start', gap: 10 }]}>
@@ -68,8 +72,10 @@ function Step({ n, title, children }: { n: number; title: string; children?: Rea
     </View>
   )
 }
-const frame = { borderWidth: 1, borderColor: edge, borderRadius: 14, padding: 4, gap: 2 }
+
 export function AssistGuide({ close }: { close: () => void }) {
+  const { dim, edge, s } = useTheme()
+  const frame = { borderWidth: 1, borderColor: edge, borderRadius: 14, padding: 4, gap: 2 }
   const [chosen, know] = useState(phone.isAssistant),
     [missing, miss] = useState(false)
   useEffect(() => {

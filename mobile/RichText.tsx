@@ -1,10 +1,11 @@
+import { useTheme } from './theme'
 import { tr, uiLocale } from './locale.ts'
 import { DataTable } from './DataTable'
 import React, { useContext, useMemo, useState } from 'react'
 import { View, Text, ScrollView, Pressable, Platform, Linking, type TextStyle } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import type { Token, Tokens } from 'marked'
-import { T, Icon, ink, dim, edge } from './kit'
+import { T, Icon } from './kit'
 import { Accent } from './identity'
 import { fa } from './net'
 import { rtl, safeHref, replyTime } from './chatRules'
@@ -23,7 +24,6 @@ const align = (right: boolean): TextStyle =>
     textAlign: right ? 'right' : 'left',
     ...(web ? { overflowWrap: 'anywhere' } : {}),
   }) as TextStyle
-const persian = (s: string) => /[\u0620-\u064a\u066e-\u06d5]/.test(s) || rtl(s)
 const ShowCopy = React.createContext(true)
 export function ReplyFrame({ children }: { children: React.ReactNode }) {
   const [over, hover] = useState(false)
@@ -52,13 +52,16 @@ export function Copy({
   value,
   code = false,
   completedAt,
+  onReply,
   created,
 }: {
   value: string
   code?: boolean
+  onReply?: () => void
   completedAt?: number
   created?: number
 }) {
+  const { dim } = useTheme()
   const [state, set] = useState<'idle' | 'success' | 'error'>('idle')
   const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   React.useEffect(() => () => clearTimeout(timer.current), [])
@@ -118,17 +121,37 @@ export function Copy({
       )}
     </Pressable>
   )
-  if (!timing) return button
+  if (!timing && !onReply) return button
   return (
     <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 3 }}>
       {button}
-      <View
-        testID="reply-time"
-        style={{ opacity: visible ? 1 : 0 }}
-        {...(web ? { title: new Date(completedAt!).toLocaleString(uiLocale) } : {})}
-      >
-        <T style={{ color: dim, fontSize: 11, lineHeight: 18 }}>{timing}</T>
-      </View>
+      {onReply && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={tr('پاسخ به پیام')}
+          onPress={onReply}
+          onFocus={() => highlight(true)}
+          onBlur={() => highlight(false)}
+          style={{
+            height: 36,
+            width: 36,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: visible ? 1 : 0,
+          }}
+        >
+          <Icon name="reply" color={dim} size={17} />
+        </Pressable>
+      )}
+      {!!timing && (
+        <View
+          testID="reply-time"
+          style={{ opacity: visible ? 1 : 0 }}
+          {...(web ? { title: new Date(completedAt!).toLocaleString(uiLocale) } : {})}
+        >
+          <T style={{ color: dim, fontSize: 11, lineHeight: 18 }}>{timing}</T>
+        </View>
+      )}
     </View>
   )
 }
@@ -258,6 +281,7 @@ function inlines(tokens: Token[], accent: string, depth = 0): React.ReactNode {
   })
 }
 function Blocks({ tokens, size, depth = 0 }: { tokens: Token[]; size: number; depth?: number }) {
+  const { ink, edge } = useTheme()
   const accent = useContext(Accent)
   const base = { fontSize: size, lineHeight: Math.round(size * 1.9) }
   return (
@@ -265,7 +289,7 @@ function Blocks({ tokens, size, depth = 0 }: { tokens: Token[]; size: number; de
       {tokens.map((t, i) => {
         if (depth > 7)
           return (
-            <T key={i} selectable style={base}>
+            <T key={i} selectable style={[base, align(rtl(t.raw))]}>
               {t.raw}
             </T>
           )
@@ -282,7 +306,7 @@ function Blocks({ tokens, size, depth = 0 }: { tokens: Token[]; size: number; de
               <View
                 key={i}
                 style={{
-                  borderRightWidth: 3,
+                  ...(rtl(t.raw) ? { borderRightWidth: 3 } : { borderLeftWidth: 3 }),
                   borderColor: accent + '60',
                   paddingHorizontal: 12,
                   paddingVertical: 6,
@@ -293,33 +317,35 @@ function Blocks({ tokens, size, depth = 0 }: { tokens: Token[]; size: number; de
               </View>
             )
           case 'list': {
-            const right = persian(t.raw)
             return (
               <View key={i} style={{ gap: 7 }}>
-                {t.items.map((li: Tokens.ListItem, n: number) => (
-                  <View
-                    key={n}
-                    style={{
-                      flexDirection: right ? 'row-reverse' : 'row',
-                      gap: 9,
-                      alignItems: 'flex-start',
-                    }}
-                  >
-                    <T bold style={[base, align(false), { color: accent }]}>
-                      {t.ordered
-                        ? (right ? fa(Number(t.start) + n) : Number(t.start) + n) + '.'
-                        : '•'}
-                    </T>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Blocks size={size} tokens={li.tokens} depth={depth + 1} />
+                {t.items.map((li: Tokens.ListItem, n: number) => {
+                  const right = rtl(li.text)
+                  return (
+                    <View
+                      key={n}
+                      style={{
+                        flexDirection: right ? 'row-reverse' : 'row',
+                        gap: 9,
+                        alignItems: 'flex-start',
+                      }}
+                    >
+                      <T bold style={[base, align(false), { color: accent }]}>
+                        {t.ordered
+                          ? (right ? fa(Number(t.start) + n) : Number(t.start) + n) + '.'
+                          : '•'}
+                      </T>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Blocks size={size} tokens={li.tokens} depth={depth + 1} />
+                      </View>
                     </View>
-                  </View>
-                ))}
+                  )
+                })}
               </View>
             )
           }
           case 'table': {
-            const right = persian(t.raw)
+            const right = rtl(t.header.map((cell: Tokens.TableCell) => cell.text).join(' '))
             const table = [t.header, ...t.rows] as Tokens.TableCell[][]
             return (
               <DataTable
@@ -336,18 +362,35 @@ function Blocks({ tokens, size, depth = 0 }: { tokens: Token[]; size: number; de
             const fontSize = header ? size + Math.max(1, 8 - t.depth * 2) : size
             const raw = 'text' in t ? t.text : t.raw
             const children = 'tokens' in t ? t.tokens : null
+            const lines: Token[][] = [[]]
+            for (const token of children || []) {
+              if (token.type === 'br') lines.push([])
+              else lines[lines.length - 1].push(token)
+            }
             return (
-              <T
-                key={i}
-                bold={header}
-                selectable
-                style={[
-                  align(persian(raw)),
-                  { color: ink, fontSize, lineHeight: Math.round(fontSize * 1.9) },
-                ]}
-              >
-                {children ? inlines(children, accent) : raw}
-              </T>
+              <View key={i}>
+                {lines.map((line, n) => {
+                  const text = children?.length ? line.map((part) => part.raw).join('') : raw
+                  return (
+                    <T
+                      key={n}
+                      bold={header}
+                      selectable
+                      style={[
+                        align(rtl(text)),
+                        {
+                          color: ink,
+                          fontSize,
+                          lineHeight: Math.round(fontSize * 1.9),
+                          alignSelf: 'stretch',
+                        },
+                      ]}
+                    >
+                      {children?.length ? inlines(line, accent) : raw}
+                    </T>
+                  )
+                })}
+              </View>
             )
           }
         }

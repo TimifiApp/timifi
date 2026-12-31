@@ -7,6 +7,7 @@ export type PhoneBlock = {
   tool: string
   title: string
   args: Record<string, unknown>
+  readOnly?: boolean
   confirm: boolean
 }
 export type Outcome = { ok: boolean; result: string }
@@ -20,6 +21,14 @@ export function phoneBlock(job: Job, now = Date.now()): PhoneBlock | undefined {
   )
     return
   return job.output?.blocks?.find((b) => b.type === 'phone')
+}
+// Only known read-only capabilities may finish off-screen on the sending device.
+export function passiveRead(block: PhoneBlock) {
+  return (
+    block.readOnly === true &&
+    block.confirm === false &&
+    ['contacts', 'calls', 'agenda', 'apps', 'status'].includes(block.tool)
+  )
 }
 type Records = Record<string, Outcome | null>
 // A call or an SMS must never happen twice. The step is written down before it starts, so a
@@ -57,15 +66,28 @@ export function onlyOnce(read: () => Records, write: (r: Records) => boolean, no
     return work
   }
 }
-// Ends a spoken request when the person stops talking. Loud means above the quietest moment so
-// far, because a street is never as quiet as a room.
+// Meter readings are peak dB, not the normalized values used for the waveform.
+// Let a quiet interval after an immediate start establish the baseline retrospectively.
+export const recordingLimit = 45_000
 export function listener() {
-  let floor = 1,
-    last = 0
-  return (level: number, ms: number): 'go on' | 'finished' | 'nothing' => {
-    floor = Math.min(floor, level)
-    if (level > floor + 0.2) last = ms
-    if (last) return ms - last > 1700 ? 'finished' : 'go on'
-    return ms > 8000 ? 'nothing' : 'go on'
+  let floor = Infinity
+  let recent: { db: number; ms: number }[] = []
+  let last = -1
+  return (db: number | undefined, ms: number): 'go on' | 'finished' | 'review' => {
+    if (ms >= recordingLimit) return last < 0 ? 'review' : 'finished'
+    if (db === undefined || !Number.isFinite(db)) return 'go on'
+    // Android sometimes reports -160 when its meter is unavailable. It is not
+    // evidence that the file is empty. Never delete a clip based on metering.
+    const level = Math.max(-80, Math.min(0, db))
+    if (level > -80) floor = Math.min(floor, level)
+    else if (Number.isFinite(floor) && recent.some((sample) => sample.db === -80)) floor = -80
+    recent = recent.filter((sample) => ms - sample.ms < 550)
+    recent.push({ db: level, ms })
+    const threshold = Math.max(-60, floor + 7)
+    const voiced = recent.filter((sample) => sample.db >= threshold)
+    if (voiced.length >= 2) last = voiced[voiced.length - 1].ms
+    if (last >= 0 && ms - last >= 3200) return 'finished'
+    if (last < 0 && ms >= 16000 && floor < -67 && level < -67) return 'review'
+    return 'go on'
   }
 }

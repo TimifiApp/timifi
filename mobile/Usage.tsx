@@ -1,10 +1,11 @@
+import { useTheme } from './theme'
 import { tr, uiLocale, uiAlign } from './locale.ts'
 import React, { useState, useEffect, useContext } from 'react'
 import { View, Pressable, ActivityIndicator, Platform } from 'react-native'
 import { Accent } from './identity'
 import { api, NetworkError } from './net'
-import { Btn, T, s, dim, edge, Icon, ink } from './kit'
-import { Choice, Pane, Surface, ui } from './SettingsUI'
+import { Btn, T, Icon } from './kit'
+import { Choice, Pane, Surface } from './SettingsUI'
 type Counts = {
   calls: number
   measured: number
@@ -78,6 +79,8 @@ function Chart({
   change: (g: keyof typeof groupLabels) => void
   stats: Counts
 }) {
+  const theme = useTheme()
+  const { ink, edge, s, dim } = theme
   const accent = useContext(Accent)
   const second = accent.toUpperCase() === '#087667' ? '#E79B3A' : '#16AE9E'
   const unit: Interval = period === 'all' ? group : period === 'day' ? 'hourly' : 'daily'
@@ -121,7 +124,7 @@ function Chart({
         borderColor: edge,
         padding: 15,
         gap: 8,
-        backgroundColor: '#fff',
+        backgroundColor: theme.surface,
       }}
     >
       <View style={[s.row, { alignItems: 'flex-start' }]}>
@@ -153,7 +156,7 @@ function Chart({
           </Pressable>
         ) : period === 'all' ? (
           <View
-            style={[s.row, { borderRadius: 11, gap: 2, padding: 3, backgroundColor: '#F4F5FA' }]}
+            style={[s.row, { borderRadius: 11, gap: 2, padding: 3, backgroundColor: theme.muted }]}
           >
             {(Object.keys(groupLabels) as (keyof typeof groupLabels)[]).map((g) => (
               <Pressable
@@ -166,7 +169,7 @@ function Chart({
                   paddingHorizontal: 9,
                   paddingVertical: 6,
                   borderRadius: 9,
-                  backgroundColor: g === group ? 'white' : 'transparent',
+                  backgroundColor: g === group ? theme.surface : 'transparent',
                 }}
               >
                 <T bold={g === group} style={{ fontSize: 12, color: g === group ? accent : dim }}>
@@ -204,7 +207,7 @@ function Chart({
                   right: 0,
                   bottom: height * r,
                   borderBottomWidth: 1,
-                  borderColor: '#EBECF3',
+                  borderColor: theme.edge,
                 }}
               >
                 <T
@@ -251,7 +254,7 @@ function Chart({
                       backgroundColor: active
                         ? accent + '0E'
                         : (v as { hovered?: boolean }).hovered && !future
-                          ? '#F3F4F8'
+                          ? theme.muted
                           : 'transparent',
                       opacity: index === null || active ? 1 : 0.38,
                     })}
@@ -278,12 +281,12 @@ function Chart({
                           height: missing ? 6 : 3,
                           borderRadius: 3,
                           backgroundColor: future
-                            ? '#ECEEF3'
+                            ? theme.edge
                             : missing
                               ? '#E7A132'
                               : active
                                 ? accent
-                                : '#CDD0DE',
+                                : theme.edge,
                         }}
                       />
                     )}
@@ -349,6 +352,7 @@ export function Usage({
   back?: () => void
   logout: () => void
 }) {
+  const { s, ui, dim } = useTheme()
   const accent = useContext(Accent)
   const [period, select] = useState<keyof typeof periods>('week')
   const [group, change] = useState<keyof typeof groupLabels>('monthly')

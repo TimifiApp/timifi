@@ -33,6 +33,8 @@ export async function step(execute: typeof run = run) {
     now,
   )
   if (!job) return false
+  if (personal && !job.pending && now - Number(job.created) > 2000)
+    console.info('Initial queue wait', job.id, now - Number(job.created), 'ms')
   const continuation = (key?: string) => key === 'web.resume' || key === 'mcp.resume'
   const progress = activityLog(job.output, async (partial) => {
     const written = await one(

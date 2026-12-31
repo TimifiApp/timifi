@@ -1,3 +1,4 @@
+import { useTheme } from './theme'
 import { tr, uiRow, uiAlign } from './locale.ts'
 import React, { useState, useRef, useEffect, useContext } from 'react'
 import {
@@ -16,8 +17,8 @@ import {
   Keyboard,
   StyleSheet,
 } from 'react-native'
-import { muted, red } from './SettingsUI'
-import { T, Btn, Icon, s, ink, edge, dim } from './kit'
+import {} from './SettingsUI'
+import { T, Btn, Icon } from './kit'
 import { Accent } from './identity'
 import { api, fa, type Job } from './net'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -60,6 +61,8 @@ export function BrowserWindow({
   status,
   days,
 }: Props) {
+  const theme = useTheme()
+  const { muted, red, s, ink, edge, dim } = theme
   const { width, height } = useWindowDimensions(),
     insets = useSafeAreaInsets()
   const wide =
@@ -397,7 +400,7 @@ export function BrowserWindow({
     borderColor: edge,
     borderWidth: 1,
     borderRadius: 18,
-    backgroundColor: 'white',
+    backgroundColor: theme.surface,
     padding: 10,
     ...(Platform.OS === 'web' ? { boxShadow: '0 12px 40px #19163118' } : { elevation: 7 }),
   }
@@ -450,7 +453,7 @@ export function BrowserWindow({
             <ActivityIndicator color={color} />
           ) : (
             <View style={{ transform: [{ rotate: '180deg' }] }}>
-              <Icon name="back" color={url.trim() ? 'white' : dim} size={20} />
+              <Icon name="back" color={url.trim() ? theme.onAccent : dim} size={20} />
             </View>
           )}
         </Pressable>
@@ -470,7 +473,7 @@ export function BrowserWindow({
           justifyContent: 'center',
           paddingTop: wide ? 0 : insets.top,
           paddingBottom: keyboard + (wide ? 0 : insets.bottom),
-          backgroundColor: wide ? '#13162D64' : '#FFF',
+          backgroundColor: wide ? '#13162D64' : theme.surface,
         }}
       >
         <Pressable
@@ -483,7 +486,7 @@ export function BrowserWindow({
             width: shellW,
             height: shellH,
             maxHeight: '100%',
-            backgroundColor: 'white',
+            backgroundColor: theme.surface,
             borderRadius: wide ? 20 : 0,
             overflow: 'hidden',
           }}
@@ -521,7 +524,7 @@ export function BrowserWindow({
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 7,
-                  backgroundColor: '#F2F4F8',
+                  backgroundColor: theme.muted,
                 }}
               >
                 <Icon name="lock" size={15} color={dim} />
@@ -595,7 +598,7 @@ export function BrowserWindow({
               style={{
                 flex: 1,
                 alignItems: 'center',
-                backgroundColor: '#F6F7FA',
+                backgroundColor: theme.muted,
                 overflow: 'hidden',
               }}
             >
@@ -609,7 +612,7 @@ export function BrowserWindow({
                     width: Math.floor(screenW * scale),
                     height: Math.floor(screenH * scale),
                     flexShrink: 0,
-                    backgroundColor: 'white',
+                    backgroundColor: theme.surface,
                     overflow: 'hidden',
                     ...(Platform.OS === 'web'
                       ? ({ cursor: 'pointer', touchAction: 'none', userSelect: 'none' } as any)
@@ -744,7 +747,7 @@ export function BrowserWindow({
               style={{
                 paddingHorizontal: wide ? 18 : 8,
                 paddingVertical: wide ? 10 : 6,
-                backgroundColor: '#FAFBFE',
+                backgroundColor: theme.soft,
                 borderTopWidth: 1,
                 borderColor: edge,
               }}
@@ -763,7 +766,7 @@ export function BrowserWindow({
                         ? { boxShadow: '0 0 0 3px ' + color + '0C' }
                         : {}),
                       borderRadius: 16,
-                      backgroundColor: 'white',
+                      backgroundColor: theme.surface,
                       paddingHorizontal: 4,
                       height: 48,
                     }}
@@ -831,9 +834,9 @@ export function BrowserWindow({
                           opacity: pressed || busy ? 0.64 : 1,
                         })}
                       >
-                        <Icon name="check" size={18} color="white" />
+                        <Icon name="check" size={18} color={theme.onAccent} />
                         {width >= 360 && (
-                          <T bold style={{ fontSize: 12, color: 'white' }}>
+                          <T bold style={{ fontSize: 12, color: theme.onAccent }}>
                             {tr('درج')}
                           </T>
                         )}
@@ -853,13 +856,13 @@ export function BrowserWindow({
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
-                        backgroundColor: '#EFF0F6',
+                        backgroundColor: theme.edge,
                         borderRadius: 14,
                         padding: 2,
                       }}
                     >
                       {tool('tab', tr('کادر بعدی'), () => void run('key', { key: 'Tab' }), busy)}
-                      <View style={{ width: 1, height: 18, backgroundColor: '#D8DAE6' }} />
+                      <View style={{ width: 1, height: 18, backgroundColor: theme.edge }} />
                       {tool('enter', tr('اینتر'), () => void run('key', { key: 'Enter' }), busy)}
                     </View>
                   )}
@@ -874,7 +877,7 @@ export function BrowserWindow({
             </View>
           )}
           {!!error && (
-            <View style={[s.row, { paddingHorizontal: 12, backgroundColor: '#FFF4F2' }]}>
+            <View style={[s.row, { paddingHorizontal: 12, backgroundColor: theme.danger }]}>
               <T style={{ fontSize: 13, color: red, flex: 1 }}>{error}</T>
               {tool('close', tr('بستن پیام'), () => fail(''))}
             </View>
@@ -921,7 +924,7 @@ export function BrowserWindow({
                           value={remember}
                           onValueChange={save}
                           accessibilityLabel={tr('ذخیرهٔ ورود')}
-                          trackColor={{ true: color, false: '#CDD0DB' }}
+                          trackColor={{ true: color, false: theme.edge }}
                         />
                       </View>
                       {remember && (

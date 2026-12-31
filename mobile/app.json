@@ -4,7 +4,7 @@
     "slug": "timifi",
     "version": "0.1.0",
     "scheme": "timifi",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "ir.timifi.app",
       "supportsTablet": true,
@@ -26,6 +26,7 @@
         }
       ],
       "expo-secure-store",
+      "expo-system-ui",
       [
         "expo-audio",
         {

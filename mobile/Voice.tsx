@@ -1,3 +1,6 @@
+import { positionAt } from './motion.ts'
+import { Glass } from './Glass'
+import { useTheme, themed } from './theme'
 import { tr } from './locale.ts'
 import { MessageField } from './Composer'
 import { Accent } from './identity'
@@ -22,11 +25,10 @@ import {
   setAudioModeAsync,
   requestRecordingPermissionsAsync,
 } from 'expo-audio'
-import { Btn, T, s, dim, edge, shadow } from './kit'
-import { listener } from './phoneRules'
+import { Btn, T, shadow } from './kit'
+import { listener, recordingLimit as LIMIT } from './phoneRules'
 import { discard, fa, NetworkError, transcribe } from './net'
 
-const LIMIT = 45000
 const caption = {
   starting: tr('میکروفون'),
   recording: tr('گوش می‌دم…'),
@@ -70,15 +72,58 @@ const resetAudio = () =>
   setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {})
 
 // Keep a rolling window while recording and show the entire clip when listening back.
-function Wave({ data, progress, live }: { data: number[]; progress: number; live: boolean }) {
+function Wave({
+  data,
+  progress,
+  live,
+  seek,
+}: {
+  data: number[]
+  progress: number
+  live: boolean
+  seek?: (fraction: number) => void
+}) {
+  const [scrub, move] = useState<number | null>(null)
+  const apply = (fraction: number) => {
+    move(null)
+    seek?.(positionAt(fraction, 1))
+  }
+  const styles = useStyles()
   const green = React.useContext(Accent)
   const [width, resize] = useState(100)
   const count = Math.max(1, Math.floor(width / 5))
   const step = data.length / count
   return (
     <View
-      accessible={false}
-      style={styles.wave}
+      accessible={!!seek}
+      accessibilityRole={seek ? 'adjustable' : undefined}
+      accessibilityLabel={seek ? tr('موقعیت پخش') : undefined}
+      accessibilityValue={
+        seek ? { min: 0, max: 100, now: Math.round(100 * (scrub ?? progress)) } : undefined
+      }
+      accessibilityActions={seek ? [{ name: 'increment' }, { name: 'decrement' }] : undefined}
+      onAccessibilityAction={(e) =>
+        apply(progress + (e.nativeEvent.actionName === 'increment' ? 0.1 : -0.1))
+      }
+      {...(Platform.OS === 'web' && seek
+        ? {
+            tabIndex: 0,
+            onKeyDown: (
+              e: Parameters<NonNullable<React.ComponentProps<typeof View>['onKeyDown']>>[0],
+            ) => {
+              const key = (e.nativeEvent as { key?: string }).key
+              if (key !== 'ArrowLeft' && key !== 'ArrowRight') return
+              e.preventDefault()
+              apply(progress + (key === 'ArrowRight' ? 0.05 : -0.05))
+            },
+          }
+        : {})}
+      onStartShouldSetResponder={() => !!seek}
+      onResponderGrant={(e) => move(positionAt(e.nativeEvent.locationX, width))}
+      onResponderMove={(e) => move(positionAt(e.nativeEvent.locationX, width))}
+      onResponderRelease={(e) => apply(positionAt(e.nativeEvent.locationX, width))}
+      onResponderTerminate={() => move(null)}
+      style={[styles.wave, seek && Platform.OS === 'web' && { cursor: 'pointer' }]}
       onLayout={(e) => resize(e.nativeEvent.layout.width)}
     >
       {Array.from({ length: count }, (_, i) => {
@@ -90,13 +135,14 @@ function Wave({ data, progress, live }: { data: number[]; progress: number; live
           ? n < 0
             ? green + '25'
             : green
-          : i < count * progress
+          : i < count * (scrub ?? progress)
             ? green
             : green + '55'
         return (
           <View
             key={i}
-            style={{ height: 3 + level * 27, width: 3, borderRadius: 3, backgroundColor: color }}
+            pointerEvents="none"
+            style={{ height: 4 + level * 25, width: 3, borderRadius: 3, backgroundColor: color }}
           />
         )
       })}
@@ -117,6 +163,9 @@ export function Voice({
   saveDraft,
   handsFree,
 }: Props) {
+  const theme = useTheme()
+  const { s, dim } = theme
+  const styles = useStyles()
   const green = React.useContext(Accent)
   const motion = useRef(false)
   useEffect(() => {
@@ -259,9 +308,7 @@ export function Voice({
     } catch (e) {
       if (!alive.current || controller.signal.aborted) return
       change('review')
-      err(
-        e instanceof NetworkError && e.status ? e.message : tr('ارتباط قطع شد. صدا هنوز اینجاست.'),
-      )
+      err(e instanceof NetworkError ? e.message : tr('ارتباط قطع شد. صدا هنوز اینجاست.'))
     }
   }
   const duration = () =>
@@ -340,39 +387,36 @@ export function Voice({
   }, [])
   useEffect(() => {
     if (stage !== 'recording') return
+    let interrupted = 0
     const watch = setInterval(() => {
       if (state.current !== 'recording') return
       const length = duration()
       tick(length)
-      if (length >= LIMIT) {
-        void finish()
-        return
-      }
+      let db: number | undefined
       try {
         const status = record.getStatus()
-        if (!status.isRecording && Date.now() - since.current > 800) {
+        interrupted = status.isRecording ? 0 : interrupted || Date.now()
+        if (interrupted && Date.now() - interrupted > 900) {
           void finish(false)
           return
         }
-        const db = status.metering ?? -65
-        const strength = Math.max(0, Math.min(1, (db + 58) / 48))
-        if (motion.current)
-          Animated.timing(energy, {
-            toValue: strength ** 1.6,
-            duration: 120,
-            useNativeDriver: Platform.OS !== 'web',
-          }).start()
-        meter((prev) => [...prev, strength ** 1.6])
-        const next =
-          handsFree && status.metering !== undefined ? hear.current(strength, length) : 'go on'
-        if (next === 'finished') void finish()
-        else if (next === 'nothing')
-          void release()
-            .then((uri) => uri && discard(uri))
-            .finally(() => issue(tr('چیزی نشنیدم.')))
+        db = status.metering
       } catch {
-        void finish(false)
+        // A missed meter reading alone must not stop a working recorder.
       }
+      const next = handsFree ? hear.current(db, length) : length >= LIMIT ? 'finished' : 'go on'
+      if (next !== 'go on') {
+        void finish(next === 'finished')
+        return
+      }
+      const strength = Math.max(0, Math.min(1, ((db ?? -65) + 58) / 48))
+      if (motion.current)
+        Animated.timing(energy, {
+          toValue: strength ** 1.6,
+          duration: 120,
+          useNativeDriver: Platform.OS !== 'web',
+        }).start()
+      meter((prev) => [...prev, strength ** 1.6])
     }, 85)
     return () => clearInterval(watch)
   }, [stage])
@@ -402,13 +446,14 @@ export function Voice({
     <Btn round icon="trash" label={tr('حذف صدا')} color={dim} style={styles.bare} go={abandon} />
   )
   return (
-    <View style={[styles.base, shadow]}>
+    <View style={[styles.base, handsFree ? styles.panel : shadow]}>
+      <Glass radius={handsFree ? 28 : 30} />
       {capturing ? (
         <View style={[s.row, styles.strip]}>
           {trash}
           <View style={styles.clock}>
             <View style={[styles.dot, paused && { backgroundColor: '#c08a36' }]} />
-            <T bold style={[styles.time, { color: green }, ms >= 40000 && { color: '#a54b36' }]}>
+            <T bold style={[styles.time, { color: green }, ms >= 40000 && { color: theme.amber }]}>
               {time(ms)}
             </T>
           </View>
@@ -424,8 +469,9 @@ export function Voice({
             round
             primary
             icon="stop"
+            color="#FFFFFF"
             label={tr('توقف و تبدیل به متن')}
-            style={styles.action}
+            style={[styles.action, { backgroundColor: '#CE3646' }]}
             go={() => void finish()}
           />
         </View>
@@ -458,14 +504,28 @@ export function Voice({
             <T bold style={[styles.time, { color: green }]}>
               {time(playback.playing || (played > 0 && played < ms) ? played : ms)}
             </T>
-            <Wave live={false} progress={ms ? played / ms : 0} data={levels} />
+            <Wave
+              live={false}
+              progress={ms ? played / ms : 0}
+              data={levels}
+              seek={
+                playback.isLoaded && ms
+                  ? (fraction) => {
+                      void player.seekTo(fraction * (playback.duration || ms / 1000)).catch(() => {
+                        if (alive.current) err(tr('پخش صدا ممکن نیست.'))
+                      })
+                    }
+                  : undefined
+              }
+            />
             <Btn
               round
               icon={playback.playing ? 'pause' : 'play'}
               label={playback.playing ? tr('مکث پخش') : tr('پخش صدا')}
               disabled={!playback.isLoaded}
               go={play}
-              style={styles.bare}
+              primary
+              style={styles.action}
             />
           </View>
           {busy ? (
@@ -540,40 +600,51 @@ export function Voice({
   )
 }
 
-const styles = StyleSheet.create({
-  base: {
-    width: '100%',
-    maxWidth: 750,
-    backgroundColor: 'white',
-    borderColor: edge,
-    borderWidth: 1,
-    padding: 7,
-    borderRadius: 32,
-    gap: 6,
-  },
-  strip: { minHeight: 49, gap: 4 },
-  action: { height: 49, width: 49, justifyContent: 'center', alignItems: 'center' },
-  bare: { borderWidth: 0, backgroundColor: 'transparent', width: 44 },
-  clock: { flexDirection: 'row', alignItems: 'center', gap: 5, marginHorizontal: 3 },
-  time: {
-    writingDirection: 'ltr',
-    fontVariant: ['tabular-nums'],
-    fontSize: 14,
-    textAlign: 'center',
-    minWidth: 39,
-  },
-  dot: { width: 7, height: 7, borderRadius: 5, backgroundColor: '#d65c46' },
-  wave: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 36,
-    justifyContent: 'space-around',
-    overflow: 'hidden',
-    marginHorizontal: 4,
-  },
-  listen: { backgroundColor: '#edf6f1', borderRadius: 27, paddingHorizontal: 3 },
-  wait: { minHeight: 49, paddingHorizontal: 10 },
-  notice: { color: dim, fontSize: 13, flex: 1 },
-  warning: { color: '#ac513d', fontSize: 13, paddingHorizontal: 12, paddingBottom: 5 },
-})
+const useStyles = themed((theme) =>
+  StyleSheet.create({
+    base: {
+      width: '100%',
+      maxWidth: 750,
+      backgroundColor: theme.surface,
+      borderColor: theme.edge,
+      borderWidth: 1,
+      padding: 7,
+      borderRadius: 31,
+      gap: 6,
+    },
+    panel: { backgroundColor: theme.inset, borderColor: theme.fine, padding: 5, borderRadius: 29 },
+    strip: { minHeight: 46, gap: 4 },
+    action: {
+      height: 46,
+      width: 46,
+      minHeight: 46,
+      borderRadius: 23,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    bare: { borderWidth: 0, backgroundColor: 'transparent', width: 44, borderRadius: 22 },
+    clock: { flexDirection: 'row', alignItems: 'center', gap: 5, marginHorizontal: 3 },
+    time: {
+      writingDirection: 'ltr',
+      fontVariant: ['tabular-nums'],
+      fontSize: 14,
+      textAlign: 'center',
+      minWidth: 39,
+    },
+    dot: { width: 7, height: 7, borderRadius: 5, backgroundColor: '#d65c46' },
+    wave: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      height: 44,
+      direction: 'ltr',
+      justifyContent: 'space-around',
+      overflow: 'hidden',
+      marginHorizontal: 4,
+    },
+    listen: { backgroundColor: '#edf6f1', borderRadius: 27, paddingHorizontal: 3 },
+    wait: { minHeight: 49, paddingHorizontal: 10 },
+    notice: { color: theme.dim, fontSize: 13, flex: 1 },
+    warning: { color: theme.red, fontSize: 13, paddingHorizontal: 12, paddingBottom: 5 },
+  }),
+)

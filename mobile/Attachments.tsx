@@ -1,3 +1,4 @@
+import { useTheme } from './theme'
 import { tr, uiRow } from './locale.ts'
 import React, { useContext, useState, useRef, useEffect } from 'react'
 import {
@@ -13,7 +14,7 @@ import {
   useWindowDimensions,
 } from 'react-native'
 import { Accent } from './identity'
-import { Btn, T, s, Icon, shadow, ink, dim, edge } from './kit'
+import { Btn, T, Icon, shadow } from './kit'
 import { fa, type Upload, type FileLabel } from './net'
 import { pickFiles, prepareLocal, type Source } from './pickFiles'
 
@@ -39,6 +40,8 @@ export function Chips({
   files: (Upload | FileLabel)[]
   remove?: (i: number) => void
 }) {
+  const theme = useTheme()
+  const { s, edge, ink, dim } = theme
   const accent = useContext(Accent)
   const [photo, preview] = useState('')
   const { width, height } = useWindowDimensions()
@@ -78,7 +81,7 @@ export function Chips({
                 paddingRight: compact && !f.preview ? 7 : compact ? 3 : 6,
                 gap: compact ? 4 : 7,
                 borderRadius: compact ? 11 : 16,
-                backgroundColor: 'white',
+                backgroundColor: theme.surface,
                 borderWidth: 1,
                 borderColor: edge,
               },
@@ -103,7 +106,7 @@ export function Chips({
               </Pressable>
             ) : compact ? (
               <>
-                <Icon name="document" size={15} color={f.kind === 'pdf' ? '#CD4835' : accent} />
+                <Icon name="document" size={15} color={f.kind === 'pdf' ? theme.red : accent} />
                 <T
                   accessibilityLabel={f.name}
                   numberOfLines={1}
@@ -127,7 +130,7 @@ export function Chips({
               <>
                 <View
                   style={{
-                    backgroundColor: f.kind === 'pdf' ? '#FFEBE6' : accent + '12',
+                    backgroundColor: f.kind === 'pdf' ? theme.danger : accent + '12',
                     height: 43,
                     width: 38,
                     borderRadius: 11,
@@ -135,7 +138,7 @@ export function Chips({
                     justifyContent: 'center',
                   }}
                 >
-                  <Icon name="document" size={22} color={f.kind === 'pdf' ? '#CD4835' : accent} />
+                  <Icon name="document" size={22} color={f.kind === 'pdf' ? theme.red : accent} />
                 </View>
                 <View style={{ maxWidth: 106, gap: 2 }}>
                   <T numberOfLines={1} ellipsizeMode="middle" style={{ fontSize: 12, color: ink }}>
@@ -157,7 +160,7 @@ export function Chips({
                 onPress={() => remove(i)}
                 style={{
                   alignSelf: compact ? 'center' : 'flex-start',
-                  backgroundColor: compact ? 'transparent' : '#F4F5F9',
+                  backgroundColor: compact ? 'transparent' : theme.muted,
                   borderRadius: 15,
                   padding: 5,
                 }}
@@ -202,6 +205,8 @@ export function AttachMenu({
   loading: boolean
   wait: (v: boolean) => void
 }) {
+  const theme = useTheme()
+  const { s, edge, dim } = theme
   const accent = useContext(Accent),
     { width, height } = useWindowDimensions()
   const [position, show] = useState<{ x: number; y: number }>()
@@ -285,7 +290,7 @@ export function AttachMenu({
           paddingHorizontal: 9,
           height: 49,
           backgroundColor:
-            state.pressed || (state as { hovered?: boolean }).hovered ? '#F4F5FA' : 'transparent',
+            state.pressed || (state as { hovered?: boolean }).hovered ? theme.muted : 'transparent',
         },
       ]}
     >
@@ -350,7 +355,7 @@ export function AttachMenu({
                 shadow,
                 {
                   position: 'absolute',
-                  backgroundColor: 'white',
+                  backgroundColor: theme.surface,
                   borderColor: edge,
                   borderWidth: 1,
                   borderRadius: 23,

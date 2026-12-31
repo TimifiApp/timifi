@@ -1,4 +1,5 @@
-import { Language, SourceLink } from './Language'
+import { useTheme } from './theme'
+import { AppearanceChoice, Language, SourceLink } from './Language'
 import { tr, uiRow, uiEnd } from './locale.ts'
 import React, { useRef, useState, useContext, useEffect } from 'react'
 import {
@@ -17,8 +18,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Accent, colors, Brand, heading } from './identity'
 import { companions, avatarIds, type CompanionId } from './Companions'
-import { T, Btn, s, Icon, dim, edge, ink } from './kit'
-import { Pane, Layout, Glyph, Choice, Surface, Notice, amber, muted, ui, red } from './SettingsUI'
+import { T, Btn, Icon } from './kit'
+import { Pane, Layout, Glyph, Choice, Surface, Notice } from './SettingsUI'
 import { Connections } from './Connections'
 import { Sessions } from './Sessions'
 import { Usage } from './Usage'
@@ -116,16 +117,19 @@ function Navigation({
   count: number
   desktop: boolean
 }) {
+  const theme = useTheme()
+  const { s, edge, dim, ink, amber } = theme
   const accent = useContext(Accent)
   return (
-    <View style={{ gap: desktop ? 6 : 14 }}>
+    <View style={{ gap: desktop ? 6 : 0 }}>
       <View
         style={[
           s.row,
           {
             paddingHorizontal: desktop ? 7 : 2,
             paddingVertical: desktop ? 16 : 8,
-            marginBottom: desktop ? 16 : 2,
+            marginBottom: desktop ? 16 : 15,
+            flexDirection: desktop ? uiRow : 'column',
             gap: 12,
           },
         ]}
@@ -142,8 +146,8 @@ function Navigation({
         >
           <Brand size={34} />
         </View>
-        <View style={{ flex: 1 }}>
-          <T numberOfLines={1} bold style={{ fontSize: 18 }}>
+        <View style={desktop ? { flex: 1 } : { alignItems: 'center', gap: 3 }}>
+          <T numberOfLines={1} bold style={{ fontSize: desktop ? 18 : 21 }}>
             {values.assistantName && values.assistantName !== 'تیمیفی'
               ? values.assistantName
               : tr('تیمیفی')}
@@ -155,7 +159,7 @@ function Navigation({
           </T>
         </View>
       </View>
-      {sections.map((key) => {
+      {sections.map((key, index) => {
         const item = nav[key],
           selected = desktop && current === key,
           review = key === 'pending'
@@ -165,6 +169,7 @@ function Navigation({
             onPress={() => open(key)}
             accessibilityRole="button"
             accessibilityLabel={item.label}
+            accessibilityHint={item.hint}
             accessibilityState={{ selected }}
             style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
               s.row,
@@ -174,20 +179,32 @@ function Navigation({
                 paddingVertical: desktop ? 6 : 8,
                 borderWidth: 0,
                 borderColor: edge,
-                borderRadius: 11,
                 minHeight: desktop ? 38 : 54,
+                borderRadius: desktop ? 11 : 0,
+                ...(!desktop && {
+                  paddingHorizontal: 13,
+                  borderTopLeftRadius: index === 0 || index === 4 ? 20 : 0,
+                  borderTopRightRadius: index === 0 || index === 4 ? 20 : 0,
+                  borderBottomLeftRadius: index === 3 || index === sections.length - 1 ? 20 : 0,
+                  borderBottomRightRadius: index === 3 || index === sections.length - 1 ? 20 : 0,
+                  borderBottomWidth:
+                    index === 3 || index === sections.length - 1 ? 0 : StyleSheet.hairlineWidth,
+                  marginTop: index === 4 ? 15 : 0,
+                }),
                 backgroundColor: selected
                   ? accent + '12'
                   : pressed || hovered
-                    ? '#EFF0F6'
-                    : 'transparent',
+                    ? theme.edge
+                    : desktop
+                      ? 'transparent'
+                      : theme.surface,
               },
             ]}
           >
             {desktop ? (
               <Icon name={item.icon} size={17} color={selected ? accent : dim} />
             ) : (
-              <Glyph name={item.icon} color={menuColor(key)} size={34} />
+              <Glyph name={item.icon} color={theme.accent(menuColor(key))} size={34} />
             )}
             <View style={{ flex: 1, gap: 3 }}>
               <T
@@ -196,11 +213,6 @@ function Navigation({
               >
                 {item.label}
               </T>
-              {!desktop && (
-                <T style={[s.sub, { lineHeight: 21 }]}>
-                  {review && !count ? tr('درخواستی منتظر تأیید نیست') : item.hint}
-                </T>
-              )}
             </View>
             {review && count > 0 && (
               <View
@@ -208,7 +220,7 @@ function Navigation({
                   minWidth: 25,
                   paddingHorizontal: 6,
                   borderRadius: 15,
-                  backgroundColor: '#FFF0D3',
+                  backgroundColor: theme.warning,
                 }}
               >
                 <T bold style={{ textAlign: 'center', color: amber, fontSize: 14 }}>
@@ -239,7 +251,10 @@ export function Preferences({
   allowed?: (keyof Shared)[]
   brand?: string
 }) {
+  const theme = useTheme()
+  const { ui, s, muted, dim } = theme
   const accent = useContext(Accent)
+  const [editing, expand] = useState<keyof Shared>()
   const open = (key: keyof Shared) => !allowed || allowed.includes(key)
   const swatches: Partial<Record<Shared['accent'], string>> = brand ? { brand, ...colors } : colors
   function group<K extends 'language' | 'replyStyle' | 'tone' | 'fontSize'>(
@@ -249,17 +264,34 @@ export function Preferences({
   ) {
     if (!open(key)) return null
     return (
-      <View style={ui.section}>
-        <T bold style={ui.title}>
-          {title}
-        </T>
-        <Choice
-          label={title}
-          labels={choices}
-          value={values[key]}
-          change={(v) => save({ [key]: v })}
+      <View style={{ backgroundColor: theme.surface, borderRadius: 18, overflow: 'hidden' }}>
+        <Pressable
+          accessibilityLabel={title}
+          accessibilityRole="button"
+          accessibilityValue={{ text: choices[values[key]] }}
+          accessibilityState={{ expanded: editing === key }}
+          style={[s.row, { minHeight: 54, paddingHorizontal: 16 }]}
           disabled={saving}
-        />
+          onPress={() => expand(editing === key ? undefined : key)}
+        >
+          <T style={[ui.title, { flex: 1 }]}>{title}</T>
+          <T style={{ color: dim, fontSize: 15 }}>{choices[values[key]]}</T>
+          <Icon color={dim} name={editing === key ? 'up' : 'down'} size={16} />
+        </Pressable>
+        {editing === key && (
+          <View style={{ padding: 8, paddingTop: 0 }}>
+            <Choice
+              label={title}
+              labels={choices}
+              value={values[key]}
+              change={(v) => {
+                expand(undefined)
+                save({ [key]: v })
+              }}
+              disabled={saving}
+            />
+          </View>
+        )}
       </View>
     )
   }
@@ -278,7 +310,7 @@ export function Preferences({
           value={values[key]}
           disabled={saving}
           onValueChange={(v) => void save({ [key]: v })}
-          trackColor={{ true: accent, false: '#DDDFEA' }}
+          trackColor={{ true: accent, false: theme.edge }}
           thumbColor="white"
           {...(Platform.OS === 'web' ? { activeThumbColor: 'white' } : {})}
         />
@@ -290,6 +322,7 @@ export function Preferences({
     <>
       {(appearance || allowed) && (
         <View style={{ gap: 23 }}>
+          <AppearanceChoice />
           {!allowed && (
             <View style={{ padding: 19, borderRadius: 21, gap: 13, backgroundColor: muted }}>
               <View
@@ -421,6 +454,8 @@ function AssistantProfile({
   back,
   error,
 }: Pick<Props, 'values' | 'revision' | 'save' | 'saving' | 'error'> & { back?: () => void }) {
+  const theme = useTheme()
+  const { s, dim, edge, muted, ui } = theme
   const accent = useContext(Accent)
   const titleRef = useRef<React.ComponentRef<typeof TextInput>>(null)
   const [draft, edit] = useState<{
@@ -493,7 +528,8 @@ function AssistantProfile({
           ui.field,
           {
             borderColor: focus === key ? accent : edge,
-            backgroundColor: focus === key ? 'white' : muted,
+            backgroundColor: focus === key ? theme.surface : theme.dark ? '#FFFFFF0C' : '#F6F8FDDC',
+            borderTopColor: focus === key ? accent : theme.dark ? '#FFFFFF20' : edge,
           },
         ]}
         returnKeyType={key === 'name' ? 'next' : 'done'}
@@ -533,7 +569,7 @@ function AssistantProfile({
             width: 70,
             height: 70,
             borderRadius: 24,
-            backgroundColor: 'white',
+            backgroundColor: theme.surface,
             alignItems: 'center',
             justifyContent: 'center',
           }}
@@ -583,7 +619,7 @@ function AssistantProfile({
                       maxWidth: 70,
                       minHeight: 44,
                       borderRadius: 22,
-                      backgroundColor: pressed ? color : 'white',
+                      backgroundColor: pressed ? color : theme.surface,
                       borderWidth: 2,
                       borderColor: selected ? accent : 'transparent',
                     })}
@@ -610,14 +646,14 @@ function AssistantProfile({
                           borderRadius: 10,
                           height: 19,
                           width: 19,
-                          borderColor: 'white',
+                          borderColor: theme.surface,
                           borderWidth: 2,
                           alignItems: 'center',
                           justifyContent: 'center',
                           backgroundColor: accent,
                         }}
                       >
-                        <Icon name="check" color="white" size={11} />
+                        <Icon name="check" color={theme.onAccent} size={11} />
                       </View>
                     )}
                   </Pressable>
@@ -665,6 +701,8 @@ function AssistantProfile({
   )
 }
 export function Settings(props: Props) {
+  const theme = useTheme()
+  const { s, edge, ui, red } = theme
   const { initial, close, logout, signOut, reviews, busy, decide, name, assistant, refresh } = props
   const { width, height } = useWindowDimensions()
   const { desktop, pad } = settingsLayout(width, height)
@@ -892,7 +930,7 @@ export function Settings(props: Props) {
               height: desktop ? Math.min(736, height - (height < 620 ? 32 : 74)) : '100%',
               maxHeight: '100%',
               flexDirection: uiRow,
-              backgroundColor: 'white',
+              backgroundColor: theme.surface,
               borderRadius: desktop ? 27 : 0,
               overflow: 'hidden',
               paddingTop: desktop ? 0 : insets.top,
@@ -910,7 +948,7 @@ export function Settings(props: Props) {
                   paddingBottom: 20,
                   borderLeftWidth: 1,
                   borderColor: edge,
-                  backgroundColor: '#FAFAFD',
+                  backgroundColor: theme.soft,
                 }}
               >
                 <ScrollView contentContainerStyle={{ paddingBottom: 15 }}>{navigation}</ScrollView>

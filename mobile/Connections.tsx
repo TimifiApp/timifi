@@ -1,3 +1,4 @@
+import { useTheme } from './theme'
 import { tr } from './locale.ts'
 import React, { useContext, useEffect, useRef, useState } from 'react'
 import {
@@ -10,8 +11,8 @@ import {
   View,
 } from 'react-native'
 import { Accent } from './identity'
-import { T, Icon, Btn, s, dim, edge, ink } from './kit'
-import { Layout, Pane, Notice, Glyph, Choice, ui, ltr, muted, ok, red, amber } from './SettingsUI'
+import { T, Icon, Btn } from './kit'
+import { Layout, Pane, Notice, Glyph, Choice, ltr } from './SettingsUI'
 import { BulkAccess } from './BulkAccess'
 import { PendingButton } from './Review'
 import { permissions, offeredModes, filterTools, countTools, type Mode } from './permissionRules'
@@ -36,6 +37,8 @@ type Props = {
 type FormProps = { busy: boolean; save: (data: object) => void; back: () => void; error: string }
 const names = { none: tr('بدون کلید'), bearer: 'Bearer', apiKey: 'X-API-Key' }
 function Steps({ second = false }: { second?: boolean }) {
+  const theme = useTheme()
+  const { s, dim, edge, muted, ok } = theme
   const color = useContext(Accent)
   return (
     <View style={[s.row, { gap: 10 }]}>
@@ -59,7 +62,7 @@ function Steps({ second = false }: { second?: boolean }) {
                 {done ? (
                   <Icon name="check" color={ok} size={17} />
                 ) : (
-                  <T bold style={{ color: active ? 'white' : dim, fontSize: 13 }}>
+                  <T bold style={{ color: active ? theme.onAccent : dim, fontSize: 13 }}>
                     {fa(i + 1)}
                   </T>
                 )}
@@ -93,6 +96,8 @@ function Field({
   limit: number
   disabled: boolean
 }) {
+  const theme = useTheme()
+  const { dim, ui, edge } = theme
   const color = useContext(Accent)
   const [focused, focus] = useState(false)
   return (
@@ -118,7 +123,7 @@ function Field({
         maxLength={limit}
         style={[
           ui.field,
-          { backgroundColor: '#FCFCFE', borderColor: focused ? color : edge },
+          { backgroundColor: theme.paper, borderColor: focused ? color : edge },
           (secret || url) && ltr,
         ]}
       />
@@ -134,6 +139,7 @@ function Editor({
   back,
   error,
 }: FormProps & { original?: McpLink; initial: McpPage }) {
+  const { s, ui, red } = useTheme()
   const [name, setName] = useState(initial.name || original?.name || '')
   const [url, setUrl] = useState(initial.url || original?.url || '')
   const [auth, select] = useState<McpLink['auth']>(original?.auth || 'none')
@@ -289,6 +295,8 @@ function ToolAccess({
   back,
   error,
 }: FormProps & { tool: McpTool; link: McpLink }) {
+  const theme = useTheme()
+  const { s, dim, edge, ink, ui, ok, amber } = theme
   const color = useContext(Accent)
   const [chosen, choose] = useState(tool.mode)
   const [expand, more] = useState(false)
@@ -365,7 +373,7 @@ function ToolAccess({
                   borderColor: selected ? color : edge,
                   borderRadius: 17,
                   padding: 14,
-                  backgroundColor: selected ? color + '09' : 'white',
+                  backgroundColor: selected ? color + '09' : theme.surface,
                   gap: 12,
                   opacity: pressed ? 0.7 : 1,
                 },
@@ -386,8 +394,8 @@ function ToolAccess({
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderWidth: selected ? 6 : 1.5,
-                  borderColor: selected ? color : '#BDC0CE',
-                  backgroundColor: 'white',
+                  borderColor: selected ? color : theme.hint,
+                  backgroundColor: theme.surface,
                 }}
               />
             </Pressable>
@@ -409,6 +417,8 @@ function ToolAccess({
   )
 }
 function ToolRow({ tool, open, disabled }: { tool: McpTool; open: () => void; disabled: boolean }) {
+  const theme = useTheme()
+  const { s, dim, edge, muted, ok } = theme
   const accent = useContext(Accent)
   const mode = permissions[tool.mode]
   const color = tool.mode === 'auto' ? ok : tool.mode === 'off' ? dim : accent
@@ -427,7 +437,7 @@ function ToolRow({ tool, open, disabled }: { tool: McpTool; open: () => void; di
         borderColor: edge,
         borderWidth: 1,
         borderRadius: 17,
-        backgroundColor: pressed || hovered ? muted : 'white',
+        backgroundColor: pressed || hovered ? muted : theme.surface,
         alignItems: desktop ? 'center' : 'stretch',
       })}
     >
@@ -474,6 +484,8 @@ function ToolRow({ tool, open, disabled }: { tool: McpTool; open: () => void; di
   )
 }
 export function Connections({ token, initial, logout, back, close, pending, review }: Props) {
+  const theme = useTheme()
+  const { s, dim, edge, ui, muted, ok } = theme
   const color = useContext(Accent)
   const { desktop } = useContext(Layout)
   const [page, go] = useState(initial)
@@ -679,7 +691,7 @@ export function Connections({ token, initial, logout, back, close, pending, revi
                       borderRadius: 19,
                       borderColor: edge,
                       borderWidth: 1,
-                      backgroundColor: pressed || hovered ? muted : 'white',
+                      backgroundColor: pressed || hovered ? muted : theme.surface,
                     },
                   ]}
                 >
@@ -694,7 +706,7 @@ export function Connections({ token, initial, logout, back, close, pending, revi
                           height: 7,
                           width: 7,
                           borderRadius: 4,
-                          backgroundColor: enabled ? ok : '#A4A7B6',
+                          backgroundColor: enabled ? ok : theme.hint,
                         }}
                       />
                       <T style={{ color: enabled ? ok : dim, fontSize: 13 }}>

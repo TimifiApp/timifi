@@ -1,7 +1,9 @@
-import { tr, uiAlign } from './locale.ts'
+import { Glass } from './Glass'
+import { useTheme } from './theme'
+import { tr } from './locale.ts'
 import React, { useContext, useEffect, useRef } from 'react'
-import { View, Pressable, ScrollView, StyleSheet, Platform, ActivityIndicator } from 'react-native'
-import { T, Icon, dim, edge, ink, s } from './kit'
+import { View, Pressable, ScrollView, Platform, ActivityIndicator } from 'react-native'
+import { T, Icon } from './kit'
 import { Accent } from './identity'
 
 export const Layout = React.createContext({
@@ -11,10 +13,6 @@ export const Layout = React.createContext({
   close: () => {},
   navigateBack: { current: undefined as undefined | (() => void) },
 })
-export const muted = '#F6F7FB'
-export const ok = '#10735F'
-export const red = '#B33650'
-export const amber = '#99600B'
 export const ltr = { textAlign: 'left', direction: 'ltr', writingDirection: 'ltr' } as const
 
 export function Glyph({ name, color, size = 40 }: { name: string; color?: string; size?: number }) {
@@ -46,6 +44,8 @@ export function SmallButton({
   go: () => void
   disabled?: boolean
 }) {
+  const theme = useTheme()
+  const { muted, ink } = theme
   return (
     <Pressable
       accessibilityLabel={label}
@@ -55,14 +55,19 @@ export function SmallButton({
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
         width: 44,
         height: 44,
-        borderRadius: 16,
-        backgroundColor: pressed || hovered ? '#EBECF4' : muted,
+        borderRadius: 22,
+        borderWidth: 1,
+        borderColor: theme.edge,
+        backgroundColor: pressed || hovered ? theme.edge : muted,
         alignItems: 'center',
         justifyContent: 'center',
         opacity: disabled ? 0.4 : 1,
       })}
     >
-      <Icon name={name} color={ink} size={21} />
+      <Glass radius={21} />
+      <View pointerEvents="none" style={{ zIndex: 1 }}>
+        <Icon name={name} color={ink} size={21} />
+      </View>
     </Pressable>
   )
 }
@@ -79,6 +84,8 @@ export function Notice({
   color?: string
   action?: React.ReactNode
 }) {
+  const theme = useTheme()
+  const { s } = theme
   const accent = useContext(Accent)
   const tint = color || accent
   return (
@@ -93,7 +100,7 @@ export function Notice({
               {title}
             </T>
           )}
-          {!!body && <T style={{ color: '#515367', fontSize: 14, lineHeight: 24 }}>{body}</T>}
+          {!!body && <T style={{ color: theme.dim, fontSize: 14, lineHeight: 24 }}>{body}</T>}
         </View>
       </View>
       {action}
@@ -101,8 +108,17 @@ export function Notice({
   )
 }
 export function Surface({ children }: { children: React.ReactNode }) {
+  const theme = useTheme()
+  const { edge } = theme
   return (
-    <View style={{ backgroundColor: 'white', borderWidth: 1, borderColor: edge, borderRadius: 20 }}>
+    <View
+      style={{
+        backgroundColor: theme.surface,
+        borderWidth: 1,
+        borderColor: edge,
+        borderRadius: 20,
+      }}
+    >
       {children}
     </View>
   )
@@ -120,9 +136,11 @@ export function Choice<K extends string>({
   disabled: boolean
   label: string
 }) {
+  const theme = useTheme()
+  const { s, dim } = theme
   const accent = useContext(Accent)
   return (
-    <View style={[s.row, { gap: 4, padding: 4, borderRadius: 16, backgroundColor: '#F2F3F8' }]}>
+    <View style={[s.row, { gap: 4, padding: 4, borderRadius: 16, backgroundColor: theme.muted }]}>
       {(Object.keys(labels) as K[]).map((key) => {
         const on = key === value
         return (
@@ -140,7 +158,7 @@ export function Choice<K extends string>({
               minHeight: 43,
               alignItems: 'center',
               justifyContent: 'center',
-              backgroundColor: on ? 'white' : hovered ? '#FAFAFD' : 'transparent',
+              backgroundColor: on ? theme.surface : hovered ? theme.soft : 'transparent',
               borderWidth: 1,
               borderColor: on ? accent + '31' : 'transparent',
               borderRadius: 13,
@@ -178,6 +196,8 @@ export function Pane({
   scroll,
   scrollRef,
 }: PaneProps) {
+  const theme = useTheme()
+  const { edge, s, red, ok } = theme
   const { desktop, pad, close, navigateBack, closeLabel } = useContext(Layout)
   const color = useContext(Accent)
   const own = useRef<React.ComponentRef<typeof ScrollView>>(null)
@@ -195,7 +215,7 @@ export function Pane({
     return () => cancelAnimationFrame(frame)
   }, [])
   return (
-    <View style={{ flex: 1, minWidth: 0, backgroundColor: 'white' }}>
+    <View style={{ flex: 1, minWidth: 0, backgroundColor: theme.surface }}>
       <View
         style={[
           s.row,
@@ -203,7 +223,7 @@ export function Pane({
             paddingHorizontal: pad,
             paddingVertical: desktop ? 19 : 11,
             borderBottomWidth: 1,
-            borderColor: '#EFF0F6',
+            borderColor: theme.edge,
           },
         ]}
       >
@@ -271,23 +291,3 @@ export function Pane({
     </View>
   )
 }
-export const ui = StyleSheet.create({
-  title: { fontSize: 16, lineHeight: 26 },
-  hint: { fontSize: 14, lineHeight: 23, color: dim },
-  section: { gap: 11 },
-  panel: { padding: 16, gap: 13 },
-  sep: { height: 1, backgroundColor: edge },
-  field: {
-    fontFamily: 'Regular',
-    fontSize: 16,
-    color: ink,
-    textAlign: uiAlign,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: edge,
-    minHeight: 51,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    backgroundColor: '#FCFCFE',
-  },
-})

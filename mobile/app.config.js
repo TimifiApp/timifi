@@ -49,7 +49,8 @@ module.exports = ({ config }) => {
     ...config,
     ...assist,
     icon,
-    web: { ...config.web, favicon: icon },
+    // The launcher has an opaque background. Browser tabs need the transparent brand mark.
+    web: { ...config.web, favicon: personal ? './public/personal-tab.png' : icon },
     name: 'تیمیفی',
     ...(process.env.TIMIFI_PERSONAL_WEB === '1' && {
       experiments: { ...config.experiments, baseUrl: '/personal' },

@@ -1,11 +1,13 @@
+import { useTheme } from './theme'
 import { tr } from './locale.ts'
 import React, { useEffect, useState } from 'react'
 import { Platform, Pressable, View } from 'react-native'
 import { away } from './background'
-import { Icon, Notice, T, dim, s } from './kit'
+import { Icon, Notice, T } from './kit'
 import { live, serverNow, type Job } from './net'
 
 function Small({ label, go }: { label: string; go: () => void }) {
+  const { dim } = useTheme()
   return (
     <Pressable
       accessibilityRole="button"
@@ -33,6 +35,7 @@ export function Delivery({
   edit: () => void
   remove: () => void
 }) {
+  const { s, dim } = useTheme()
   const working = live(job)
   const [long, wait] = useState(false),
     [granted, know] = useState<boolean>()

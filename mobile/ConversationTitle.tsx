@@ -1,7 +1,9 @@
+import { Glass } from './Glass'
+import { useTheme } from './theme'
 import { tr, uiDir, uiAlign, uiEnd } from './locale.ts'
 import React, { useContext, useState } from 'react'
 import { Keyboard, Platform, Pressable, TextInput, View, useWindowDimensions } from 'react-native'
-import { T, Btn, Icon, dim, ink, s, Sheet } from './kit'
+import { T, Btn, Icon, Sheet, Hero } from './kit'
 import { Accent } from './identity'
 
 export function ConversationTitle({
@@ -13,6 +15,8 @@ export function ConversationTitle({
   editable: boolean
   rename: (title: string) => Promise<void>
 }) {
+  const theme = useTheme()
+  const { s, dim, ink } = theme
   const { width } = useWindowDimensions()
   const narrow = width < 590
   const accent = useContext(Accent)
@@ -50,25 +54,33 @@ export function ConversationTitle({
         style={(v) => [
           s.row,
           {
-            minHeight: 39,
-            alignSelf: uiEnd,
+            minHeight: 44,
+            alignSelf: narrow ? 'flex-start' : uiEnd,
             maxWidth: '100%',
-            gap: 7,
-            borderRadius: 11,
-            paddingHorizontal: 6,
+            gap: narrow ? 5 : 7,
+            borderRadius: 22,
+            borderWidth: 1,
+            borderColor: theme.edge,
+            paddingHorizontal: narrow ? 10 : 13,
             backgroundColor:
               v.pressed || (v as { hovered?: boolean }).hovered ? accent + '0C' : 'transparent',
           },
         ]}
       >
+        <Glass radius={21} />
+        {width >= 350 && (
+          <View pointerEvents="none" style={{ zIndex: 1 }}>
+            <Hero size={21} />
+          </View>
+        )}
         <T
           bold
-          numberOfLines={narrow ? 2 : 1}
+          numberOfLines={1}
           style={{ flexShrink: 1, fontSize: narrow ? 15 : 16, lineHeight: narrow ? 21 : 26 }}
         >
           {title}
         </T>
-        {editable && <Icon name="pencil" size={15} color={dim} />}
+        {editable && !narrow && <Icon name="pencil" size={14} color={dim} />}
       </Pressable>
       {draft !== null && (
         <Sheet centered={!narrow} title={tr('عنوان گفتگو')} close={close}>
@@ -98,10 +110,10 @@ export function ConversationTitle({
                 fontSize: 16,
                 writingDirection: uiDir,
                 textAlign: uiAlign,
-                paddingHorizontal: 13,
+                paddingHorizontal: narrow ? 10 : 13,
                 borderRadius: 14,
                 height: 46,
-                backgroundColor: '#F6F7FB',
+                backgroundColor: theme.muted,
                 borderWidth: 1,
                 borderColor: accent + '40',
               }}
@@ -115,7 +127,7 @@ export function ConversationTitle({
               go={() => void submit()}
             />
           </View>
-          <T style={[s.sub, error && { color: '#AA3535' }]}>
+          <T style={[s.sub, error && { color: theme.red }]}>
             {error
               ? tr('ذخیره نشد. دوباره امتحان کن.')
               : tr('بعد از ذخیره، فقط خودت می‌تونی عنوان رو عوض کنی.')}

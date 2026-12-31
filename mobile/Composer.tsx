@@ -1,8 +1,10 @@
+import { Glass } from './Glass'
+import { useTheme } from './theme'
 import { tr, uiDir } from './locale.ts'
 import React, { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { Platform, TextInput, View } from 'react-native'
 import { Accent } from './identity'
-import { Btn, dim, edge, ink, s, shadow } from './kit'
+import { Btn, shadow } from './kit'
 import { AttachMenu, Chips, type Attach } from './Attachments'
 import { fieldHeight, rtl, submitKey } from './chatRules'
 
@@ -13,6 +15,7 @@ type InputProps = {
   send: () => void
   enter: boolean
   disabled: boolean
+  focusQuote?: object
   ready?: boolean
   limit?: number
   placeholder?: string
@@ -27,12 +30,17 @@ export function MessageField({
   focus,
   limit,
   ready,
+  focusQuote,
   placeholder,
 }: InputProps) {
+  const { dim, ink } = useTheme()
   const accent = useContext(Accent)
   const ref = useRef<React.ComponentRef<typeof TextInput>>(null)
+  useLayoutEffect(() => {
+    if (focusQuote && !disabled) ref.current?.focus()
+  }, [focusQuote])
   const [height, resize] = useState(46)
-  const dir = !value ? uiDir : rtl(value) ? 'rtl' : 'ltr'
+  const dir = !value ? uiDir : rtl(value, uiDir === 'rtl') ? 'rtl' : 'ltr'
   const submit = () => {
     if (!disabled && (ready || value.trim())) send()
   }
@@ -99,6 +107,7 @@ export function MessageField({
         minHeight: 46,
         maxHeight: 154,
         height: web ? undefined : height,
+        ...(Platform.OS === 'android' && { direction: 'ltr' }),
         writingDirection: dir,
         textAlign: dir === 'rtl' ? 'right' : 'left',
         color: ink,
@@ -112,7 +121,11 @@ export function MessageField({
     />
   )
 }
-export function Composer(props: InputProps & { dictate: () => void; attach?: Attach }) {
+export function Composer(
+  props: InputProps & { dictate: () => void; attach?: Attach; inPanel?: boolean },
+) {
+  const theme = useTheme()
+  const { edge, ink, s } = theme
   const [focus, setFocus] = useState(false)
   const accent = useContext(Accent)
   const [loading, wait] = useState(false)
@@ -121,22 +134,23 @@ export function Composer(props: InputProps & { dictate: () => void; attach?: Att
   return (
     <View
       style={[
-        shadow,
+        !props.inPanel && shadow,
         {
           alignItems: 'stretch',
           width: '100%',
           maxWidth: 750,
-          backgroundColor: 'white',
+          backgroundColor: theme.surface + '80',
           padding: 5,
           gap: 2,
-          borderRadius: 24,
+          borderRadius: 29,
           borderWidth: 1,
-          borderColor: focus ? accent + '90' : edge,
+          borderColor: focus ? accent + '90' : props.inPanel ? theme.fine : edge,
           shadowColor: focus ? accent : ink,
           shadowOpacity: focus ? 0.07 : 0.035,
         },
       ]}
     >
+      <Glass radius={28} />
       {!!props.attach && !!attached && (
         <View style={{ paddingHorizontal: 6 }}>
           <Chips
@@ -168,7 +182,7 @@ export function Composer(props: InputProps & { dictate: () => void; attach?: Att
           icon={hasText ? 'send' : 'mic'}
           disabled={props.disabled || loading}
           go={hasText ? props.send : props.dictate}
-          style={{ width: 41, height: 41, minHeight: 41, borderRadius: 21, marginBottom: 2 }}
+          style={{ width: 44, height: 44, minHeight: 44, borderRadius: 22, margin: 1 }}
         />
       </View>
     </View>

@@ -1,10 +1,11 @@
+import { useTheme } from './theme'
 import { tr, uiLocale } from './locale.ts'
 import React, { useContext, useState, useEffect, useRef } from 'react'
 import { AppState, Platform, View, Pressable } from 'react-native'
 import { Accent } from './identity'
 import { api, NetworkError, fa } from './net'
-import { Btn, T, Icon, Sheet, s, dim } from './kit'
-import { Glyph, Notice, ui, red, ok, amber, Surface } from './SettingsUI'
+import { Btn, T, Icon, Sheet } from './kit'
+import { Glyph, Notice, Surface } from './SettingsUI'
 
 import type { WatchItem as Item } from './activity'
 type Info = { key: string | null; items: Item[]; subscribed: boolean }
@@ -42,6 +43,8 @@ export function WatchCenter({
   report,
   viewRef,
 }: Props) {
+  const theme = useTheme()
+  const { s, dim, ui, red, ok, amber } = theme
   const accent = useContext(Accent)
   const [info, set] = useState<Info>()
   const [error, fail] = useState('')
@@ -207,11 +210,12 @@ export function WatchCenter({
       <View>
         <Btn
           round
+          orb
           icon="bell"
           label={tr('پیگیری‌ها') + (badge ? ' · ' + fa(badge) : '')}
           disabled={disabled}
           go={() => toggle(true)}
-          style={{ width: 42, height: 44 }}
+          style={{ width: 44, height: 44 }}
         />
         {!!badge && (
           <View
@@ -226,7 +230,7 @@ export function WatchCenter({
               paddingHorizontal: 4,
             }}
           >
-            <T bold style={{ fontSize: 11, color: 'white', textAlign: 'center' }}>
+            <T bold style={{ fontSize: 11, color: theme.onAccent, textAlign: 'center' }}>
               {fa(badge)}
             </T>
           </View>

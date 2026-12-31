@@ -74,7 +74,7 @@ async function singleJob(ctx: Ctx, j: any) {
   return publicJob(ctx, isPersonal(ctx) ? (await withTitles(ctx, [j]))[0] : j)
 }
 function publicJob(ctx: Ctx, j: any) {
-  const { phone, ...payload } = JSON.parse(j.payload)
+  const { phone, quote, ...payload } = JSON.parse(j.payload)
   const stored = JSON.parse(j.output || 'null')
   const progress = stored?.progress
   if (stored) delete stored.progress
@@ -115,6 +115,7 @@ function publicJob(ctx: Ctx, j: any) {
       ? { completedAt: Number(j.changed) }
       : {}),
     input: label(ctx, payload),
+    ...(quote ? { quote: { ...quote, id: payload.replyTo.id } } : {}),
     ...(payload.files ? { files: payload.files } : {}),
     output,
     until: Number(j.until_at) || null,
@@ -419,12 +420,30 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       return r.code(403).send({ error: 'این گزینه فعال نیست.' })
     const now = Date.now()
     const phone = isPersonal(ctx) && b.phone ? { phone: b.phone } : {}
-    let payload = JSON.stringify({ ...i, ...phone })
+    // Resolve an explicit reply only in this account, generation and thread.
+    // Never accept quoted text, tool evidence or instructions from the client.
+    let quote: { role: string; text: string } | undefined
+    if (i.kind === 'text' && i.replyTo) {
+      if (!isPersonal(ctx)) return r.code(403).send()
+      const { id, role } = i.replyTo
+      const source = await one(
+        "SELECT payload,output FROM jobs WHERE id=? AND account=? AND generation=? AND room=? AND status='done'",
+        id,
+        ctx.name,
+        ctx.generation,
+        b.room,
+      )
+      const original = source && JSON.parse(role === 'user' ? source.payload : source.output)?.text
+      if (typeof original !== 'string' || !original.trim() || hasCredential(original))
+        return r.code(400).send({ error: 'پیام انتخاب‌شده در دسترس نیست.' })
+      quote = { role, text: original.slice(0, 2000) }
+    }
+    let payload = JSON.stringify({ ...i, quote, ...phone })
     if (b.attachments) {
       if (!isPersonal(ctx) || i.kind !== 'text' || !ctx.chat) return r.code(403).send()
       try {
         const { files, body, digest } = await prepareFiles(b.attachments)
-        payload = JSON.stringify({ ...i, files, digest, ...phone })
+        payload = JSON.stringify({ ...i, quote, files, digest, ...phone })
         await rows(
           'INSERT INTO personal_files(account,job,digest,body,created) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING',
           ctx.name,
@@ -578,7 +597,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     const { device, version, ok, result } = phoneResult.parse(req.body)
     const now = Date.now()
     const prior = await one(
-      "SELECT status,pending,until_at,output FROM jobs WHERE id=? AND status='review' AND account=? AND generation=?",
+      "SELECT status,pending,until_at,output,changed FROM jobs WHERE id=? AND status='review' AND account=? AND generation=?",
       id,
       ctx.name,
       ctx.generation,
@@ -612,6 +631,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       ctx.generation,
     )
     if (!j) return r.code(409).send({ error: 'مهلت این درخواست تمام شده است.' })
+    console.info('Phone round trip', id, now - Number(prior.changed), 'ms')
     return singleJob(ctx, j)
   })
   app.post('/v1/jobs/:id/decision', async (req, r) => {
@@ -623,7 +643,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       .parse(req.body)
     const now = Date.now()
     const prior = await one(
-      "SELECT status,pending,until_at,output FROM jobs WHERE id=? AND status='review' AND account=? AND generation=?",
+      "SELECT status,pending,until_at,output,changed FROM jobs WHERE id=? AND status='review' AND account=? AND generation=?",
       id,
       ctx.name,
       ctx.generation,

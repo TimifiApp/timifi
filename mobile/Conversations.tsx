@@ -1,7 +1,7 @@
+import { useTheme } from './theme'
 import { tr, uiLocale, uiDir, uiAlign } from './locale.ts'
 import React, { useContext, useEffect, useMemo, useState } from 'react'
 import {
-  Modal,
   View,
   KeyboardAvoidingView,
   Keyboard,
@@ -9,11 +9,10 @@ import {
   Pressable,
   Platform,
   ScrollView,
-  useWindowDimensions,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Accent } from './identity'
-import { Btn, T, s, dim, ink, Icon, Hero } from './kit'
+import { Btn, T, Icon, Hero } from './kit'
 import { activity, type WatchItem } from './activity'
 import { buckets, conversationIndex } from './conversationIndex'
 import { uuid, type Job, type Folder } from './net'
@@ -61,6 +60,8 @@ export function Conversations({
   close,
   more,
 }: Props) {
+  const theme = useTheme()
+  const { s, dim, ink } = theme
   const accent = useContext(Accent)
   const [archived, archive] = useState(false)
   const [menu, select] = useState('')
@@ -70,7 +71,6 @@ export function Conversations({
   const [query, search] = useState('')
   const [loading, wait] = useState(false)
   const [failed, fail] = useState(false)
-  const { width } = useWindowDimensions()
   const list = useMemo(() => conversationIndex(jobs, query), [jobs, query])
   const active = useMemo(
     () => new Map(activity(jobs, reviews, watches, '').map((x) => [x.room, x.kind])),
@@ -137,54 +137,83 @@ export function Conversations({
     show(false)
     Keyboard.dismiss()
   }
-  const control = (icon: string, label: string, fn: () => void, on = false) => (
+  const control = (icon: string, label: string, fn: () => void, on = false) =>
+    !docked ? (
+      <Btn round orb icon={icon} label={label} go={fn} color={on ? accent : ink} />
+    ) : (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={fn}
+        {...(Platform.OS === 'web' ? { title: label } : {})}
+        style={(v) => ({
+          borderRadius: 10,
+          width: docked ? 31 : 42,
+          height: docked ? 33 : 42,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor:
+            on || v.pressed || (v as { hovered?: boolean }).hovered ? accent + '0E' : 'transparent',
+        })}
+      >
+        <Icon name={icon} color={on ? accent : dim} size={docked ? 17 : 19} />
+      </Pressable>
+    )
+  const accountButton = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={fn}
-      {...(Platform.OS === 'web' ? { title: label } : {})}
-      style={(v) => ({
-        borderRadius: 10,
-        width: docked ? 31 : 42,
-        height: docked ? 33 : 42,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor:
-          on || v.pressed || (v as { hovered?: boolean }).hovered ? accent + '0E' : 'transparent',
-      })}
+      accessibilityLabel={tr('حساب من')}
+      disabled={disabled}
+      onPress={account}
+      style={({ pressed }) => [
+        s.row,
+        { gap: 8, flex: 1, minWidth: 0, minHeight: 39, opacity: pressed ? 0.6 : 1 },
+      ]}
     >
-      <Icon name={icon} color={on ? accent : dim} size={docked ? 17 : 19} />
+      <View
+        style={{
+          width: 32,
+          height: 32,
+          borderRadius: 16,
+          backgroundColor: accent + '0D',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Hero size={24} />
+      </View>
+      <T bold numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 25 }}>
+        {assistantName}
+      </T>
     </Pressable>
   )
   const body = (
-    <View style={{ flex: 1, backgroundColor: '#F7F8FB', paddingTop: docked ? 6 : 8 }}>
-      <View style={[s.row, { paddingHorizontal: 11, gap: 2, paddingBottom: 7 }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={tr('حساب من')}
-          disabled={disabled}
-          onPress={account}
-          style={({ pressed }) => [
-            s.row,
-            { gap: 8, flex: 1, minWidth: 0, minHeight: 39, opacity: pressed ? 0.6 : 1 },
-          ]}
-        >
-          <View
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 12,
-              backgroundColor: accent + '0D',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Hero size={24} />
-          </View>
-          <T bold numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 25 }}>
-            {assistantName}
-          </T>
-        </Pressable>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: docked ? theme.soft : theme.rail,
+        paddingTop: docked ? 6 : 13,
+      }}
+    >
+      <View
+        style={[
+          s.row,
+          {
+            paddingHorizontal: docked ? 11 : 16,
+            flexDirection: docked ? s.row.flexDirection : 'row',
+            gap: docked ? 2 : 8,
+            paddingBottom: docked ? 7 : 15,
+          },
+        ]}
+      >
+        {docked ? (
+          accountButton
+        ) : (
+          <>
+            {control('search', tr('جست‌وجو'), () => (searching ? clear() : show(true)), searching)}
+            <View style={{ flex: 1 }} />
+          </>
+        )}
         {organize &&
           control(
             'archive',
@@ -196,11 +225,20 @@ export function Conversations({
             },
             archived,
           )}
-        {control('search', tr('جست‌وجو'), () => (searching ? clear() : show(true)), searching)}
-        {control(
-          docked ? 'panel' : 'close',
-          docked ? tr('جمع کردن گفتگوها') : tr('بستن گفتگوها'),
-          close,
+        {docked ? (
+          <>
+            {control('search', tr('جست‌وجو'), () => (searching ? clear() : show(true)), searching)}
+            {control('panel', tr('جمع کردن گفتگوها'), close)}
+          </>
+        ) : (
+          <Btn
+            round
+            orb
+            label={tr('گفتگوی تازه')}
+            icon="plus"
+            disabled={disabled}
+            go={() => open(uuid())}
+          />
         )}
       </View>
       {searching && (
@@ -212,7 +250,7 @@ export function Conversations({
               marginBottom: 7,
               paddingHorizontal: 7,
               gap: 3,
-              backgroundColor: 'white',
+              backgroundColor: theme.surface,
               borderWidth: 1,
               borderColor: accent + '40',
               borderRadius: 11,
@@ -245,31 +283,33 @@ export function Conversations({
         </View>
       )}
       <View style={{ paddingHorizontal: 8 }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={tr('گفتگوی تازه')}
-          disabled={disabled}
-          onPress={() => {
-            clear()
-            filter(false)
-            archive(false)
-            open(uuid())
-          }}
-          style={(v) => [
-            s.row,
-            {
-              paddingHorizontal: 8,
-              height: docked ? 34 : 44,
-              borderRadius: 10,
-              opacity: disabled ? 0.5 : 1,
-              backgroundColor:
-                v.pressed || (v as { hovered?: boolean }).hovered ? '#EAECF3' : 'transparent',
-            },
-          ]}
-        >
-          <Icon name="edit" size={17} color={ink} />
-          <T style={{ fontSize: docked ? 14 : 15 }}>{tr('گفتگوی تازه')}</T>
-        </Pressable>
+        {docked && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={tr('گفتگوی تازه')}
+            disabled={disabled}
+            onPress={() => {
+              clear()
+              filter(false)
+              archive(false)
+              open(uuid())
+            }}
+            style={(v) => [
+              s.row,
+              {
+                paddingHorizontal: 8,
+                height: docked ? 34 : 44,
+                borderRadius: 10,
+                opacity: disabled ? 0.5 : 1,
+                backgroundColor:
+                  v.pressed || (v as { hovered?: boolean }).hovered ? theme.edge : 'transparent',
+              },
+            ]}
+          >
+            <Icon name="edit" size={17} color={ink} />
+            <T style={{ fontSize: docked ? 14 : 15 }}>{tr('گفتگوی تازه')}</T>
+          </Pressable>
+        )}
         {archived && (
           <Pressable
             accessibilityRole="button"
@@ -345,7 +385,7 @@ export function Conversations({
             !window.matchMedia?.('(hover: hover) and (pointer: fine)').matches
           const selected = room === item.room,
             kind = active.get(item.room),
-            note = kind ? status[kind] : undefined
+            note = kind ? [status[kind][0], theme.accent(status[kind][1])] : undefined
           return (
             <View key={item.room}>
               {rows[i - 1]?.group !== item.group && (
@@ -370,11 +410,15 @@ export function Conversations({
                   {
                     gap: 0,
                     backgroundColor: selected
-                      ? accent + '12'
+                      ? docked
+                        ? accent + '12'
+                        : theme.dark
+                          ? '#303033'
+                          : '#E4E7F0'
                       : over === item.room
-                        ? '#EBEDF3'
+                        ? theme.edge
                         : 'transparent',
-                    borderRadius: 10,
+                    borderRadius: docked ? 10 : 18,
                   },
                 ]}
               >
@@ -413,18 +457,42 @@ export function Conversations({
                     marginBottom: 1,
                     borderRadius: 10,
                     justifyContent: 'center',
-                    minHeight: docked ? 34 : 43,
+                    minHeight: docked ? 34 : 52,
                     opacity: v.pressed ? 0.65 : 1,
                   })}
                 >
-                  <View style={[s.row, { gap: 5 }]}>
+                  <View style={[s.row, { gap: docked ? 5 : 10 }]}>
+                    {!docked && (
+                      <View
+                        style={{
+                          width: 30,
+                          height: 30,
+                          borderRadius: 15,
+                          backgroundColor: theme.muted,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Icon
+                          name={
+                            item.folder === 'pinned'
+                              ? 'pin'
+                              : item.folder === 'archive'
+                                ? 'archive'
+                                : 'chat'
+                          }
+                          size={17}
+                          color={item.folder === 'pinned' ? theme.amber : selected ? accent : dim}
+                        />
+                      </View>
+                    )}
                     <T
                       numberOfLines={1}
                       style={{
                         flex: 1,
-                        fontSize: docked ? 13.5 : 14.5,
+                        fontSize: docked ? 13.5 : 15.5,
                         lineHeight: 22,
-                        color: selected ? accent : ink,
+                        color: selected && docked ? accent : ink,
                       }}
                     >
                       {item.title}
@@ -473,9 +541,9 @@ export function Conversations({
                     marginVertical: 3,
                     padding: 4,
                     gap: 1,
-                    backgroundColor: 'white',
+                    backgroundColor: theme.surface,
                     borderWidth: 1,
-                    borderColor: '#E7E9F1',
+                    borderColor: theme.edge,
                     borderRadius: 12,
                   }}
                 >
@@ -490,7 +558,7 @@ export function Conversations({
                     ? option(item.room, 'main', 'undo', tr('برگرداندن از آرشیو'))
                     : option(item.room, 'archive', 'archive', tr('آرشیو کردن'))}
                   {error && (
-                    <T style={{ fontSize: 12, color: '#A9362F' }}>
+                    <T style={{ fontSize: 12, color: theme.red }}>
                       {tr('ذخیره نشد. دوباره امتحان کن.')}
                     </T>
                   )}
@@ -520,40 +588,37 @@ export function Conversations({
           />
         )}
       </ScrollView>
+      {!docked && (
+        <View
+          style={[
+            s.row,
+            {
+              marginHorizontal: 16,
+              borderTopWidth: 1,
+              borderTopColor: theme.edge,
+              paddingTop: 12,
+              paddingBottom: 14,
+            },
+          ]}
+        >
+          {accountButton}
+          <Btn round orb icon="next" label={tr('بستن گفتگوها')} go={close} />
+        </View>
+      )}
     </View>
   )
   if (docked)
     return (
-      <View style={{ width: size, borderLeftWidth: 1, borderLeftColor: '#E8E9F2' }}>{body}</View>
+      <View style={{ width: size, borderLeftWidth: 1, borderLeftColor: theme.edge }}>{body}</View>
     )
   return (
-    <Modal transparent animationType="fade" visible onRequestClose={close}>
-      <View
-        style={{ flex: 1, direction: 'ltr', alignItems: 'flex-end', backgroundColor: '#191C3655' }}
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.rail }}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Pressable
-          accessibilityLabel={tr('بستن فهرست')}
-          onPress={close}
-          style={{ position: 'absolute', inset: 0 }}
-        />
-        <SafeAreaView
-          style={{
-            width: Math.min(385, width * 0.91),
-            flex: 1,
-            backgroundColor: '#FFFFFF',
-            borderTopLeftRadius: 26,
-            borderBottomLeftRadius: 26,
-            overflow: 'hidden',
-          }}
-        >
-          <KeyboardAvoidingView
-            style={{ flex: 1 }}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          >
-            {body}
-          </KeyboardAvoidingView>
-        </SafeAreaView>
-      </View>
-    </Modal>
+        {body}
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   )
 }

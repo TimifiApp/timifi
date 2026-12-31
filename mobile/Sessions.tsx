@@ -1,9 +1,10 @@
+import { useTheme } from './theme'
 import { tr, uiLocale } from './locale.ts'
 import React, { useContext, useEffect, useRef, useState } from 'react'
 import { View, Pressable, AppState } from 'react-native'
-import { T, Btn, s, dim, edge, Icon } from './kit'
+import { T, Btn, Icon } from './kit'
 import { Accent } from './identity'
-import { Pane, Choice, Surface, Glyph, SmallButton, ui, red, ok, amber } from './SettingsUI'
+import { Pane, Choice, Surface, Glyph, SmallButton } from './SettingsUI'
 import { api, fa, NetworkError, type Options } from './net'
 
 type Device = {
@@ -44,7 +45,9 @@ const format = (v: number) =>
     hour: '2-digit',
     minute: '2-digit',
   })
-function Tag({ text, color = dim }: { text: string; color?: string }) {
+function Tag({ text, color: custom }: { text: string; color?: string }) {
+  const { dim } = useTheme()
+  const color = custom || dim
   return (
     <View
       style={{
@@ -71,6 +74,7 @@ export function Sessions({
   error,
   logout,
 }: Props) {
+  const { s, dim, edge, ui, red, ok, amber } = useTheme()
   const [tab, select] = useState<'devices' | 'sites'>('devices')
   const [list, devices] = useState<Device[]>([]),
     [web, sites] = useState<Sites>()

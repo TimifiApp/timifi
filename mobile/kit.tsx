@@ -1,4 +1,6 @@
-import { tr, uiRow, uiDir, uiAlign } from './locale.ts'
+import { Glass } from './Glass'
+import { useTheme } from './theme'
+import { tr, uiDir, uiAlign } from './locale.ts'
 import React from 'react'
 import {
   Pressable,
@@ -14,17 +16,14 @@ import {
 import Svg, { Path } from 'react-native-svg'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Accent, Brand, primary } from './identity'
-export const green = primary,
-  ink = '#222332',
-  dim = '#666779',
-  edge = '#E6E6EE',
-  paper = '#FCFCFE'
+import { Accent, Brand } from './identity'
 const paths: Record<string, string> = {
   archive: 'M3 4h18v4H3z M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4',
   pin: 'M14 3l7 7-2 2-2-1-4 5 1 3-9-9 3 1 5-4-1-2z M9 15l-6 6',
   more: 'M5 12h.2M12 12h.2M19 12h.2M5 11.5v1m7-1v1m7-1v1',
   link: 'M13 6l2-2a5 5 0 0 1 7 7l-4 4a5.1 5.1 0 0 1-7 0M11 18l-2 2a5 5 0 0 1-7-7l4-4a5.1 5.1 0 0 1 7 0M9 15l6-6',
+  menu: 'M4 8h16M4 16h16',
+  reply: 'M10 5l-7 6 7 6v-4c5 0 9 1 11 6 0-8-4-11-11-11z',
   erase: 'M9 5h12v14H9l-7-7zM12 9l6 6m0-6l-6 6',
   tab: 'M4 12h12m-6-6 6 6-6 6M20 5v14',
   pinStar: 'M12 3l2.8 5.9L21 10l-4.6 4.6 1.1 6.4-5.5-3.2L6.5 21l1-6.4L3 10l6.2-1.1Z',
@@ -96,6 +95,9 @@ const paths: Record<string, string> = {
   find: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
   cart: 'M3 4h2l2 11h11l3-8H6 M9 19a1 1 0 1 1-2 0 1 1 0 0 1 2 0m10 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0',
   back: 'M19 12H5m6 6-6-6 6-6',
+  sun: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  moon: 'M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z',
+  system: 'M4 4h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M12 18v3m-4 0h8',
   logout: 'M14 4H4v16h10M11 12h11m-4-4 4 4-4 4',
   retry: 'M3 4v6h6m-5.5-.5a9 9 0 1 1 1 7',
 }
@@ -124,30 +126,37 @@ export function Icon({
     </Svg>
   )
 }
-export const T = ({ style, bold, ...props }: TextProps & { bold?: boolean }) => (
-  <Text
-    {...props}
-    {...(Platform.OS === 'web'
-      ? { dir: StyleSheet.flatten(style)?.writingDirection || uiDir }
-      : {})}
-    style={[
-      {
-        fontFamily: bold ? 'Bold' : 'Regular',
-        fontSize: 15,
-        color: ink,
-        writingDirection: uiDir,
-        textAlign: uiAlign,
-      },
-      style,
-    ]}
-  />
-)
+export function T({ style, bold, ...props }: TextProps & { bold?: boolean }) {
+  const { ink } = useTheme()
+  return (
+    <Text
+      {...props}
+      {...(Platform.OS === 'web'
+        ? { dir: StyleSheet.flatten(style)?.writingDirection || uiDir }
+        : {})}
+      style={[
+        {
+          fontFamily: bold ? 'Bold' : 'Regular',
+          fontSize: 15,
+          color: ink,
+          writingDirection: uiDir,
+          textAlign: uiAlign,
+        },
+        style,
+        // Android mirrors left/right when the layout itself is RTL. Keep the
+        // layout physical and let native bidi shape each paragraph.
+        Platform.OS === 'android' && { direction: 'ltr' },
+      ]}
+    />
+  )
+}
 export function Btn({
   icon,
   label,
   go,
   primary,
   round,
+  orb,
   disabled,
   color,
   style,
@@ -157,12 +166,15 @@ export function Btn({
   go: () => void
   primary?: boolean
   round?: boolean
+  orb?: boolean
   disabled?: boolean
   color?: string
   style?: any
 }) {
+  const theme = useTheme()
+  const { s } = theme
   const green = React.useContext(Accent)
-  const tint = color || (primary ? 'white' : green)
+  const tint = color || (primary ? theme.onAccent : orb ? theme.ink : green)
   return (
     <Pressable
       accessibilityRole="button"
@@ -173,12 +185,29 @@ export function Btn({
       style={({ pressed }) => [
         s.btn,
         round && s.round,
+        orb && {
+          width: 44,
+          height: 44,
+          borderRadius: 22,
+          borderWidth: 1,
+          borderColor: theme.dark ? '#FFFFFF2B' : theme.edge,
+          backgroundColor: theme.surface,
+          transform: [{ scale: pressed ? 0.94 : 1 }],
+        },
         primary && { backgroundColor: green, borderWidth: 0 },
         style,
         { opacity: disabled ? 0.45 : pressed ? 0.66 : 1 },
       ]}
     >
-      {icon && <Icon name={icon} size={round ? 19 : 17} color={tint} />}
+      {orb && !primary && <Glass radius={21} />}
+      {primary && (
+        <Glass raised radius={StyleSheet.flatten(style)?.borderRadius ?? (round ? 22 : 19)} />
+      )}
+      {icon && (
+        <View pointerEvents="none" style={{ zIndex: 1 }}>
+          <Icon name={icon} size={orb ? 21 : round ? 19 : 17} color={tint} />
+        </View>
+      )}
       {!round && (
         <T bold style={{ color: tint, fontSize: 14, textAlign: 'center' }}>
           {label}
@@ -198,6 +227,7 @@ export function Sheet({
   children: React.ReactNode
   centered?: boolean
 }) {
+  const { s } = useTheme()
   const insets = useSafeAreaInsets()
   return (
     <Modal transparent animationType="fade" onRequestClose={close}>
@@ -237,11 +267,6 @@ export function Sheet({
   )
 }
 // One quiet line for a problem or a finished action, with the next step beside it.
-const tones = {
-  error: { icon: 'alert', color: '#A9362F', back: '#FFF3F2' },
-  ok: { icon: 'check', color: '#23694F', back: '#EDF6F1' },
-  info: { icon: 'clock', color: dim, back: '#F3F4F8' },
-}
 export function Notice({
   tone = 'error',
   text,
@@ -250,13 +275,14 @@ export function Notice({
   close,
   disabled,
 }: {
-  tone?: keyof typeof tones
+  tone?: 'error' | 'ok' | 'info'
   text: string
   action?: string
   go?: () => void
   close?: () => void
   disabled?: boolean
 }) {
+  const { tones, s } = useTheme()
   const { icon, color, back } = tones[tone]
   return (
     <View
@@ -309,78 +335,21 @@ export function Notice({
 }
 export const Hero = Brand
 export function Backdrop() {
+  const theme = useTheme()
   const accent = React.useContext(Accent)
   return (
     <LinearGradient
       style={StyleSheet.absoluteFill}
-      colors={['#ffffff', accent + '0B', '#FCFCFF']}
+      colors={[theme.surface, accent + '0B', theme.paper]}
       start={{ x: 0.2, y: 0 }}
       end={{ x: 0.76, y: 1 }}
     />
   )
 }
 export const shadow = {
-  shadowColor: ink,
+  shadowColor: '#161727',
   shadowOpacity: 0.065,
   shadowRadius: 14,
   shadowOffset: { width: 0, height: 4 },
   elevation: 2,
 }
-export const s = StyleSheet.create({
-  row: { flexDirection: uiRow, alignItems: 'center', gap: 9 },
-  btn: {
-    flexDirection: uiRow,
-    gap: 7,
-    minHeight: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderColor: edge,
-    borderWidth: 1,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 13,
-    backgroundColor: '#fff',
-  },
-  round: {
-    borderWidth: 0,
-    backgroundColor: 'transparent',
-    borderRadius: 13,
-    width: 42,
-    height: 44,
-    minHeight: 44,
-    paddingHorizontal: 0,
-    paddingVertical: 0,
-  },
-  field: {
-    borderWidth: 1,
-    borderColor: edge,
-    backgroundColor: '#F7F7FB',
-    borderRadius: 15,
-    padding: 12,
-    textAlign: uiAlign,
-    fontFamily: 'Regular',
-    fontSize: 16,
-    color: ink,
-    minHeight: 48,
-  },
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: edge,
-    padding: 13,
-    gap: 11,
-  },
-  sub: { color: dim, fontSize: 13 },
-  sep: { borderBottomWidth: 1, borderColor: '#EEEEF4', paddingVertical: 9 },
-  sheet: {
-    maxWidth: 590,
-    alignSelf: 'center',
-    width: '100%',
-    maxHeight: '87%',
-    backgroundColor: 'white',
-    padding: 20,
-    borderTopRightRadius: 27,
-    borderTopLeftRadius: 27,
-  },
-})
