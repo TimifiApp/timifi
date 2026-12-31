@@ -562,6 +562,36 @@ function AssistantProfile({
           ? tr('تنظیمات در دستگاه دیگری تغییر کرد. برای دیدن نسخهٔ تازه، «بارگذاری دوباره» را بزن.')
           : error
       }
+      footer={
+        conflict ? (
+          <Btn label={tr('بارگذاری دوباره')} icon="retry" go={() => edit(undefined)} />
+        ) : (
+          <View style={[s.row, { flexWrap: 'wrap' }]}>
+            <Btn
+              label={tr('ذخیره تغییرات')}
+              icon="check"
+              primary
+              style={{ minHeight: 40 }}
+              disabled={saving || !dirty}
+              go={() => void commit()}
+            />
+            <Btn
+              label={tr('پیش‌فرض')}
+              icon="undo"
+              style={{ borderWidth: 0, backgroundColor: 'transparent', minHeight: 40 }}
+              disabled={
+                saving ||
+                (name === tr('تیمیفی') &&
+                  title === tr('دستیار شخصی') &&
+                  current.avatar === 'timifi')
+              }
+              go={() =>
+                update({ name: tr('تیمیفی'), title: tr('دستیار شخصی'), avatar: 'timifi', revision })
+              }
+            />
+          </View>
+        )
+      }
       notice={saved && !dirty ? tr('تغییرات دستیار ذخیره شد.') : undefined}
     >
       <View
@@ -686,32 +716,6 @@ function AssistantProfile({
           {tr('در چت هم می‌توانی بگویی «اسمت نوا باشه و عنوانت همیار روزانه».')}
         </T>
       </View>
-      {conflict ? (
-        <Btn label={tr('بارگذاری دوباره')} icon="retry" go={() => edit(undefined)} />
-      ) : (
-        <View style={[s.row, { flexWrap: 'wrap' }]}>
-          <Btn
-            label={tr('ذخیره تغییرات')}
-            icon="check"
-            primary
-            style={{ minHeight: 40 }}
-            disabled={saving || !dirty}
-            go={() => void commit()}
-          />
-          <Btn
-            label={tr('پیش‌فرض')}
-            icon="undo"
-            style={{ borderWidth: 0, backgroundColor: 'transparent', minHeight: 40 }}
-            disabled={
-              saving ||
-              (name === tr('تیمیفی') && title === tr('دستیار شخصی') && current.avatar === 'timifi')
-            }
-            go={() =>
-              update({ name: tr('تیمیفی'), title: tr('دستیار شخصی'), avatar: 'timifi', revision })
-            }
-          />
-        </View>
-      )}
     </Pane>
   )
 }
