@@ -37,11 +37,12 @@ class Admission(unittest.TestCase):
                     self.assertEqual(args[args.index('--effort')+1], effort)
                     dest = Path(args[args.index('--output-last-message')+1])
                     dest.write_text(json.dumps(dict(text='ok', action='none', target='',
-                        openSettings=False, progress='', finding='', roomTitle='', argumentsJson='{}')))
+                        openSettings=False, progress='', finding='', roomTitle='', memories=[dict(category='tool',text='test',evidence='test',replaceId='')], argumentsJson='{}')))
                     return subprocess.CompletedProcess(args, 0, b'', b'')
 
                 with patch.object(bridge.subprocess, 'run', fake_cli):
                     result = bridge.reply(b'synthetic', inference=dict(model=model, effort=effort))
+                    self.assertEqual(result['memories'][0]['text'], 'test')
                     self.assertEqual((result['model'], result['effort']), (model, effort))
 
     def test_chat_and_check_are_serial_and_expired_clients_do_not_run(self):

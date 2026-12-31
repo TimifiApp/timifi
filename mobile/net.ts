@@ -7,6 +7,7 @@ import * as Crypto from 'expo-crypto'
 import { File } from 'expo-file-system'
 export const uuid = () => Crypto.randomUUID()
 export type Options = {
+  userProfile?: { given: string; family: string } | null
   modelChoice?: 'gpt-6.1-terra' | 'gpt-6.2-sol' | 'gpt-6.3-astra'
   effort?: 'low' | 'medium' | 'high'
   assistantIcon: import('./Companions').CompanionId

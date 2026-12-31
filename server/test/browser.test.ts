@@ -9,7 +9,8 @@ process.env.TIMIFI_DATA = mkdtempSync(join(tmpdir(), 'timifi-web-'))
 process.env.TIMIFI_ENV = 'personal'
 for (const key of ['DATABASE_URL', 'TIMIFI_DB', 'NODE_ENV', 'TIMIFI_CONFIG', 'TIMIFI_BROWSER'])
   delete process.env[key]
-const { manual, browserAnswer, browser, requestedSites, siteHandoff } = await import('../browser.ts')
+const { manual, browserAnswer, browser, requestedSites, siteHandoff } =
+  await import('../browser.ts')
 const { init, closeDb, rows } = await import('../db.ts')
 const { save, context } = await import('../config.ts')
 const { defaults } = await import('../preferences.ts')
@@ -56,7 +57,10 @@ test('a named login destination wins over history, current page and model sugges
     ),
     undefined,
   )
-  assert.equal(siteHandoff('example.org و example.com رو باز کن', reply, current)?.browserOpen, false)
+  assert.equal(
+    siteHandoff('example.org و example.com رو باز کن', reply, current)?.browserOpen,
+    false,
+  )
   assert.equal(
     siteHandoff('سایت example.org رو باز نکن', { ...reply, action: 'none' }, current),
     undefined,
@@ -173,6 +177,43 @@ test('personal browser access, step-scoped decision and agent isolation', async 
   )
   assert.deepEqual(route, ['read', 'browse', 'browse'])
   assert.equal(agent.text, 'profit 405')
+  // The browser's classification is authoritative even if the model uses "click".
+  const hops: string[] = []
+  const multiple = await browserAnswer(
+    ctx,
+    room,
+    'Open both articles',
+    output('read', {}),
+    signal,
+    async (_ctx, _h, _prompt, _signal, _preferences, mcp) => {
+      if (hops.length === 4) {
+        assert.deepEqual((mcp!.browser as any).earlierFindings, ['First article'])
+        return { ...output('', {}), action: 'none', text: 'Both read' }
+      }
+      return { ...output('click', { ref }), finding: hops.length === 2 ? 'First article' : '' }
+    },
+    defaults,
+    async (_, data) => {
+      hops.push(String(data.op))
+      const title = ['List', 'Article A', 'List', 'Article B'][hops.length - 1]
+      return {
+        ...page,
+        text: title,
+        controls:
+          title === 'List'
+            ? ['A', 'B'].map((label) => ({
+                kind: 'click' as const,
+                ref: label === (hops.length === 1 ? 'A' : 'B') ? ref : 'd'.repeat(32),
+                label,
+                role: 'item',
+                browse: true,
+              }))
+            : [{ kind: 'click' as const, ref, label: 'Return', role: 'back', browse: true }],
+      }
+    },
+  )
+  assert.equal(multiple.text, 'Both read')
+  assert.deepEqual(hops, ['read', 'browse', 'browse', 'browse'])
   const uncertain = await browserAnswer(
     ctx,
     room,
@@ -181,7 +222,10 @@ test('personal browser access, step-scoped decision and agent isolation', async 
     signal,
     async () => output('browse', { ref }),
     defaults,
-    async () => ({ ...page, controls: [{ kind: 'click', ref, label: 'تغییر اطلاعات', browse: false }] }),
+    async () => ({
+      ...page,
+      controls: [{ kind: 'click', ref, label: 'تغییر اطلاعات', browse: false }],
+    }),
   )
   assert.ok('pending' in uncertain && uncertain.pending.key === 'web.act')
   const model = async () => output('fill', { ref, value: 'today' })
@@ -197,9 +241,20 @@ test('personal browser access, step-scoped decision and agent isolation', async 
   )
   assert.ok('pending' in pending && pending.pending.key === 'web.open')
   assert.equal(calls, 0)
-  const action = await browserAnswer(ctx, room, 'today', pending.pending, signal, model, defaults, call)
+  const action = await browserAnswer(
+    ctx,
+    room,
+    'today',
+    pending.pending,
+    signal,
+    model,
+    defaults,
+    call,
+  )
   assert.equal(calls, 1)
-  assert.ok('pending' in action && action.pending.key === 'web.act' && action.pending.args.ref === ref)
+  assert.ok(
+    'pending' in action && action.pending.key === 'web.act' && action.pending.args.ref === ref,
+  )
   const ignored = await browserAnswer(
     ctx,
     room,
@@ -252,7 +307,11 @@ test('personal browser access, step-scoped decision and agent isolation', async 
   )
   const path = 'jobs/' + job + '/decision'
   const get = () =>
-    app.inject({ method: 'GET', url: '/v1/jobs/' + job, headers: { authorization: 'Bearer ' + token } })
+    app.inject({
+      method: 'GET',
+      url: '/v1/jobs/' + job,
+      headers: { authorization: 'Bearer ' + token },
+    })
   const version = (await get()).json().version
   assert.equal(version, stamp + 300000)
   assert.equal((await post(path, { approve: true, version: 1 }, token)).statusCode, 409)
@@ -266,37 +325,40 @@ test('personal browser access, step-scoped decision and agent isolation', async 
     job,
   )
   assert.equal((await get()).json().output.browserTarget, 'https://my.example.org/')
-  await t.test('share resumes just one waiting request in the same room, site and account', async () => {
-    const shared = { id, origin, grant: rev }
-    assert.equal(await continueShared(ctx, room, job, shared), undefined)
-    await rows(
-      'UPDATE jobs SET output=? WHERE id=?',
-      JSON.stringify({
-        text: 'ورود',
-        blocks: [],
-        browserOpen: true,
-        browserWait: true,
-        browserTarget: origin + '/',
-      }),
-      job,
-    )
-    assert.equal(await continueShared(ctx, randomUUID(), job, shared), undefined)
-    assert.equal(
-      await continueShared(ctx, room, job, { ...shared, origin: 'https://www.example.com' }),
-      undefined,
-    )
-    assert.equal(await continueShared(ctx, room, job, { ...shared, grant: undefined }), undefined)
-    const resumed = await continueShared(ctx, room, job, shared)
-    assert.equal(resumed?.id, job)
-    assert.equal(resumed?.browsing, true)
-    assert.equal(await continueShared(ctx, room, job, shared), undefined)
-    assert.equal((await get()).json().output, null)
-    const [queued] = await rows('SELECT pending from jobs WHERE id=?', job)
-    const data = JSON.parse(queued.pending)
-    assert.equal(data.key, 'web.resume')
-    assert.equal(data.args.trail.grant, rev)
-    assert.equal((await post('jobs/' + job + '/stop-browser', {}, token)).statusCode, 200)
-  })
+  await t.test(
+    'share resumes just one waiting request in the same room, site and account',
+    async () => {
+      const shared = { id, origin, grant: rev }
+      assert.equal(await continueShared(ctx, room, job, shared), undefined)
+      await rows(
+        'UPDATE jobs SET output=? WHERE id=?',
+        JSON.stringify({
+          text: 'ورود',
+          blocks: [],
+          browserOpen: true,
+          browserWait: true,
+          browserTarget: origin + '/',
+        }),
+        job,
+      )
+      assert.equal(await continueShared(ctx, randomUUID(), job, shared), undefined)
+      assert.equal(
+        await continueShared(ctx, room, job, { ...shared, origin: 'https://www.example.com' }),
+        undefined,
+      )
+      assert.equal(await continueShared(ctx, room, job, { ...shared, grant: undefined }), undefined)
+      const resumed = await continueShared(ctx, room, job, shared)
+      assert.equal(resumed?.id, job)
+      assert.equal(resumed?.browsing, true)
+      assert.equal(await continueShared(ctx, room, job, shared), undefined)
+      assert.equal((await get()).json().output, null)
+      const [queued] = await rows('SELECT pending from jobs WHERE id=?', job)
+      const data = JSON.parse(queued.pending)
+      assert.equal(data.key, 'web.resume')
+      assert.equal(data.args.trail.grant, rev)
+      assert.equal((await post('jobs/' + job + '/stop-browser', {}, token)).statusCode, 200)
+    },
+  )
 
   await t.test(
     'an empty dynamic page is re-read with the same grant, without replaying navigation',
@@ -321,7 +383,12 @@ test('personal browser access, step-scoped decision and agent isolation', async 
             assert.equal(data.id, id)
             assert.equal(data.grant, ref)
           }
-          return { ...page, grant: ref, controls: [], text: ops.length === 1 ? '' : 'اطلاعات آماده شد' }
+          return {
+            ...page,
+            grant: ref,
+            controls: [],
+            text: ops.length === 1 ? '' : 'اطلاعات آماده شد',
+          }
         },
         [],
         undefined,
@@ -511,7 +578,11 @@ test('personal browser access, step-scoped decision and agent isolation', async 
           step ?? output('read', {}),
           sig,
           async (_c, _h, _p, _s, _prefs, data) => {
-            const b = data?.browser as { notes: string; previous: string; page: Record<string, unknown> }
+            const b = data?.browser as {
+              notes: string
+              previous: string
+              page: Record<string, unknown>
+            }
             assert.equal(b.notes, index ? 'note ' + index : '')
             if (index === 6) assert.equal(b.previous, 'approved-step-completed')
             assert.ok(!('grant' in b.page))

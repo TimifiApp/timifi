@@ -1,3 +1,4 @@
+import { memories, modifyMemory, memoryChange } from './memory.ts'
 import { withTitles, rename, fileRoom } from './rooms.ts'
 import { previous } from './progress.ts'
 import { phoneOffer, phoneResult } from './phone.ts'
@@ -355,6 +356,24 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     const ctx = sessions.get(req)!
     if (ctx.speech?.baseUrl === 'local:nava') warmSpeech()
     return meFor(ctx)
+  })
+  app.get('/v1/memory', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    r.header('Cache-Control', 'private, no-store')
+    return memories(ctx.name)
+  })
+  app.post('/v1/memory', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    r.header('Cache-Control', 'private, no-store')
+    const data = memoryChange.safeParse(req.body)
+    if (!data.success)
+      return r.code(400).send({ error: 'یادداشت کوتاه و بدون اطلاعات محرمانه بنویس.' })
+    const result = await modifyMemory(ctx.name, data.data)
+    if (!result)
+      return r.code(409).send({ error: 'فهرست تغییر کرده، یادداشت تکراری است یا فهرست پر است.' })
+    return result
   })
   app.post('/v1/preferences', async (req, r) => {
     const ctx = sessions.get(req)!

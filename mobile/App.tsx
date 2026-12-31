@@ -13,6 +13,8 @@ import { Accent, Look, heading, colors, personal, primary, customer } from './id
 import { RichText, Copy, ReplyFrame } from './RichText'
 import { Chips } from './Attachments'
 import type { Upload } from './net'
+import { NameForm, Welcome } from './Welcome'
+import { isFa } from './locale.ts'
 import { Composer } from './Composer'
 import { GoogleButton, GoogleReturn, type GoogleProof } from './GoogleButton'
 import { BrowserWindow } from './Browser'
@@ -72,7 +74,16 @@ import { Voice } from './Voice'
 type Saved = { user: User; jobs: Job[] }
 type Account = { token: string; user: User; jobs?: Job[] }
 type Dialog =
-  'voice' | 'history' | 'account' | 'settings' | 'mcp' | 'pending' | 'watches' | 'browser' | ''
+  | 'name'
+  | 'voice'
+  | 'history'
+  | 'account'
+  | 'settings'
+  | 'mcp'
+  | 'pending'
+  | 'watches'
+  | 'browser'
+  | ''
 const errorText = (e: unknown) =>
   e instanceof NetworkError ? e.message : tr('ارتباط با برنامه برقرار نشد. دوباره امتحان کن.')
 export default function App() {
@@ -349,7 +360,11 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     [jobs, save] = useState<Job[]>(session.jobs || [])
   const [text, type] = useState(''),
     [dialog, show] = useState<Dialog>(
-      session.user.member && session.user.preferences?.revision === 0 ? 'settings' : '',
+      session.user.member &&
+        session.user.preferences?.revision === 0 &&
+        session.user.preferences.values.userProfile !== null
+        ? 'settings'
+        : '',
     ),
     [voiceTitle, setVoiceTitle] = useState(''),
     [error, fail] = useState(''),
@@ -574,6 +589,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const otherReviews = reviews.filter((j) => j.id !== items.at(-1)?.id)
   const quote = selected && items.some((j) => j.id === selected.id) ? selected : undefined
   const voice = dialog === 'voice'
+  const [introHeight, measureIntro] = useState(300)
+  const compactIntro = kbd || landscape || introHeight < 200
   const overview = !!prefs && front && !voice && !kbd && !landscape
   const ongoing = overview ? activity(jobs, reviews, watches, room) : []
   useEffect(() => {
@@ -1255,6 +1272,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               {wide && front && <View style={{ flex: 1 }} />}
               {front ? (
                 <View
+                  onLayout={(e) => {
+                    if (!wide) measureIntro(e.nativeEvent.layout.height)
+                  }}
                   style={{
                     flex: wide ? undefined : 1,
                     justifyContent: 'center',
@@ -1263,72 +1283,117 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                     marginBottom: wide ? 28 : 0,
                   }}
                 >
-                  {!landscape && !kbd && (
+                  {(!landscape || kbd || width < height) && (
                     <>
-                      <View style={{ alignItems: 'center', justifyContent: 'center' }}>
-                        {voice && (
-                          <>
-                            <Animated.View
-                              style={[
-                                styles.halo,
-                                { borderColor: green + '1A', backgroundColor: green + '09' },
-                                {
-                                  width: '119%',
-                                  height: '119%',
-                                  transform: [
-                                    {
-                                      scale: energy.interpolate({
-                                        inputRange: [0, 1],
-                                        outputRange: [1, 1.07],
-                                      }),
-                                    },
-                                  ],
-                                },
-                              ]}
-                            />
-                            <Animated.View
-                              style={[
-                                styles.halo,
-                                { borderColor: green + '1A', backgroundColor: green + '09' },
-                                {
-                                  width: '143%',
-                                  height: '143%',
-                                  backgroundColor: 'transparent',
-                                  transform: [
-                                    {
-                                      scale: energy.interpolate({
-                                        inputRange: [0, 1],
-                                        outputRange: [1, 1.11],
-                                      }),
-                                    },
-                                  ],
-                                },
-                              ]}
-                            />
-                          </>
-                        )}
-                        <Hero
-                          paused={!!dialog || voice}
-                          size={ongoing.length ? (small ? 36 : 42) : small ? 40 : wide ? 52 : 46}
-                        />
-                      </View>
+                      {(!compactIntro || introHeight >= 114 || wide) && (
+                        <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+                          {voice && (
+                            <>
+                              <Animated.View
+                                style={[
+                                  styles.halo,
+                                  { borderColor: green + '1A', backgroundColor: green + '09' },
+                                  {
+                                    width: '119%',
+                                    height: '119%',
+                                    transform: [
+                                      {
+                                        scale: energy.interpolate({
+                                          inputRange: [0, 1],
+                                          outputRange: [1, 1.07],
+                                        }),
+                                      },
+                                    ],
+                                  },
+                                ]}
+                              />
+                              <Animated.View
+                                style={[
+                                  styles.halo,
+                                  { borderColor: green + '1A', backgroundColor: green + '09' },
+                                  {
+                                    width: '143%',
+                                    height: '143%',
+                                    backgroundColor: 'transparent',
+                                    transform: [
+                                      {
+                                        scale: energy.interpolate({
+                                          inputRange: [0, 1],
+                                          outputRange: [1, 1.11],
+                                        }),
+                                      },
+                                    ],
+                                  },
+                                ]}
+                              />
+                            </>
+                          )}
+                          <Hero
+                            paused={!!dialog || voice}
+                            size={
+                              compactIntro
+                                ? 32
+                                : ongoing.length
+                                  ? small
+                                    ? 36
+                                    : 42
+                                  : small
+                                    ? 40
+                                    : wide
+                                      ? 52
+                                      : 46
+                            }
+                          />
+                        </View>
+                      )}
                       <T
+                        testID="greeting"
+                        numberOfLines={2}
                         bold
                         style={{
                           fontSize: voice
                             ? 18
-                            : (wide ? 26 : 21) - ((brand?.welcome?.length || 0) > 45 ? 4 : 0),
+                            : compactIntro
+                              ? 18
+                              : (wide ? 26 : 21) - ((brand?.welcome?.length || 0) > 45 ? 4 : 0),
                           maxWidth: 520,
                           textAlign: 'center',
-                          marginTop: voice ? (small ? 28 : 38) : small ? 6 : 12,
+                          marginTop: compactIntro ? 4 : voice ? (small ? 28 : 38) : small ? 6 : 12,
                         }}
                       >
-                        {voice ? voiceTitle : brand?.welcome || tr('چطور کمکت کنم؟')}
+                        {voice
+                          ? voiceTitle
+                          : brand?.welcome ||
+                            (prefs ? (
+                              <Welcome key={room} given={prefs.values.userProfile?.given} />
+                            ) : (
+                              tr('چطور کمکت کنم؟')
+                            ))}
                       </T>
-                      {personal && !docked && !voice && (
-                        <T numberOfLines={1} style={{ fontSize: 14, color: dim, marginTop: 4 }}>
-                          {assistantName}
-                        </T>
+                      {prefs?.values.userProfile === null && !voice && !compactIntro ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          hitSlop={6}
+                          onPress={() => {
+                            setSettingsError('')
+                            show('name')
+                          }}
+                          style={{ flexDirection: uiRow, alignItems: 'center', gap: 6, padding: 9 }}
+                        >
+                          <Icon name="account" size={15} color={green} />
+                          <T style={{ fontSize: 14, color: green }}>
+                            {isFa ? 'چی صدات کنم؟' : 'What should I call you?'}
+                          </T>
+                        </Pressable>
+                      ) : (
+                        personal &&
+                        !docked &&
+                        !voice &&
+                        !compactIntro && (
+                          <T numberOfLines={1} style={{ fontSize: 14, color: dim, marginTop: 4 }}>
+                            {assistantName}
+                          </T>
+                        )
                       )}
                       {!!ongoing.length && (
                         <ActivityList
@@ -1439,6 +1504,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                               prefs &&
                               Platform.OS === 'web' &&
                               'Notification' in window &&
+                              'serviceWorker' in navigator &&
+                              'PushManager' in window &&
                               Notification.permission === 'default'
                                 ? () => show('watches')
                                 : undefined
@@ -1765,6 +1832,17 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               void refresh()
             }}
           />
+        )}
+        {dialog === 'name' && prefs && (
+          <Sheet centered title={isFa ? 'چی صدات کنم؟' : 'What should I call you?'} close={dismiss}>
+            <NameForm
+              initial={prefs.values.userProfile}
+              save={apply}
+              saving={saving}
+              error={settingsError}
+              done={dismiss}
+            />
+          </Sheet>
         )}
         {dialog === 'account' && !prefs && (
           <Sheet title={assistantName} close={dismiss}>

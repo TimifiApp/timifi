@@ -63,6 +63,14 @@ export class Vault {
         }
       })
   }
+  find(owner, origin) {
+    try {
+      return this.get(owner, digest(origin))
+    } catch (e) {
+      if (e.code === 'ENOENT' || e.message === 'expired') return null
+      throw e
+    }
+  }
   put(owner, origin, state, days = 7) {
     if (![1, 7, 30].includes(days)) throw Error('limit')
     const u = address(origin)
@@ -81,9 +89,24 @@ export class Vault {
           (p) => !/(password|passcode|passwd|otp|secret|credit.card)/i.test(p.name),
         ),
       }))
-    if (!cookies.length && !origins.some((v) => v.localStorage.length)) throw Error('empty')
+    // Only explicit session credentials, never arbitrary form drafts or the full tab.
+    const session = (state.session || []).filter(
+      ([k, v]) =>
+        typeof k === 'string' &&
+        typeof v === 'string' &&
+        /token|auth|session|logged.?in/i.test(k) &&
+        !/password|passcode|passwd|otp|secret|credit.card|draft/i.test(k) &&
+        !/"(?:password|passwd|passcode|otp|secret)"\s*:/i.test(v),
+    )
+    if (!cookies.length && !session.length && !origins.some((v) => v.localStorage.length))
+      throw Error('empty')
     const data = Buffer.from(
-      JSON.stringify({ origin, until: Date.now() + days * day, state: { cookies, origins } }),
+      JSON.stringify({
+        origin,
+        until: Date.now() + days * day,
+        state: { cookies, origins },
+        session,
+      }),
     )
     if (data.length > 1500000) throw Error('limit')
     const list = this.list(owner)

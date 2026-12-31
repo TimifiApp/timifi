@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { address } from './egress.mjs'
 import { digest } from './vault.mjs'
-import { inspect, focusKind, canBrowse, readAddress } from './surface.mjs'
+import { inspect, focusField, canBrowse, readAddress } from './surface.mjs'
 const nonce = () => randomBytes(16).toString('hex')
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const mobileUA = (browser) =>
@@ -32,6 +32,7 @@ function revision(s) {
   s.controls = null
 }
 function take(s) {
+  s.parents = []
   s.browsing = false
   s.room = ''
   s.allowed = ''
@@ -47,9 +48,9 @@ const idle = 600000
 function loginHint() {
   const visible = (e) => !!e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'
   if (
-    [...document.querySelectorAll('input[type="password"],input[autocomplete="one-time-code"]')].some(
-      visible,
-    )
+    [
+      ...document.querySelectorAll('input[type="password"],input[autocomplete="one-time-code"]'),
+    ].some(visible)
   )
     return 'login'
   const controls = document.querySelectorAll(
@@ -96,15 +97,22 @@ export class Engine {
       await b.close().catch(() => {})
     }
   }
-  async create(q, user) {
+  async create(q, user, saved) {
     const { owner, url, mobile = true, restore } = q
     const u = address(url)
     if (this.tabs.size >= 2) fail('busy')
-    const storageState = user && restore ? this.vault.get(owner, digest(u.origin)).state : undefined
+    if (restore && !saved) fail('expired')
+    const storageState = saved?.state
+    const slot = this.tabs.has(owner) ? owner + ':' + nonce() : owner
     const viewport =
       (user && q.viewport) || (mobile ? { width: 412, height: 660 } : { width: 1080, height: 690 })
     const s = {
       id: nonce(),
+      owner,
+      slot,
+      space: q.room,
+      fieldId: '',
+      document: nonce(),
       session: user ? q.session : '',
       room: '',
       allowed: '',
@@ -128,7 +136,7 @@ export class Engine {
         serviceWorkers: 'block',
         permissions: [],
       })
-      this.tabs.set(owner, s)
+      this.tabs.set(slot, s)
       s.context.setDefaultTimeout(4300)
       s.context.setDefaultNavigationTimeout(14500)
       await s.context.route('**/*', (route) => {
@@ -163,12 +171,28 @@ export class Engine {
         p.on('dialog', (d) => void d.dismiss().catch(() => {}))
         p.on('download', (d) => void d.cancel().catch(() => {}))
         p.on('framenavigated', (frame) => {
-          if (frame === p.mainFrame()) revision(s)
+          if (frame === p.mainFrame()) {
+            s.document = nonce()
+            revision(s)
+          }
         })
         p.on('close', () => revision(s))
       })
       const p = await s.context.newPage()
-      await p.goto(u.href, { waitUntil: 'domcontentloaded' })
+      const seed = saved?.session?.length
+        ? await p.addInitScript(
+            ({ host, entries }) => {
+              if (window !== window.top || location.origin !== host) return
+              for (const [key, value] of entries) sessionStorage.setItem(key, value)
+            },
+            { host: u.origin, entries: saved.session },
+          )
+        : undefined
+      try {
+        await p.goto(u.href, { waitUntil: 'domcontentloaded' })
+      } finally {
+        await seed?.dispose()
+      }
       if (!origin(s)) fail('address')
       if (!user && origin(s) === u.origin) {
         s.allowed = u.origin
@@ -177,7 +201,7 @@ export class Engine {
       }
       return s
     } catch (e) {
-      await this.drop(owner)
+      await this.drop(slot)
       throw e
     }
   }
@@ -240,14 +264,22 @@ export class Engine {
     const host = origin(s)
     if (!host) fail('loading')
     const image = await p.screenshot({ type: 'jpeg', quality: 78, timeout: 4000 })
-    const keyboard = await focusKind(p)
+    const focus = await focusField(p)
     if (rev !== s.rev || p !== current(s) || origin(s) !== host) fail('loading')
+    const fieldId = focus ? digest(s.document + JSON.stringify(focus)) : ''
+    if (fieldId !== s.fieldId) {
+      s.fieldId = fieldId
+      revision(s)
+    }
     const stamp = digest(image)
     return {
       ...this.info(s, q),
       stamp,
       image: stamp === q.seen ? undefined : image.toString('base64'),
-      keyboard,
+      keyboard: focus ? 'keyboard' : '',
+      field: focus
+        ? { id: fieldId, label: focus.label, secret: focus.secret, kind: focus.kind }
+        : undefined,
     }
   }
   async read(s, q) {
@@ -257,7 +289,8 @@ export class Engine {
     const p = current(s),
       rev = s.rev
     const view = await p.evaluate(inspect)
-    if (view.private || s.rev !== rev || current(s) !== p || origin(s) !== s.allowed) return handoff(s)
+    if (view.private || s.rev !== rev || current(s) !== p || origin(s) !== s.allowed)
+      return handoff(s)
     s.controls = new Map()
     const controls = view.controls.map((item) => {
       const ref = nonce()
@@ -273,6 +306,32 @@ export class Engine {
         destination: item.link ? routeDigest(item.link) : undefined,
       }
     })
+    const parent = s.parents?.at(-1)
+    if (
+      parent &&
+      parent.child === p.url() &&
+      parent.page === p &&
+      readAddress(parent.href, s.allowed)
+    ) {
+      const ref = nonce()
+      const label = 'بازگشت به صفحهٔ قبلی'
+      s.controls.set(ref, {
+        back: true,
+        kind: 'click',
+        label,
+        href: p.url(),
+        at: Date.now(),
+        parent,
+      })
+      controls.push({
+        ref,
+        label,
+        role: 'back',
+        kind: 'click',
+        browse: true,
+        destination: routeDigest(parent.href),
+      })
+    }
     return {
       id: s.id,
       grant: s.grant,
@@ -286,15 +345,56 @@ export class Engine {
   async handle(q) {
     const { owner, op, session } = q
     if (op === 'prune') {
-      for (const [key, s] of this.tabs) if (Date.now() - s.at > idle || !current(s)) await this.drop(key)
+      for (const [key, s] of this.tabs)
+        if (Date.now() - s.at > idle || !current(s)) await this.drop(key)
       this.vault.prune()
       return {}
     }
     if (!/^[a-f0-9]{64}$/.test(owner)) fail('owner')
-    let s = this.tabs.get(owner)
-    if (s && (!current(s) || Date.now() - s.at > idle)) {
-      await this.drop(owner)
+    // A login belongs to an account. Live tabs, form inputs and grants never transfer.
+    for (const [slot, tab] of this.tabs)
+      if (!current(tab) || Date.now() - tab.at > idle) await this.drop(slot)
+    const mine = [...this.tabs.values()]
+      .filter((tab) => tab.owner === owner)
+      .sort((a, b) => b.at - a.at)
+    const opening = ['navigate', 'open', 'visit'].includes(op)
+    const targetOrigin = opening ? address(q.url).origin : ''
+    const saved = opening ? this.vault.find(owner, targetOrigin) : null
+    const compatible = (tab) =>
+      (!tab.session || tab.session === session || (op === 'visit' && tab.room === q.room)) &&
+      (tab.room || tab.space) === q.room
+    let s = q.id
+      ? mine.find((tab) => tab.id === q.id)
+      : mine.find((tab) => compatible(tab) && (!opening || origin(tab) === targetOrigin)) ||
+        mine.find((tab) => tab.room === q.room) ||
+        mine.find((tab) => tab.session === session) ||
+        mine[0]
+    if (op === 'logout') {
+      for (const tab of mine) if (tab.session === session) await this.drop(tab.slot)
+      return {}
+    }
+    if (op === 'forget') {
+      this.vault.forget(owner, address(q.origin).origin)
+      return this.info(s, q)
+    }
+    if (
+      saved &&
+      (!s || !compatible(s) || origin(s) !== targetOrigin || (op === 'visit' && !s.room))
+    )
       s = null
+    if (op === 'info' && s && !compatible(s) && this.vault.list(owner).length)
+      return this.info(null, q)
+    if (
+      op === 'visit' &&
+      saved &&
+      s?.room === q.room &&
+      origin(s) === s.allowed &&
+      (q.url === current(s).url() || new URL(q.url).href === targetOrigin + '/')
+    )
+      return this.read(s, q)
+    if (op === 'status' && (!s || s.room !== q.room)) {
+      const savedOrigins = this.vault.list(owner).map((v) => v.origin)
+      if (savedOrigins.length) return { state: 'ready', savedOrigins }
     }
     if (op === 'status')
       return !s
@@ -308,10 +408,6 @@ export class Engine {
                 .catch(() => 'unknown'),
             }
           : { state: s.room ? 'other' : 'manual' }
-    if (op === 'logout') {
-      if (s && s.session === session) await this.drop(owner)
-      return {}
-    }
     if (op === 'info') return this.info(s, q)
     if (op === 'sites') {
       const details = this.info(s, q)
@@ -328,14 +424,10 @@ export class Engine {
       }
       return { ...details, pages }
     }
-    if (op === 'forget') {
-      this.vault.forget(owner, address(q.origin).origin)
-      return this.info(s, q)
-    }
     if (op === 'navigate') {
       if (!session) fail('locked')
       const target = address(q.url)
-      if (!s) return this.info(await this.create(q, true), q)
+      if (!s) return this.info(await this.create(q, true, saved), q)
       if (s.session && s.session !== session) fail('locked')
       const same =
         origin(s) === target.origin &&
@@ -343,6 +435,7 @@ export class Engine {
       if (!same && s.context.pages().length >= 3) fail('tabs')
       take(s)
       s.session = session
+      s.space = q.room
       s.at = Date.now()
       if (same) await this.fit(s, current(s), q)
       if (!same) {
@@ -360,7 +453,7 @@ export class Engine {
     }
     if (op === 'visit' || op === 'open') {
       if (s) fail('busy')
-      s = await this.create(q, op === 'open')
+      s = await this.create(q, op === 'open', saved)
       if (op === 'visit') return this.read(s, q)
       return this.info(s, q)
     }
@@ -384,6 +477,24 @@ export class Engine {
       s.controls = null
       const view = await p.evaluate(inspect)
       if (view.private) return handoff(s)
+      if (item.back) {
+        const prev = s.parents?.at(-1)
+        if (
+          op !== 'browse' ||
+          !prev ||
+          prev !== item.parent ||
+          prev.page !== p ||
+          prev.child !== p.url() ||
+          !readAddress(prev.href, s.allowed) ||
+          s.rev !== rev
+        )
+          fail('stale')
+        s.browsing = true
+        await p.goto(prev.href, { waitUntil: 'domcontentloaded' })
+        s.parents.pop()
+        await pause(650)
+        return { ...(await this.read(s, q)), completed: { kind: item.kind, label: item.label } }
+      }
       const target = view.controls.find((v) => v.index === item.index)
       if (
         !target ||
@@ -391,26 +502,46 @@ export class Engine {
         target.label !== item.label ||
         target.context !== item.context ||
         target.role !== item.role ||
-        (op === 'browse' && (!canBrowse(target, s.allowed) || !item.browse || item.kind !== 'click')) ||
+        (op === 'browse' &&
+          (!canBrowse(target, s.allowed) || !item.browse || item.kind !== 'click')) ||
         target.link !== item.link ||
         p.url() !== item.href ||
         current(s) !== p ||
         rev !== s.rev
       )
         fail('stale')
-      const el = await p.locator(view.selector).nth(item.index).elementHandle({ timeout: 1500 })
+      const dynamic = item.index >= 800
+      const handle = await p.evaluateHandle(
+        ({ selector, index }) => document.querySelectorAll(selector)[index],
+        {
+          selector: dynamic ? view.cards : view.selector,
+          index: dynamic ? item.index - 800 : item.index,
+        },
+      )
+      const el = handle.asElement()
+      if (!el) fail('stale')
       if (s.rev !== rev || origin(s) !== s.allowed) fail('stale')
       s.browsing = op === 'browse'
       if (s.browsing && item.link) await p.goto(item.link, { waitUntil: 'domcontentloaded' })
       else if (item.kind === 'click') await el.click()
       else if (typeof q.value === 'string' && q.value.length <= 500) await el.fill(q.value)
       else fail('stale')
+      await handle.dispose()
       await pause(s.browsing ? 750 : 550)
+      if (
+        s.browsing &&
+        current(s) === p &&
+        origin(s) === s.allowed &&
+        item.href !== p.url() &&
+        readAddress(item.href, s.allowed)
+      ) {
+        s.parents = [...(s.parents || []), { page: p, href: item.href, child: p.url() }].slice(-10)
+      }
       return { ...(await this.read(s, q)), completed: { kind: item.kind, label: item.label } }
     }
     if (!session || q.id !== s.id) fail('gone')
     if (op === 'stop') {
-      await this.drop(owner)
+      await this.drop(s.slot)
       return this.info(null, q)
     }
     if (s.session && s.session !== session) fail('locked')
@@ -430,11 +561,23 @@ export class Engine {
       if ((await p.evaluate(inspect)).private) fail('private')
       if (q.remember) {
         const state = await s.context.storageState()
+        state.session = await p
+          .evaluate(() =>
+            Object.keys(sessionStorage)
+              .filter(
+                (k) =>
+                  /token|auth|session|logged.?in/i.test(k) &&
+                  !/password|passcode|passwd|otp|secret|credit.card|draft/i.test(k),
+              )
+              .map((k) => [k, sessionStorage.getItem(k)]),
+          )
+          .catch(() => [])
         if (q.rev !== s.rev || origin(s) !== host) fail('stale')
         this.vault.put(owner, host, state, q.days)
       }
       if (q.rev !== s.rev || origin(s) !== host) fail('stale')
       revision(s)
+      s.space = q.room
       s.room = q.room
       s.allowed = host
       s.grant = nonce()
@@ -450,7 +593,14 @@ export class Engine {
       if (!['Tab', 'Enter', 'Backspace'].includes(q.key)) fail('stale')
       await p.keyboard.press(q.key)
     } else if (op === 'text') {
-      if (!(await focusKind(p)) || q.rev !== s.rev || current(s) !== p) fail('stale')
+      const focus = await focusField(p)
+      if (
+        !focus ||
+        digest(s.document + JSON.stringify(focus)) !== s.fieldId ||
+        q.rev !== s.rev ||
+        current(s) !== p
+      )
+        fail('stale')
       await p.keyboard.insertText(q.value)
     } else if (op === 'back') {
       if (s.context.pages().length > 1) await p.close()

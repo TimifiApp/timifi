@@ -7,6 +7,7 @@ import type { Ctx } from './config.ts'
 import { rows } from './db.ts'
 import { isPersonal, personalChat } from './personal.ts'
 import { browser, browserAnswer, enabled, browserEntry, siteHandoff } from './browser.ts'
+import { memories, learn, recall } from './memory.ts'
 import { settingsFor, applySuggestion } from './preferences.ts'
 import {
   registry,
@@ -244,6 +245,8 @@ export async function runPersonal(
   if (!isPersonal(ctx)) throw Error('DENIED')
   signal.throwIfAborted()
   const before = await settingsFor(ctx.name)
+  const book = await memories(ctx.name).catch(() => undefined)
+  const memory = book ? recall(book) : undefined
   const state = await registry(ctx)
   const { links, tools, servers } = catalog(state)
   const handset = phoneCatalog(phone)
@@ -324,6 +327,7 @@ export async function runPersonal(
       before.values,
       {
         quotedMessage,
+        memory,
         titleRequest: topic?.request,
         canCall: false,
         final: true,
@@ -421,6 +425,7 @@ export async function runPersonal(
   }
   const canSearch = ctx.name === 'owner' && !ctx.member
   const catalogNow = () => ({
+    memory,
     quotedMessage,
     now: today(),
     failures: trace.failures,
@@ -614,6 +619,7 @@ export async function runPersonal(
       services.model(ctx, history, prompt, signal, before.values, {
         ...catalogNow(),
         browser: web ? browserEntry(web, prompt) : undefined,
+        learn: !!book?.enabled && first && !confirmed && !trace.searches?.length,
         titleRequest: first ? topic?.request : undefined,
         canCall: !final,
         final,
@@ -642,6 +648,14 @@ export async function runPersonal(
     }
     signal.throwIfAborted()
     if (first) await acceptTitle(reply.roomTitle)
+    if (first && book?.enabled && !confirmed && !trace.searches?.length && reply.memories)
+      await learn(
+        ctx.name,
+        book,
+        prompt,
+        reply.memories,
+        web?.state === 'connected' && 'origin' in web ? web.origin : undefined,
+      ).catch(() => console.warn('Could not save a memory'))
     if (!first)
       await activity?.finding(
         activity.snapshot().progress?.at(-1)?.kind === 'search' ? 'search' : 'tool',
@@ -891,9 +905,7 @@ export async function runPersonal(
         )
       const names = selected.map((t) => t.name)
       const label = { auto: 'اجرای خودکار', ask: 'هر بار بپرس', off: 'خاموش' }[mode]
-      const group = { readOnly: 'فقط‌خواندنی‌ها', other: 'سایر ابزارها', all: 'همهٔ ابزارها' }[
-        scope
-      ]
+      const group = { readOnly: 'فقط‌خواندنی‌ها', other: 'سایر ابزارها', all: 'همهٔ ابزارها' }[scope]
       return review(
         label + ' · ' + group + ' · ' + names.length.toLocaleString('fa-IR') + ' تغییر',
         link.name,

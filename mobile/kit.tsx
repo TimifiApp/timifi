@@ -86,6 +86,8 @@ const paths: Record<string, string> = {
   mic: 'M9 5a3 3 0 1 1 6 0v6a3 3 0 1 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1 M12 18v4M9 22h6',
   send: 'M12 20V4m-7 7 7-7 7 7',
   close: 'M6 6l12 12M18 6 6 18',
+  memory:
+    'M5 4a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2ZM3 7h4M3 12h4M3 17h4M11 8h5M11 12h4',
   plus: 'M5 12h14M12 5v14',
   minus: 'M5 12h14',
   check: 'M4 12l5 5L20 6',

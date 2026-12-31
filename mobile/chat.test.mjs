@@ -7,6 +7,20 @@ import {
   planAccess,
 } from './permissionRules.ts'
 import test from 'node:test'
+import { greeting, splitName, validName } from './welcomeText.ts'
+test('greetings use a confirmed given name only, including compound names', () => {
+  assert.deepEqual(splitName('  علی   نیک‌نام  '), { given: 'علی', family: 'نیک‌نام' })
+  assert.deepEqual(splitName('Jo'), { given: 'Jo', family: '' })
+  assert.ok(validName('آوا سادات') && validName('O’Neil') && !validName('a@b.c'))
+  for (const fa of [true, false]) {
+    const lines = Array.from({ length: 8 }, (_, i) => greeting(i, fa, 'Mary Jane'))
+    assert.equal(new Set(lines).size, 8)
+    assert.ok(
+      lines.some((l) => l.includes('Mary Jane')) && lines.some((l) => !l.includes('Mary Jane')),
+    )
+    assert.ok(!greeting(0, fa).includes('undefined'))
+  }
+})
 import { newer, spoken } from './releaseRules.ts'
 
 test('Android checks only increasing releases with bounded sizes and exact hashes', () => {

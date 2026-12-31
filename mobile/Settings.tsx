@@ -1,3 +1,5 @@
+import { Memory } from './Memory'
+import { NameForm } from './Welcome'
 import { UpdateRow } from './SiteUpdate'
 import { isFa } from './locale'
 import { useTheme } from './theme'
@@ -43,6 +45,11 @@ const colorsFa: Record<Shared['accent'], string> = {
 }
 const nav = {
   identity: { label: tr('دستیار من'), hint: tr('چهره، نام و عنوان دستیار'), icon: 'sparkle' },
+  memory: {
+    label: isFa ? 'حافظه' : 'Memory',
+    hint: isFa ? 'یادداشت‌های دستیار دربارهٔ تو' : 'What your assistant remembers',
+    icon: 'memory',
+  },
   sessions: {
     label: tr('مدیریت نشست‌ها'),
     hint: tr('دستگاه‌ها و ورودهای مرورگر'),
@@ -108,6 +115,7 @@ type Props = {
 function menuColor(section: Section) {
   return {
     identity: '#6550D9',
+    memory: '#6550D9',
     sessions: '#08768D',
     usage: '#4565CA',
     connections: '#6944CE',
@@ -868,6 +876,7 @@ export function Settings(props: Props) {
           <SourceLink />
         </Pane>
       )
+    if (page === 'memory') return <Memory token={props.token} logout={logout} back={back} />
     if (page === 'usage') return <Usage token={props.token} logout={logout} back={back} />
     if (page === 'sessions')
       return <Sessions {...props} back={fromAccount ? () => go('account') : back} />
@@ -913,6 +922,13 @@ export function Settings(props: Props) {
       return (
         <Pane title={nav.account.label} back={back}>
           <Language />
+          <NameForm
+            key={JSON.stringify(props.values.userProfile)}
+            initial={props.values.userProfile}
+            save={props.save}
+            saving={props.saving}
+            error={props.error}
+          />
           <Surface>
             <View style={[s.row, ui.panel]}>
               <Glyph name="account" size={49} />

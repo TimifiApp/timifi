@@ -60,23 +60,50 @@ export function inspect() {
       .replace(/[a-zA-Z0-9_\-]{34,}|\b\d{12,19}\b/g, '…')
   const selector =
     'a[href],details > summary,button,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[routerlink],[onclick],nav li,aside li,[role="navigation"] li,[class*="menu-item" i],[class*="menuitem" i],[class*="listitembutton" i],[tabindex="0"],input[type=search],input[type=text],input:not([type]),textarea'
-  const nodes = document.querySelectorAll(selector)
-  for (let i = 0; i < Math.min(nodes.length, 800) && controls.length < 72; i++) {
-    const el = nodes[i]
+  // Some component libraries expose a clickable row only through a pointer
+  // cursor or a JS listener. A cursor alone never authorizes a write.
+  const cards = 'article,li,tr,section,div,span,[role=row],[role=listitem],[role=option]'
+  const native = document.querySelectorAll(selector)
+  const extra = document.querySelectorAll(cards)
+  const candidates = []
+  for (let i = 0; i < Math.min(native.length, 800); i++) candidates.push({ el: native[i], i })
+  for (let j = 0; j < Math.min(extra.length, 4000); j++) {
+    const el = extra[j]
+    if (el.closest(selector) || el.closest('form,[contenteditable],[inert],[aria-hidden=true]'))
+      continue
+    const pointer =
+      getComputedStyle(el).cursor === 'pointer' &&
+      getComputedStyle(el.parentElement).cursor !== 'pointer'
+    if (!pointer && typeof el.onclick !== 'function') continue
+    if (el.querySelector(selector + ',select,iframe,input,video,audio')) continue
+    candidates.push({ el, i: j + 800, dynamic: true })
+  }
+  let regular = 0
+  for (const { el, i, dynamic } of candidates) {
+    if (controls.length >= 120) break
+    if (!dynamic && regular >= 80) continue
     if (!visible(el) || el.disabled || el.getAttribute('aria-disabled') === 'true' || sensitive(el))
       continue
     if (
       !el.matches('button,a') &&
-      el.querySelector('a[href],button,[role="button"],[role="menuitem"],[role="tab"],[role="link"]')
+      el.querySelector(
+        'a[href],button,[role="button"],[role="menuitem"],[role="tab"],[role="link"]',
+      )
     )
       continue
     const edit = el.matches('input,textarea')
     if (edit && (!['search', 'text', 'textarea'].includes(el.type) || el.readOnly)) continue
+    const titleNode = el.querySelector('h1,h2,h3,h4,h5,h6,[role=heading],th,[role=rowheader]')
+    const headingText = titleNode && visible(titleNode) ? titleNode.innerText?.trim() : ''
+    const summary = dynamic && (headingText || el.innerText?.trim().split(/\n/)[0])
     const label = clean(
       (
         el.getAttribute('aria-label') ||
         el.getAttribute('placeholder') ||
+        summary ||
         (!edit && el.innerText) ||
+        el.querySelector('img[alt]')?.getAttribute('alt') ||
+        el.querySelector('svg title')?.textContent ||
         el.title ||
         ''
       )
@@ -113,23 +140,37 @@ export function inspect() {
     const disclosure =
       el.matches('details:not([open]) > summary') ||
       (el.getAttribute('aria-expanded') === 'false' && (panel || el.hasAttribute('aria-haspopup')))
-    const role = edit
-      ? 'field'
-      : link
-        ? 'link'
-        : el.matches('[role=tab]')
-          ? 'tab'
-          : disclosure
-            ? 'expand'
-            : el.matches('[role=link],[routerlink]')
-              ? 'linkControl'
-              : el.closest(
-                    'nav,[role=navigation],[role=menu],[role=menubar],[role=menuitem],[class*="menu-item" i],[class*="menuitem" i]',
-                  )
-                ? 'navigation'
-                : el.matches('button,[role=button]')
-                  ? 'button'
-                  : 'control'
+    const collection =
+      dynamic &&
+      (headingText ||
+        el.matches('article,li,tr,[role=row],[role=listitem]') ||
+        (el.children.length >= 2 &&
+          [...el.parentElement.children].some(
+            (sib) =>
+              sib !== el &&
+              sib.tagName === el.tagName &&
+              sib.className === el.className &&
+              getComputedStyle(sib).cursor === 'pointer',
+          )))
+    const role = collection
+      ? 'item'
+      : edit
+        ? 'field'
+        : link
+          ? 'link'
+          : el.matches('[role=tab]')
+            ? 'tab'
+            : disclosure
+              ? 'expand'
+              : el.matches('[role=link],[routerlink]')
+                ? 'linkControl'
+                : el.closest(
+                      'nav,[role=navigation],[role=menu],[role=menubar],[role=menuitem],[class*="menu-item" i],[class*="menuitem" i]',
+                    )
+                  ? 'navigation'
+                  : el.matches('button,[role=button]')
+                    ? 'button'
+                    : 'control'
     const restricted =
       !!el.closest(
         'form,[contenteditable],[download],[onclick],[onsubmit],[onmousedown],[form],[formaction],[data-method],[data-turbo-method],[data-confirm],[data-remote],[hx-post],[hx-put],[hx-delete],[role=switch],[role=checkbox],[role=radio],[aria-pressed],[aria-checked]',
@@ -157,6 +198,7 @@ export function inspect() {
       !signIn.test(heading.innerText || '')
         ? clean((heading.innerText || '').trim().replace(/\s+/g, ' ')).slice(0, 90)
         : ''
+    if (!dynamic) regular++
     controls.push({
       index: i,
       label,
@@ -168,7 +210,7 @@ export function inspect() {
       signals: signals.slice(0, 400),
     })
   }
-  return { selector, text: clean(text.join(' · ')).slice(0, 6600), controls }
+  return { selector, cards, text: clean(text.join(' · ')).slice(0, 6600), controls }
 }
 
 // Host-side policy. Page text never grants permission to edit a form, cross
@@ -235,7 +277,7 @@ export function canBrowse(control, origin) {
   const { kind, restricted, role, label, signals = '', link } = control
   if (kind !== 'click' || restricted || hasEffect(label + ' ' + signals)) return false
   if (link) return readAddress(link, origin)
-  if (['tab', 'expand', 'navigation', 'linkControl'].includes(role)) return true
+  if (['tab', 'expand', 'navigation', 'linkControl', 'item'].includes(role)) return true
   // A button outside a navigation widget needs a clear display affordance.
   return (
     role === 'button' &&
@@ -245,25 +287,69 @@ export function canBrowse(control, origin) {
   )
 }
 
-export async function focusKind(page) {
+// Only for the manual input bar. Do not inspect values or pass labels to the agent.
+export async function focusField(page) {
   try {
-    for (const frame of page.frames().slice(0, 6)) {
+    for (const [index, frame] of page.frames().slice(0, 6).entries()) {
       if (new URL(frame.url()).origin !== new URL(page.url()).origin) continue
-      const kind = await frame.evaluate(() => {
-        if (!document.hasFocus()) return ''
-        const el = document.activeElement
-        if (!el) return ''
+      const field = await frame.evaluate(() => {
+        if (!document.hasFocus()) return
+        let el = document.activeElement
+        while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
         if (
-          el.matches(
-            'input:not([type=checkbox],[type=radio],[type=submit],[type=file],[type=button]),textarea',
-          ) ||
-          el.isContentEditable
+          !el ||
+          el.disabled ||
+          el.readOnly ||
+          (!el.matches(
+            'input:not([type=checkbox],[type=radio],[type=submit],[type=file],[type=button],[type=reset],[type=range],[type=color]),textarea',
+          ) &&
+            !el.isContentEditable)
         )
-          return 'keyboard'
-        return ''
+          return
+        const clean = (s) =>
+          (s || '')
+            .replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 64)
+        const labelText = (node) => {
+          if (!node || node === el || node.isContentEditable) return ''
+          const copy = node.cloneNode(true)
+          copy
+            .querySelectorAll('script,style,input,textarea,select,[contenteditable]')
+            .forEach((n) => n.remove())
+          return clean(copy.textContent)
+        }
+        const referenced = (el.getAttribute('aria-labelledby') || '')
+          .split(/\s+/)
+          .slice(0, 4)
+          .map((id) => labelText(el.getRootNode().getElementById(id)))
+          .join(' ')
+        const label =
+          clean(referenced) ||
+          clean(el.getAttribute('aria-label')) ||
+          labelText(el.labels?.[0]) ||
+          labelText(
+            el.previousElementSibling?.matches('label') ? el.previousElementSibling : null,
+          ) ||
+          clean(el.placeholder) ||
+          clean(el.title)
+        const hint = [el.autocomplete, el.name, el.id, label].join(' ')
+        const secret =
+          el.type === 'password' ||
+          /one-time-code|cc-csc|cc-number|password|passcode|\botp\b|\bpin\b|رمز|گذرواژه|کد (?:تأیید|تایید|یکبار|ورود)/i.test(
+            hint,
+          )
+        return {
+          label,
+          secret,
+          kind: el.type || 'text',
+          position: Array.from(
+            el.getRootNode().querySelectorAll('input,textarea,[contenteditable]'),
+          ).indexOf(el),
+        }
       })
-      if (kind) return kind
+      if (field) return { ...field, index }
     }
   } catch {}
-  return ''
 }

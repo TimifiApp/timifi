@@ -82,6 +82,25 @@ test('first-party state isolated, encrypted, authenticated and removable', (t) =
   v.forget(owner, url)
   assert.equal(v.list(owner).length, 0)
 })
+test('account sign-ins do not renew implicitly or cross origins', (t) => {
+  const v = vault(t)
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  v.put(owner, url, {
+    cookies: [],
+    origins: [],
+    session: [
+      ['sessionToken', 'x'],
+      ['userDraft', 'ignore'],
+      ['authPassword', 'ignore'],
+    ],
+  })
+  assert.equal(v.find('other', url), null)
+  assert.equal(v.find(owner, 'https://my.example.org'), null)
+  assert.deepEqual(v.find(owner, url).session, [['sessionToken', 'x']])
+  Date.now.mock.mockImplementation(() => now + 7 * 86400000)
+  assert.equal(v.find(owner, url), null)
+})
 test('navigation policy is independent of site, language and subject', () => {
   const origin = 'https://example.org'
   for (const path of [
@@ -141,7 +160,7 @@ test(
               body:
                 '<meta name="viewport" content="width=device-width"><style>input,button{width:200px;height:60px}</style>' +
                 '<body><script>function home(){document.body.innerHTML=\' <p>Ready</p><button onclick="this.innerText=&quot;Done&quot;">Check</button> <input placeholder="Search">\'};' +
-                'if(document.cookie.includes("sample=ok"))home();else document.body.innerHTML=\'<input type="password" id="code" onkeydown="if(event.key===&quot;Enter&quot; && this.value.length===6){document.cookie=&quot;sample=ok;secure&quot;;home()}">\'</script>',
+                'if(document.cookie.includes("sample=ok"))home();else document.body.innerHTML=\'<input type="password" aria-label="Access code" id="code" onkeydown="if(event.key===&quot;Enter&quot; && this.value.length===6){document.cookie=&quot;sample=ok;secure&quot;;home()}">\'</script>',
             }),
           )
         }
@@ -153,7 +172,8 @@ test(
       await engine.drop(owner)
       proxy.close()
     })
-    const run = (op, extra = {}) => engine.dispatch({ op, owner, url, session, room: 'one', ...extra })
+    const run = (op, extra = {}) =>
+      engine.dispatch({ op, owner, url, session, room: 'one', ...extra })
     const initial = await run('visit')
     assert.equal(initial.manual, true)
     const { id, rev } = await run('claim', { id: (await run('info')).id })
@@ -163,15 +183,51 @@ test(
     await assert.rejects(run('text', { id, rev: 'old', value: 'sample' }), /stale/)
     const view = await run('tap', { id, rev, x: 50, y: 35 })
     assert.equal(view.keyboard, 'keyboard')
-    await run('text', { id, rev, value: 'sample' })
-    await run('key', { id, rev, key: 'Enter' })
+    assert.equal(view.field.secret, true)
+    assert.equal(view.field.label, 'Access code')
+    const typed = await run('text', { id, rev: view.rev, value: 'sample' })
+    await run('key', { id, rev: typed.rev, key: 'Enter' })
     const captured = await run('frame', { id })
     assert.ok(captured.image)
     assert.ok(!(await run('frame', { id, seen: captured.stamp })).image)
-    const info = await run('share', { id, rev, remember: true })
+    await engine.tabs
+      .get(owner)
+      .context.pages()[0]
+      .evaluate(() => {
+        sessionStorage.setItem('accessToken', 'fixture')
+        sessionStorage.setItem('draft', 'ignore')
+      })
+    const info = await run('share', { id, rev: captured.rev, remember: true })
     assert.equal(info.saved.length, 1)
     await assert.rejects(run('frame', { id }), /locked/)
     await assert.rejects(run('read', { room: 'two' }), /other/)
+    assert.match((await run('visit', { session: undefined })).text, /Ready/)
+    assert.equal(engine.tabs.size, 1)
+    const other = { room: 'two', session: 'x' }
+    const clone = await run('navigate', { ...other, mobile: false })
+    assert.notEqual(clone.id, id)
+    const twin = [...engine.tabs.values()].find((t) => t.id === clone.id).context.pages()[0]
+    assert.deepEqual(
+      await twin.evaluate(() => [
+        document.body.innerText.includes('Ready'),
+        sessionStorage.getItem('accessToken'),
+        sessionStorage.getItem('draft'),
+      ]),
+      [true, 'fixture', null],
+    )
+    await twin.setContent(
+      '<label for="q">City</label><input id="q"><input aria-label="Secret" type="password">',
+    )
+    await twin.locator('#q').focus()
+    const f = await run('frame', { ...other, id: clone.id })
+    assert.equal(f.field.label, 'City')
+    assert.equal(f.field.secret, false)
+    await twin.locator('[type=password]').focus()
+    await assert.rejects(
+      run('text', { ...other, id: clone.id, rev: f.rev, value: 'sample' }),
+      /stale/,
+    )
+    await run('stop', { ...other, id: clone.id })
     const page = await run('read')
     assert.ok(!page.image)
     assert.ok(!JSON.stringify(page).includes('sample'))
@@ -183,6 +239,9 @@ test(
     await run('execute', { id, ref: field.ref, value: 'hello' })
     await run('stop', { id })
     assert.equal(engine.browser, null)
+    const fromChat = await run('visit', { room: 'three' })
+    assert.match(fromChat.text, /Ready/)
+    await run('stop', { id: fromChat.id, room: 'three' })
     const next = await run('open', { restore: true, mobile: false })
     const restored = engine.tabs.get(owner).context.pages()[0]
     for (const [mobile, width] of [
@@ -267,7 +326,7 @@ test(
       <form><button>Show all</button></form><a data-method="post" href="/topics">Topics</a>
       <a href="/collections/%64elete/9">More</a>`)
     const library = await run('read')
-    const entries = library.controls.filter((x) => x.browse)
+    const entries = library.controls.filter((x) => x.browse && x.role !== 'back')
     assert.deepEqual(
       entries.map((e) => e.role),
       ['link', 'link', 'expand'],
@@ -281,6 +340,34 @@ test(
     assert.match(hours.text, /Friday/)
     await run('browse', { id: next.id, ref: hours.controls.find((c) => c.context === 'Sun').ref })
     assert.equal(restored.url(), url + '/collections/weather?id=456')
+    const detail = await run('read')
+    const back = detail.controls.find((c) => c.role === 'back')
+    assert.ok(back?.browse)
+    const listing = await run('browse', { id: next.id, ref: back.ref })
+    assert.equal(restored.url(), url + '/portfolio')
+    assert.match(listing.text, /Ready/)
+    await restored.setContent(
+      '<main><div class="tile" style="cursor:pointer"><h3>عیار</h3><div>۳۴۵</div></div><article><h3>Sunrise</h3><span>Trail</span></article><div style="cursor:pointer">Unknown</div><div style="cursor:pointer"><h3>Delete item</h3></div></main>',
+    )
+    await restored.evaluate(() => {
+      document.querySelector('article').onclick = () =>
+        (document.querySelector('article span').textContent = 'Alpine route')
+      document
+        .querySelector('.tile')
+        .addEventListener(
+          'click',
+          () => (document.querySelector('.tile div').textContent = 'جزئیات'),
+        )
+    })
+    const cards = await run('read')
+    assert.equal(cards.controls.find((c) => c.label === 'Unknown')?.browse, false)
+    assert.equal(cards.controls.find((c) => c.label === 'Delete item')?.browse, false)
+    const firstCard = cards.controls.find((c) => c.label === 'عیار')
+    assert.ok(firstCard?.browse)
+    const more = await run('browse', { id: next.id, ref: firstCard.ref })
+    assert.match(more.text, /جزئیات/)
+    const secondCard = more.controls.find((c) => c.label === 'Sunrise')
+    assert.match((await run('browse', { id: next.id, ref: secondCard.ref })).text, /Alpine route/)
     await run('forget', { origin: url })
     await run('stop', { id: next.id })
     const previous = await run('open', { url: 'https://www.example.com/' })

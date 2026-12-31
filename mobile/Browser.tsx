@@ -1,5 +1,5 @@
 import { useTheme } from './theme'
-import { tr, uiRow, uiAlign } from './locale.ts'
+import { tr, uiRow, uiAlign, isFa } from './locale.ts'
 import React, { useState, useRef, useEffect, useContext } from 'react'
 import {
   View,
@@ -37,6 +37,7 @@ type State = {
   image?: string
   stamp?: string
   keyboard?: string
+  field?: { id: string; label: string; secret: boolean; kind: string }
   saved: { origin: string; until: number }[]
 }
 type Props = {
@@ -80,7 +81,7 @@ export function BrowserWindow({
   const [remember, save] = useState(false),
     [show, manual] = useState(false),
     [input, write] = useState(''),
-    [visible, see] = useState(false)
+    [visibility, see] = useState<boolean>()
   const [active, foreground] = useState(true),
     [busy, load] = useState(false),
     [switching, chooseSite] = useState(false)
@@ -108,13 +109,59 @@ export function BrowserWindow({
       ? waiting
       : undefined
   const focused = view && !!state?.keyboard
+  const field = state?.field
+  const visible = visibility ?? (!!field && !field.secret)
+  const title =
+    field?.label ||
+    (field?.kind === 'password'
+      ? isFa
+        ? 'رمز عبور'
+        : 'Password'
+      : field?.kind === 'email'
+        ? isFa
+          ? 'ایمیل'
+          : 'Email'
+        : field?.kind === 'search'
+          ? isFa
+            ? 'جست‌وجو'
+            : 'Search'
+          : tr('نوشتن در سایت'))
+  // The Android modal may already be resized by the IME. Compensate only
+  // for the remaining overlap, measured in the modal's own window.
+  const hostView = useRef<React.ComponentRef<typeof View>>(null)
+  const imeY = useRef<number | undefined>(undefined)
+  const [imeOpen, showIme] = useState(false)
+  const measureIme = () => {
+    if (Platform.OS !== 'android') return
+    hostView.current?.measureInWindow((_x, y, _w, h) => {
+      const top = imeY.current
+      keyboardHeight(top === undefined ? 0 : Math.max(0, Math.min(h - 120, y + h - top)))
+    })
+  }
+  useEffect(() => {
+    if (Platform.OS !== 'android') return
+    const shown = Keyboard.addListener('keyboardDidShow', (e) => {
+      imeY.current = e.endCoordinates.screenY
+      showIme(true)
+      measureIme()
+    })
+    const hidden = Keyboard.addListener('keyboardDidHide', () => {
+      imeY.current = undefined
+      showIme(false)
+      keyboardHeight(0)
+    })
+    return () => {
+      shown.remove()
+      hidden.remove()
+    }
+  }, [])
   const latest = useRef<State | undefined>(undefined),
     abort = useRef<AbortController | null>(null),
     alive = useRef(true)
   const down = useRef({ x: 0, y: 0 })
   const clear = () => {
     write('')
-    see(false)
+    see(undefined)
   }
   function finish() {
     abort.current?.abort()
@@ -122,7 +169,11 @@ export function BrowserWindow({
     close()
   }
   function sync(v: State) {
-    if (v.origin !== latest.current?.origin || v.rev !== latest.current?.rev) {
+    if (
+      v.origin !== latest.current?.origin ||
+      v.field?.id !== latest.current?.field?.id ||
+      (v.rev !== latest.current?.rev && !v.field)
+    ) {
       clear()
       if (v.origin !== latest.current?.origin) save(false)
     }
@@ -462,528 +513,541 @@ export function BrowserWindow({
   )
   return (
     <Modal transparent visible animationType={wide ? 'fade' : 'slide'} onRequestClose={goBack}>
-      <KeyboardAvoidingView
-        behavior={
-          Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined
-        }
-        style={{
-          flex: 1,
-          direction: 'ltr',
-          alignItems: 'center',
-          justifyContent: 'center',
-          paddingTop: wide ? 0 : insets.top,
-          paddingBottom: keyboard + (wide ? 0 : insets.bottom),
-          ...(wide ? theme.veil : { backgroundColor: theme.surface }),
-        }}
-      >
-        <Pressable
-          accessibilityLabel={tr('بازگشت به گفتگو')}
-          style={StyleSheet.absoluteFill}
-          onPress={finish}
-        />
-        <View
+      <View ref={hostView} collapsable={false} onLayout={measureIme} style={{ flex: 1 }}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={{
-            width: shellW,
-            height: shellH,
-            maxHeight: '100%',
-            backgroundColor: theme.surface,
-            ...(wide && theme.floating),
-            borderRadius: wide ? 20 : 0,
-            overflow: 'hidden',
+            flex: 1,
+            direction: 'ltr',
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingTop: wide ? 0 : insets.top,
+            paddingBottom: keyboard + (wide || imeOpen || keyboard > 0 ? 0 : insets.bottom),
+            ...(wide ? theme.veil : { backgroundColor: theme.surface }),
           }}
         >
+          <Pressable
+            accessibilityLabel={tr('بازگشت به گفتگو')}
+            style={StyleSheet.absoluteFill}
+            onPress={finish}
+          />
           <View
             style={{
-              flexDirection: 'row',
-              gap: wide ? 5 : 0,
-              alignItems: 'center',
-              height: wide ? 58 : 54,
-              paddingHorizontal: wide ? 12 : 5,
-              borderBottomColor: edge,
-              borderBottomWidth: 1,
+              width: shellW,
+              ...(wide ? { height: shellH } : { flex: 1 }),
+              maxHeight: '100%',
+              backgroundColor: theme.surface,
+              ...(wide && theme.floating),
+              borderRadius: wide ? 20 : 0,
+              overflow: 'hidden',
             }}
           >
-            {tool('close', tr('بستن مرورگر'), finish)}
-            {view && (
-              <>
-                {tool('back', tr('بازگشت در سایت'), () => void run('back'), busy)}
-                {wide && tool('retry', tr('تازه‌سازی سایت'), () => void run('reload'), busy)}
-              </>
-            )}
-            {view ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={tr('تغییر نشانی سایت')}
-                onPress={openInput}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  height: 36,
-                  borderRadius: 13,
-                  paddingHorizontal: 10,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 7,
-                  backgroundColor: theme.muted,
-                }}
-              >
-                <Icon name="lock" size={15} color={dim} />
-                <T
-                  numberOfLines={1}
-                  style={{ fontSize: 13, color: ink, writingDirection: 'ltr', flexShrink: 1 }}
-                >
-                  {host}
-                </T>
-              </Pressable>
-            ) : (
-              <T bold style={{ flex: 1, textAlign: 'center', fontSize: 15 }}>
-                {switching && state?.live ? tr('نشانی جدید') : tr('مرورگر من')}
-              </T>
-            )}
-            {view && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={tr('ادامه در چت')}
-                disabled={busy || !!input}
-                onPress={() => {
-                  Keyboard.dismiss()
-                  setMenu('share')
-                }}
-                style={{
-                  flexDirection: uiRow,
-                  alignItems: 'center',
-                  gap: 7,
-                  paddingHorizontal: wide ? 11 : 8,
-                  opacity: busy || !!input ? 0.5 : 1,
-                  marginHorizontal: wide ? 5 : 3,
-                  height: 36,
-                  borderRadius: 12,
-                  backgroundColor: color + '10',
-                }}
-              >
-                {wide && <Icon name="chat" size={17} color={color} />}
-                <T bold style={{ color, fontSize: wide ? 13 : 12 }}>
-                  {tr('ادامه در چت')}
-                </T>
-              </Pressable>
-            )}
-            {state?.live ? (
-              switching ? (
-                tool('undo', tr('انصراف'), goBack)
-              ) : (
-                tool('more', tr('گزینه‌های مرورگر'), () => {
-                  Keyboard.dismiss()
-                  setMenu('more')
-                })
-              )
-            ) : (
-              <View style={{ width: 40 }} />
-            )}
-          </View>
-          {busy && (
             <View
               style={{
-                position: 'absolute',
-                top: wide ? 55 : 51,
-                height: 2,
-                left: 8,
-                right: 8,
-                backgroundColor: color,
-                zIndex: 2,
-              }}
-            />
-          )}
-          {view && state ? (
-            <View
-              style={{
-                flex: 1,
+                flexDirection: 'row',
+                gap: wide ? 5 : 0,
                 alignItems: 'center',
-                backgroundColor: theme.muted,
-                overflow: 'hidden',
+                height: wide ? 58 : 54,
+                paddingHorizontal: wide ? 12 : 5,
+                borderBottomColor: edge,
+                borderBottomWidth: 1,
               }}
             >
-              {state.image ? (
-                <View
-                  key={state.id}
-                  ref={frame}
-                  accessible
-                  accessibilityLabel={tr('صفحهٔ زندهٔ ') + host}
-                  style={{
-                    width: Math.floor(screenW * scale),
-                    height: Math.floor(screenH * scale),
-                    flexShrink: 0,
-                    backgroundColor: theme.surface,
-                    overflow: 'hidden',
-                    ...(Platform.OS === 'web'
-                      ? ({ cursor: 'pointer', touchAction: 'none', userSelect: 'none' } as any)
-                      : {}),
-                  }}
-                  onStartShouldSetResponder={() => true}
-                  onResponderTerminationRequest={() => false}
-                  onResponderGrant={(e) => {
-                    suggest(false)
-                    down.current = { x: e.nativeEvent.locationX, y: e.nativeEvent.locationY }
-                  }}
-                  onResponderRelease={(e) => {
-                    if (busy) return
-                    const { x, y } = down.current,
-                      dy = y - e.nativeEvent.locationY
-                    if (Math.abs(dy) > 9) drag(dy / scale)
-                    else if (Math.abs(x - e.nativeEvent.locationX) < 12 && Number.isFinite(x + y)) {
-                      clear()
-                      void run('tap', {
-                        x: Math.max(0, Math.min(screenW - 1, Math.floor(x / scale))),
-                        y: Math.max(0, Math.min(screenH - 1, Math.floor(y / scale))),
-                      })
-                    }
-                  }}
-                >
-                  <Image
-                    pointerEvents="none"
-                    resizeMode="stretch"
-                    style={StyleSheet.absoluteFill}
-                    source={{ uri: 'data:image/jpeg;base64,' + state.image }}
-                  />
-                </View>
-              ) : (
-                <ActivityIndicator color={color} style={{ marginTop: 48 }} />
-              )}
-              {tip && !focused && !!state.image && (
-                <View
-                  style={[
-                    s.row,
-                    {
-                      pointerEvents: 'none',
-                      position: 'absolute',
-                      bottom: 18,
-                      backgroundColor: '#171A31E8',
-                      paddingHorizontal: 14,
-                      paddingVertical: 9,
-                      borderRadius: 20,
-                    },
-                  ]}
-                >
-                  <Icon name="cursor" color="white" size={17} />
-                  <T style={{ fontSize: 12, color: 'white' }}>
-                    {wide ? tr('روی صفحه کلیک کن یا اسکرول کن') : tr('مستقیم روی صفحه بزن یا بکش')}
-                  </T>
-                </View>
-              )}
-            </View>
-          ) : editing ? (
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{
-                flexGrow: 1,
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 16,
-                padding: wide ? 34 : 18,
-                paddingBottom: wide ? 86 : 48,
-              }}
-            >
-              <View
-                style={{
-                  width: 64,
-                  height: 64,
-                  borderRadius: 22,
-                  backgroundColor: color + '10',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Icon name="globe" size={34} />
-              </View>
-              <T bold style={{ fontSize: 21 }}>
-                {tr('کدام سایت را باز کنم؟')}
-              </T>
-              {command}
-              <T style={{ fontSize: 12, color: dim, textAlign: 'center', lineHeight: 21 }}>
-                {tr('صفحه روی سرور باز می‌شود. رمز را فقط در خود سایت وارد کن.')}
-              </T>
-              {!state?.live && !!state?.saved?.length && (
-                <View style={{ width: '100%', maxWidth: 486, gap: 3, marginTop: 10 }}>
-                  <T style={s.sub}>{tr('ورودهای ذخیره‌شده')}</T>
-                  {state.saved.map((v) => (
-                    <View key={v.origin}>
-                      {row('lock', domain(v.origin), () => start(v.origin, true))}
-                    </View>
-                  ))}
-                </View>
-              )}
-            </ScrollView>
-          ) : (
-            <View
-              style={{
-                flex: 1,
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: 24,
-                gap: 15,
-              }}
-            >
-              {busy || !active ? (
-                <ActivityIndicator color={color} />
-              ) : (
+              {tool('close', tr('بستن مرورگر'), finish)}
+              {view && (
                 <>
-                  <Icon name="globe" size={32} />
-                  <T bold>{host}</T>
-                  <T style={s.sub}>
-                    {state?.locked
-                      ? tr('کنترل با دستگاه دیگری است')
-                      : state?.other
-                        ? tr('این صفحه در گفتگوی دیگری در دسترس است')
-                        : tr('دستیار به صفحه دسترسی دارد')}
-                  </T>
-                  {!state?.locked && (
-                    <Btn label={tr('کنترل صفحه')} icon="cursor" go={() => void run('claim')} />
-                  )}
+                  {tool('back', tr('بازگشت در سایت'), () => void run('back'), busy)}
+                  {wide && tool('retry', tr('تازه‌سازی سایت'), () => void run('reload'), busy)}
                 </>
               )}
+              {view ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('تغییر نشانی سایت')}
+                  onPress={openInput}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    height: 36,
+                    borderRadius: 13,
+                    paddingHorizontal: 10,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 7,
+                    backgroundColor: theme.muted,
+                  }}
+                >
+                  <Icon name="lock" size={15} color={dim} />
+                  <T
+                    numberOfLines={1}
+                    style={{ fontSize: 13, color: ink, writingDirection: 'ltr', flexShrink: 1 }}
+                  >
+                    {host}
+                  </T>
+                </Pressable>
+              ) : (
+                <T bold style={{ flex: 1, textAlign: 'center', fontSize: 15 }}>
+                  {switching && state?.live ? tr('نشانی جدید') : tr('مرورگر من')}
+                </T>
+              )}
+              {view && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('ادامه در چت')}
+                  disabled={busy || !!input}
+                  onPress={() => {
+                    Keyboard.dismiss()
+                    setMenu('share')
+                  }}
+                  style={{
+                    flexDirection: uiRow,
+                    alignItems: 'center',
+                    gap: 7,
+                    paddingHorizontal: wide ? 11 : 8,
+                    opacity: busy || !!input ? 0.5 : 1,
+                    marginHorizontal: wide ? 5 : 3,
+                    height: 36,
+                    borderRadius: 12,
+                    backgroundColor: color + '10',
+                  }}
+                >
+                  {wide && <Icon name="chat" size={17} color={color} />}
+                  <T bold style={{ color, fontSize: wide ? 13 : 12 }}>
+                    {tr('ادامه در چت')}
+                  </T>
+                </Pressable>
+              )}
+              {state?.live ? (
+                switching ? (
+                  tool('undo', tr('انصراف'), goBack)
+                ) : (
+                  tool('more', tr('گزینه‌های مرورگر'), () => {
+                    Keyboard.dismiss()
+                    setMenu('more')
+                  })
+                )
+              ) : (
+                <View style={{ width: 40 }} />
+              )}
             </View>
-          )}
-          {focused && (
-            <View
-              style={{
-                paddingHorizontal: wide ? 18 : 8,
-                paddingVertical: wide ? 10 : 6,
-                backgroundColor: theme.soft,
-                borderTopWidth: 1,
-                borderColor: edge,
-              }}
-            >
-              <View style={{ width: '100%', maxWidth: 720, alignSelf: 'center', gap: 5 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: wide ? 7 : 3 }}>
+            {busy && (
+              <View
+                style={{
+                  position: 'absolute',
+                  top: wide ? 55 : 51,
+                  height: 2,
+                  left: 8,
+                  right: 8,
+                  backgroundColor: color,
+                  zIndex: 2,
+                }}
+              />
+            )}
+            {view && state ? (
+              <View
+                style={{
+                  flex: 1,
+                  alignItems: 'center',
+                  backgroundColor: theme.muted,
+                  overflow: 'hidden',
+                }}
+              >
+                {state.image ? (
                   <View
+                    key={state.id}
+                    ref={frame}
+                    accessible
+                    accessibilityLabel={tr('صفحهٔ زندهٔ ') + host}
                     style={{
-                      flex: 1,
-                      minWidth: 0,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      borderWidth: 1,
-                      borderColor: typing ? color + 'A0' : edge,
-                      ...(typing && Platform.OS === 'web'
-                        ? { boxShadow: '0 0 0 3px ' + color + '0C' }
-                        : {}),
-                      borderRadius: 16,
+                      width: Math.floor(screenW * scale),
+                      height: Math.floor(screenH * scale),
+                      flexShrink: 0,
                       backgroundColor: theme.surface,
-                      paddingHorizontal: 4,
-                      height: 48,
+                      overflow: 'hidden',
+                      ...(Platform.OS === 'web'
+                        ? ({ cursor: 'pointer', touchAction: 'none', userSelect: 'none' } as any)
+                        : {}),
+                    }}
+                    onStartShouldSetResponder={() => true}
+                    onResponderTerminationRequest={() => false}
+                    onResponderGrant={(e) => {
+                      suggest(false)
+                      down.current = { x: e.nativeEvent.locationX, y: e.nativeEvent.locationY }
+                    }}
+                    onResponderRelease={(e) => {
+                      if (busy) return
+                      const { x, y } = down.current,
+                        dy = y - e.nativeEvent.locationY
+                      if (Math.abs(dy) > 9) drag(dy / scale)
+                      else if (
+                        Math.abs(x - e.nativeEvent.locationX) < 12 &&
+                        Number.isFinite(x + y)
+                      ) {
+                        clear()
+                        void run('tap', {
+                          x: Math.max(0, Math.min(screenW - 1, Math.floor(x / scale))),
+                          y: Math.max(0, Math.min(screenH - 1, Math.floor(y / scale))),
+                        })
+                      }
                     }}
                   >
-                    {tool(
-                      visible ? 'hide' : 'eye',
-                      visible ? tr('پنهان کردن') : tr('نمایش ورودی'),
-                      () => see(!visible),
-                      false,
-                      dim,
+                    <Image
+                      pointerEvents="none"
+                      resizeMode="stretch"
+                      style={StyleSheet.absoluteFill}
+                      source={{ uri: 'data:image/jpeg;base64,' + state.image }}
+                    />
+                  </View>
+                ) : (
+                  <ActivityIndicator color={color} style={{ marginTop: 48 }} />
+                )}
+                {tip && !focused && !!state.image && (
+                  <View
+                    style={[
+                      s.row,
+                      {
+                        pointerEvents: 'none',
+                        position: 'absolute',
+                        bottom: 18,
+                        backgroundColor: '#171A31E8',
+                        paddingHorizontal: 14,
+                        paddingVertical: 9,
+                        borderRadius: 20,
+                      },
+                    ]}
+                  >
+                    <Icon name="cursor" color="white" size={17} />
+                    <T style={{ fontSize: 12, color: 'white' }}>
+                      {wide
+                        ? tr('روی صفحه کلیک کن یا اسکرول کن')
+                        : tr('مستقیم روی صفحه بزن یا بکش')}
+                    </T>
+                  </View>
+                )}
+              </View>
+            ) : editing ? (
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{
+                  flexGrow: 1,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 16,
+                  padding: wide ? 34 : 18,
+                  paddingBottom: wide ? 86 : 48,
+                }}
+              >
+                <View
+                  style={{
+                    width: 64,
+                    height: 64,
+                    borderRadius: 22,
+                    backgroundColor: color + '10',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Icon name="globe" size={34} />
+                </View>
+                <T bold style={{ fontSize: 21 }}>
+                  {tr('کدام سایت را باز کنم؟')}
+                </T>
+                {command}
+                <T style={{ fontSize: 12, color: dim, textAlign: 'center', lineHeight: 21 }}>
+                  {tr('صفحه روی سرور باز می‌شود. رمز را فقط در خود سایت وارد کن.')}
+                </T>
+                {!!state?.saved?.length && (
+                  <View style={{ width: '100%', maxWidth: 486, gap: 3, marginTop: 10 }}>
+                    <T style={s.sub}>{tr('ورودهای ذخیره‌شده')}</T>
+                    {state.saved.map((v) => (
+                      <View key={v.origin}>
+                        {row('lock', domain(v.origin), () => start(v.origin, true))}
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </ScrollView>
+            ) : (
+              <View
+                style={{
+                  flex: 1,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 24,
+                  gap: 15,
+                }}
+              >
+                {busy || !active ? (
+                  <ActivityIndicator color={color} />
+                ) : (
+                  <>
+                    <Icon name="globe" size={32} />
+                    <T bold>{host}</T>
+                    <T style={s.sub}>
+                      {state?.locked
+                        ? tr('کنترل با دستگاه دیگری است')
+                        : state?.other
+                          ? tr('این صفحه در گفتگوی دیگری در دسترس است')
+                          : tr('دستیار به صفحه دسترسی دارد')}
+                    </T>
+                    {!state?.locked && (
+                      <Btn label={tr('کنترل صفحه')} icon="cursor" go={() => void run('claim')} />
                     )}
-                    <TextInput
-                      autoFocus
-                      value={input}
-                      onChangeText={write}
-                      onFocus={() => setTyping(true)}
-                      onBlur={() => setTyping(false)}
-                      secureTextEntry={!visible}
-                      textContentType="none"
-                      autoComplete="off"
-                      importantForAutofill="no"
-                      maxLength={1200}
-                      autoCorrect={false}
-                      autoCapitalize="none"
-                      accessibilityLabel={tr('ورودی مستقیم سایت')}
-                      placeholder={tr('نوشتن در سایت')}
-                      placeholderTextColor={dim}
+                  </>
+                )}
+              </View>
+            )}
+            {focused && (
+              <View
+                style={{
+                  paddingHorizontal: wide ? 18 : 8,
+                  paddingVertical: wide ? 10 : 6,
+                  backgroundColor: theme.soft,
+                  borderTopWidth: 1,
+                  borderColor: edge,
+                }}
+              >
+                <View style={{ width: '100%', maxWidth: 720, alignSelf: 'center', gap: 5 }}>
+                  <View style={[s.row, { gap: 5, paddingHorizontal: 5 }]}>
+                    <T numberOfLines={1} style={{ fontSize: 12, color: ink, flex: 1 }}>
+                      {title}
+                    </T>
+                    <Icon name="lock" size={12} color={dim} />
+                    <T numberOfLines={1} style={{ fontSize: 11, color: dim }}>
+                      {isFa ? 'از سرور می‌گذرد · خارج از چت' : 'Via server · outside chat'}
+                    </T>
+                  </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: wide ? 7 : 3 }}>
+                    <View
                       style={{
                         flex: 1,
                         minWidth: 0,
-                        fontSize: 16,
-                        color: ink,
-                        height: 44,
-                        paddingHorizontal: 5,
-                        textAlign: uiAlign,
-                        fontFamily: 'Regular',
-                        ...(Platform.OS === 'web'
-                          ? {
-                              outlineStyle: 'solid' as const,
-                              outlineColor: 'transparent',
-                              outlineWidth: 0,
-                            }
-                          : {}),
-                      }}
-                      returnKeyType="done"
-                      submitBehavior="submit"
-                      onSubmitEditing={enter}
-                    />
-                    {input ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={tr('درج در سایت')}
-                        disabled={busy}
-                        onPress={enter}
-                        style={({ pressed }) => ({
-                          flexDirection: uiRow,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          backgroundColor: color,
-                          borderRadius: 12,
-                          gap: 4,
-                          height: 36,
-                          minWidth: 36,
-                          paddingHorizontal: 9,
-                          opacity: pressed || busy ? 0.64 : 1,
-                        })}
-                      >
-                        <Icon name="check" size={18} color={theme.onAccent} />
-                        {width >= 360 && (
-                          <T bold style={{ fontSize: 12, color: theme.onAccent }}>
-                            {tr('درج')}
-                          </T>
-                        )}
-                      </Pressable>
-                    ) : (
-                      tool(
-                        'erase',
-                        tr('پاک کردن یک حرف'),
-                        () => void run('key', { key: 'Backspace' }),
-                        busy,
-                        dim,
-                      )
-                    )}
-                  </View>
-                  {!input && (
-                    <View
-                      style={{
                         flexDirection: 'row',
                         alignItems: 'center',
-                        backgroundColor: theme.edge,
-                        borderRadius: 14,
-                        padding: 2,
+                        borderWidth: 1,
+                        borderColor: typing ? color + 'A0' : edge,
+                        ...(typing && Platform.OS === 'web'
+                          ? { boxShadow: '0 0 0 3px ' + color + '0C' }
+                          : {}),
+                        borderRadius: 16,
+                        backgroundColor: theme.surface,
+                        paddingHorizontal: 4,
+                        height: 48,
                       }}
                     >
-                      {tool('tab', tr('کادر بعدی'), () => void run('key', { key: 'Tab' }), busy)}
-                      <View style={{ width: 1, height: 18, backgroundColor: theme.edge }} />
-                      {tool('enter', tr('اینتر'), () => void run('key', { key: 'Enter' }), busy)}
-                    </View>
-                  )}
-                </View>
-                <View style={[s.row, { justifyContent: 'center', gap: 5 }]}>
-                  <Icon name="lock" size={12} color={dim} />
-                  <T style={{ fontSize: 11, color: dim, textAlign: 'center' }}>
-                    {tr('ورودی از سرور می‌گذرد و در چت ذخیره نمی‌شود.')}
-                  </T>
-                </View>
-              </View>
-            </View>
-          )}
-          {!!error && (
-            <View style={[s.row, { paddingHorizontal: 12, backgroundColor: theme.danger }]}>
-              <T style={{ fontSize: 13, color: red, flex: 1 }}>{error}</T>
-              {tool('close', tr('بستن پیام'), () => fail(''))}
-            </View>
-          )}
-          {!!menu && (
-            <>
-              <Pressable
-                accessibilityLabel={tr('بستن گزینه‌ها')}
-                onPress={() => setMenu('')}
-                style={[StyleSheet.absoluteFill, { backgroundColor: '#2529441C' }]}
-              />
-              <View
-                style={{
-                  ...card,
-                  position: 'absolute',
-                  top: wide ? 54 : 51,
-                  right: 9,
-                  width: Math.min(305, shellW - 18),
-                  maxHeight: '84%',
-                }}
-              >
-                <ScrollView keyboardShouldPersistTaps="always">
-                  {menu === 'share' ? (
-                    <View style={{ padding: 5, gap: 12 }}>
-                      <T bold style={{ fontSize: 15 }}>
-                        {tr('ادامه با دستیار')}
-                      </T>
-                      <T style={{ fontSize: 13, color: dim, lineHeight: 22 }}>
-                        {tr('دستیار می‌تواند متن صفحهٔ ')}
-                        {host} {tr('را بخواند و بخش‌های نمایشی را باز کند.')}
-                      </T>
-                      {task && (
-                        <T numberOfLines={2} style={{ fontSize: 13, lineHeight: 21, color }}>
-                          {tr('ادامهٔ بررسی «')}
-                          {task.input}»
-                        </T>
+                      {tool(
+                        visible ? 'hide' : 'eye',
+                        visible ? tr('پنهان کردن') : tr('نمایش ورودی'),
+                        () => see(!visible),
+                        false,
+                        dim,
                       )}
-                      <View style={s.row}>
-                        <T style={{ fontSize: 13, flex: 1 }}>
-                          {tr('ذخیرهٔ ورود تا ')}
-                          {fa(days)} {tr('روز')}
-                        </T>
-                        <Switch
-                          value={remember}
-                          onValueChange={save}
-                          accessibilityLabel={tr('ذخیرهٔ ورود')}
-                          trackColor={{ true: color, false: theme.edge }}
-                        />
-                      </View>
-                      {remember && (
-                        <T style={s.sub}>{tr('اطلاعات ورود این سایت روی سرور رمزگذاری می‌شود.')}</T>
+                      <TextInput
+                        autoFocus
+                        value={input}
+                        onChangeText={write}
+                        onFocus={() => setTyping(true)}
+                        onBlur={() => setTyping(false)}
+                        secureTextEntry={!visible}
+                        textContentType="none"
+                        autoComplete="off"
+                        importantForAutofill="no"
+                        maxLength={1200}
+                        autoCorrect={false}
+                        autoCapitalize="none"
+                        accessibilityLabel={tr('ورودی مستقیم سایت')}
+                        placeholder={title}
+                        accessibilityHint={title}
+                        placeholderTextColor={dim}
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          fontSize: 16,
+                          color: ink,
+                          height: 44,
+                          paddingHorizontal: 5,
+                          textAlign: uiAlign,
+                          fontFamily: 'Regular',
+                          ...(Platform.OS === 'web'
+                            ? {
+                                outlineStyle: 'solid' as const,
+                                outlineColor: 'transparent',
+                                outlineWidth: 0,
+                              }
+                            : {}),
+                        }}
+                        returnKeyType="done"
+                        submitBehavior="submit"
+                        onSubmitEditing={enter}
+                      />
+                      {input ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={tr('درج در سایت')}
+                          disabled={busy}
+                          onPress={enter}
+                          style={({ pressed }) => ({
+                            flexDirection: uiRow,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: color,
+                            borderRadius: 12,
+                            gap: 4,
+                            height: 36,
+                            minWidth: 36,
+                            paddingHorizontal: 9,
+                            opacity: pressed || busy ? 0.64 : 1,
+                          })}
+                        >
+                          <Icon name="check" size={18} color={theme.onAccent} />
+                          {width >= 360 && (
+                            <T bold style={{ fontSize: 12, color: theme.onAccent }}>
+                              {tr('درج')}
+                            </T>
+                          )}
+                        </Pressable>
+                      ) : (
+                        tool(
+                          'erase',
+                          tr('پاک کردن یک حرف'),
+                          () => void run('key', { key: 'Backspace' }),
+                          busy,
+                          dim,
+                        )
                       )}
-                      <View style={s.row}>
-                        <Btn
-                          primary
-                          label={tr('اشتراک صفحه و ادامه')}
-                          icon="chat"
-                          disabled={busy || !!input}
-                          go={() => void run('share', { remember, resumeJob: task?.id })}
-                          style={{ minHeight: 39, paddingHorizontal: 13 }}
-                        />
-                        <Btn label={tr('انصراف')} go={goBack} style={{ borderWidth: 0 }} />
-                      </View>
                     </View>
-                  ) : menu === 'stop' ? (
-                    <View style={{ gap: 9, padding: 6 }}>
-                      <T bold>{tr('همهٔ صفحه‌های این نشست بسته شوند؟')}</T>
-                      <View style={s.row}>
-                        <Btn
-                          label={tr('پایان نشست')}
-                          icon="off"
-                          color={red}
-                          go={() => void run('stop')}
-                        />
-                        <Btn label={tr('انصراف')} go={goBack} style={{ borderWidth: 0 }} />
-                      </View>
-                    </View>
-                  ) : (
-                    <>
-                      {view && (
-                        <>
-                          {row('plus', tr('سایت جدید'), openInput)}
-                          {row('retry', tr('تازه‌سازی سایت'), () => void run('reload'))}
-                          {row('up', tr('بالای صفحه'), () => drag(-Math.round(screenH * 0.78)))}
-                          {row('down', tr('پایین صفحه'), () => drag(Math.round(screenH * 0.78)))}
-                        </>
-                      )}
-                      {row('chat', tr('بازگشت به گفتگو'), finish)}
+                    {!input && (
                       <View
                         style={{
-                          height: 1,
-                          backgroundColor: edge,
-                          marginHorizontal: 10,
-                          marginVertical: 4,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          backgroundColor: theme.edge,
+                          borderRadius: 14,
+                          padding: 2,
                         }}
-                      />
-                      {row('off', tr('پایان نشست'), () => setMenu('stop'), red)}
-                    </>
-                  )}
-                </ScrollView>
+                      >
+                        {tool('tab', tr('کادر بعدی'), () => void run('key', { key: 'Tab' }), busy)}
+                        <View style={{ width: 1, height: 18, backgroundColor: theme.edge }} />
+                        {tool('enter', tr('اینتر'), () => void run('key', { key: 'Enter' }), busy)}
+                      </View>
+                    )}
+                  </View>
+                </View>
               </View>
-            </>
-          )}
-        </View>
-      </KeyboardAvoidingView>
+            )}
+            {!!error && (
+              <View style={[s.row, { paddingHorizontal: 12, backgroundColor: theme.danger }]}>
+                <T style={{ fontSize: 13, color: red, flex: 1 }}>{error}</T>
+                {tool('close', tr('بستن پیام'), () => fail(''))}
+              </View>
+            )}
+            {!!menu && (
+              <>
+                <Pressable
+                  accessibilityLabel={tr('بستن گزینه‌ها')}
+                  onPress={() => setMenu('')}
+                  style={[StyleSheet.absoluteFill, { backgroundColor: '#2529441C' }]}
+                />
+                <View
+                  style={{
+                    ...card,
+                    position: 'absolute',
+                    top: wide ? 54 : 51,
+                    right: 9,
+                    width: Math.min(305, shellW - 18),
+                    maxHeight: '84%',
+                  }}
+                >
+                  <ScrollView keyboardShouldPersistTaps="always">
+                    {menu === 'share' ? (
+                      <View style={{ padding: 5, gap: 12 }}>
+                        <T bold style={{ fontSize: 15 }}>
+                          {tr('ادامه با دستیار')}
+                        </T>
+                        <T style={{ fontSize: 13, color: dim, lineHeight: 22 }}>
+                          {tr('دستیار می‌تواند متن صفحهٔ ')}
+                          {host} {tr('را بخواند و بخش‌های نمایشی را باز کند.')}
+                        </T>
+                        {task && (
+                          <T numberOfLines={2} style={{ fontSize: 13, lineHeight: 21, color }}>
+                            {tr('ادامهٔ بررسی «')}
+                            {task.input}»
+                          </T>
+                        )}
+                        <View style={s.row}>
+                          <T style={{ fontSize: 13, flex: 1 }}>
+                            {tr('ذخیرهٔ ورود تا ')}
+                            {fa(days)} {tr('روز')}
+                          </T>
+                          <Switch
+                            value={remember}
+                            onValueChange={save}
+                            accessibilityLabel={tr('ذخیرهٔ ورود')}
+                            trackColor={{ true: color, false: theme.edge }}
+                          />
+                        </View>
+                        {remember && (
+                          <T style={s.sub}>
+                            {isFa
+                              ? 'ورود رمزگذاری‌شده در همهٔ گفتگوها و دستگاه‌های این حساب برای همین سایت استفاده می‌شود. ممکن است سایت زودتر ورود مجدد بخواهد.'
+                              : 'This encrypted sign-in is reused for this site across chats and devices on your account. The site can expire it sooner.'}
+                          </T>
+                        )}
+                        <View style={s.row}>
+                          <Btn
+                            primary
+                            label={tr('اشتراک صفحه و ادامه')}
+                            icon="chat"
+                            disabled={busy || !!input}
+                            go={() => void run('share', { remember, resumeJob: task?.id })}
+                            style={{ minHeight: 39, paddingHorizontal: 13 }}
+                          />
+                          <Btn label={tr('انصراف')} go={goBack} style={{ borderWidth: 0 }} />
+                        </View>
+                      </View>
+                    ) : menu === 'stop' ? (
+                      <View style={{ gap: 9, padding: 6 }}>
+                        <T bold>{tr('همهٔ صفحه‌های این نشست بسته شوند؟')}</T>
+                        <View style={s.row}>
+                          <Btn
+                            label={tr('پایان نشست')}
+                            icon="off"
+                            color={red}
+                            go={() => void run('stop')}
+                          />
+                          <Btn label={tr('انصراف')} go={goBack} style={{ borderWidth: 0 }} />
+                        </View>
+                      </View>
+                    ) : (
+                      <>
+                        {view && (
+                          <>
+                            {row('plus', tr('سایت جدید'), openInput)}
+                            {row('retry', tr('تازه‌سازی سایت'), () => void run('reload'))}
+                            {row('up', tr('بالای صفحه'), () => drag(-Math.round(screenH * 0.78)))}
+                            {row('down', tr('پایین صفحه'), () => drag(Math.round(screenH * 0.78)))}
+                          </>
+                        )}
+                        {row('chat', tr('بازگشت به گفتگو'), finish)}
+                        <View
+                          style={{
+                            height: 1,
+                            backgroundColor: edge,
+                            marginHorizontal: 10,
+                            marginVertical: 4,
+                          }}
+                        />
+                        {row('off', tr('پایان نشست'), () => setMenu('stop'), red)}
+                      </>
+                    )}
+                  </ScrollView>
+                </View>
+              </>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </View>
     </Modal>
   )
 }

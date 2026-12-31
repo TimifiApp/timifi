@@ -20,6 +20,14 @@ for (const width of [390, 1240]) {
         colorScheme: process.env.TIMIFI_TEST_DARK ? 'dark' : 'light',
         serviceWorkers: 'block',
       })
+      let memory = {
+        enabled: true,
+        revision: 1,
+        items: [
+          { category: 'interest', id: 'f1', text: 'دوچرخه‌سواری رو دوست دارم.', manual: false },
+          { category: 'tool', id: 'f2', text: 'گزارش‌ها در بخش تحلیل سایت هستند.', manual: false },
+        ],
+      }
       const me = {
         assistant: 'تیمیفی',
         name: 'آزمایش',
@@ -31,6 +39,7 @@ for (const width of [390, 1240]) {
         preferences: {
           revision: 1,
           values: {
+            userProfile: null,
             assistantName: 'تیمیفی',
             assistantTitle: 'دستیار شخصی',
             accent: 'iris',
@@ -190,6 +199,10 @@ for (const width of [390, 1240]) {
               ...state,
               ...(['frame', 'tap', 'text'].includes(body.op) ? { image } : {}),
               keyboard: body.op === 'tap' ? 'keyboard' : '',
+              field:
+                body.op === 'tap'
+                  ? { id: 'query', secret: false, kind: 'text', label: 'نام کاربری' }
+                  : undefined,
             },
           })
         }
@@ -230,6 +243,17 @@ for (const width of [390, 1240]) {
               },
             },
           })
+        }
+        if (path === 'v1/memory') {
+          if (r.request().method() === 'POST') {
+            const p = r.request().postDataJSON()
+            assert.equal(p.revision, memory.revision)
+            memory.revision++
+            if (p.op === 'toggle') memory.enabled = p.enabled
+            if (p.id) memory.items = memory.items.filter((i) => i.id !== p.id)
+            if (p.op === 'save') memory.items.unshift({ ...p.item, id: p.id || 'f3', manual: true })
+          }
+          return r.fulfill({ json: memory })
         }
         if (path === 'v1/preferences') {
           const p = r.request().postDataJSON()
@@ -473,7 +497,34 @@ for (const width of [390, 1240]) {
         const composer = page.getByLabel('متن پیام', { exact: true })
         const microphone = page.getByRole('button', { name: /پیام صوتی|ادامه با صدا/ })
         await microphone.waitFor()
+        await page.getByRole('button', { name: 'چی صدات کنم؟' }).click()
+        await page.getByLabel('نام یا نام کامل', { exact: true }).fill('آوا سادات نیک‌نام')
+        await page.getByLabel('اصلاح نام و نام خانوادگی', { exact: true }).click()
+        await page.getByLabel('نام', { exact: true }).fill('آوا سادات')
+        await page.getByLabel('نام خانوادگی', { exact: true }).fill('نیک‌نام')
+        await shot('name')
+        await page.getByLabel('ذخیره نام', { exact: true }).click()
+        await page.getByLabel('ذخیره نام', { exact: true }).waitFor({ state: 'hidden' })
+        assert.deepEqual(me.preferences.values.userProfile, {
+          given: 'آوا سادات',
+          family: 'نیک‌نام',
+        })
+        const greeting = page.getByTestId('greeting')
+        const intro = await greeting.innerText()
+        assert.ok(intro && !intro.includes('نیک‌نام'))
+        await shot('welcome')
         await composer.fill('Hello')
+        if (width === 390) {
+          await page.setViewportSize({ width, height: 445 })
+          await page.waitForTimeout(310)
+          assert.equal(await greeting.innerText(), intro)
+          assert.ok(
+            (await greeting.boundingBox()).y + (await greeting.boundingBox()).height <
+              (await composer.boundingBox()).y,
+          )
+          await shot('short')
+          await page.setViewportSize({ width, height: 844 })
+        }
         assert.equal(await composer.evaluate((el) => getComputedStyle(el).textAlign), 'left')
         await composer.fill('س')
         assert.equal(await composer.evaluate((el) => getComputedStyle(el).textAlign), 'right')
@@ -510,6 +561,25 @@ for (const width of [390, 1240]) {
         assert.equal(me.preferences.values.assistantIcon, 'robot')
         assert.equal(me.preferences.values.assistantName, 'نوا')
         await shot('profile')
+        if (width < 850) await page.getByLabel('برگشت', { exact: true }).click()
+        const button = (name) => page.getByRole('button', { name, exact: true })
+        await button('حافظه').click()
+        await button('افزودن یادداشت').click()
+        await page.getByLabel('متن یادداشت').fill('قهوه رو تلخ می‌خورم.')
+        await button('ذخیره یادداشت').click()
+        await page.getByText('قهوه رو تلخ می‌خورم.').waitFor()
+        await shot('memory')
+        await button('ویرایش یادداشت').first().click()
+        await page.getByLabel('متن یادداشت').fill('قهوه رو با شیر می‌خورم.')
+        await button('ذخیره یادداشت').click()
+        await page.getByText('قهوه رو با شیر می‌خورم.').waitFor()
+        await button('حذف یادداشت').first().click()
+        await button('حذف').last().click()
+        await page.getByText('قهوه رو با شیر می‌خورم.').waitFor({ state: 'hidden' })
+        assert.equal(memory.items.length, 2)
+        await page.getByLabel('به خاطر سپردن', { exact: true }).click()
+        await page.getByText(/یادداشت‌ها می‌مونن/).waitFor()
+        assert.equal(memory.enabled, false)
         if (width < 850) await page.getByLabel('برگشت', { exact: true }).click()
         await page.getByRole('button', { name: 'گفتگو و پاسخ‌ها', exact: true }).click()
         const model = page.getByRole('radio', { name: /Astra 6.3/ })
@@ -764,9 +834,13 @@ for (const width of [390, 1240]) {
         if (width < 500) await screen.tap({ position: { x: 52, y: 50 } })
         else await screen.click({ position: { x: 52, y: 50 } })
         const field = page.getByLabel('ورودی مستقیم سایت')
+        await field.waitFor()
+        assert.equal(await field.getAttribute('placeholder'), 'نام کاربری')
         await shot('input')
         await field.fill('sample')
+        assert.notEqual(await field.getAttribute('type'), 'password')
         await shot('typing')
+        await page.getByLabel('پنهان کردن', { exact: true }).click()
         assert.equal(await field.getAttribute('type'), 'password')
         await page.getByRole('button', { name: 'درج در سایت', exact: true }).click()
         await page.getByRole('button', { name: 'ادامه در چت', exact: true }).click()
@@ -903,6 +977,8 @@ for (const width of [390, 1240]) {
         await page.getByRole('button', { name: 'شروع پیگیری', exact: true }).last().click()
         await page.getByText('سه نمایشگاه برای این هفته پیدا شد.').waitFor()
         await page.getByText('ظرفیت سالن‌ها رو بررسی می‌کنم.').waitFor()
+        assert.equal(await greeting.count(), 0)
+        await page.getByTestId('delivery').last().waitFor()
         await shot('progress')
         await page.getByRole('button', { name: 'توقف بررسی ابزارها', exact: true }).click()
         await page
