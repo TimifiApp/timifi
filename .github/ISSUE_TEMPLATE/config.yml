@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: مشکل امنیتی / Security problem
+    url: https://github.com/TimifiApp/timifi/security/advisories/new
+    about: فقط نگه‌دارندگان می‌بینند / Only the maintainers can read it

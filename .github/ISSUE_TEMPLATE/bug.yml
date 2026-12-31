@@ -1,0 +1,38 @@
+name: گزارش خطا / Bug report
+description: چیزی درست کار نمی‌کند / Something does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        مشکل امنیتی را اینجا ننویس و کلید، رمز یا دادهٔ واقعی نگذار.
+        Do not report vulnerabilities here, and do not include keys, passwords or real data.
+  - type: textarea
+    id: problem
+    attributes:
+      label: چه شد و چه انتظاری داشتی؟ / What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: مراحل تکرار / Steps to reproduce
+      placeholder: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: دستگاه، سیستم‌عامل و مرورگر / Device, system and browser
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: شناسهٔ کامیت یا نسخه / Commit or version
+  - type: textarea
+    id: extra
+    attributes:
+      label: تصویر یا گزارش خطا / Screenshot or log

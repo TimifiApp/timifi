@@ -1,0 +1,20 @@
+name: پیشنهاد / Idea
+description: یک نیاز یا بهبود / A need or an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: چه مشکلی را حل می‌کند و برای چه کسی؟ / What problem does it solve, and for whom?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: پیشنهادت چیست؟ / What do you suggest?
+  - type: checkboxes
+    id: help
+    attributes:
+      label: مشارکت / Contribution
+      options:
+        - label: می‌توانم در ساختش کمک کنم / I can help build it

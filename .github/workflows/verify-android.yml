@@ -72,6 +72,26 @@ jobs:
           grep -q 'ir.timifi.app' screen.xml
           grep -q 'Authenticator' screen.xml
           echo 'Android rendered login and a native text input'
+      - name: The phone accepts the app as its assistant and the assist key opens it
+        run: |
+          adb shell cmd role add-role-holder android.app.role.ASSISTANT ir.timifi.app
+          adb shell cmd role get-role-holders android.app.role.ASSISTANT | grep -Fx ir.timifi.app
+          adb shell am force-stop ir.timifi.app
+          adb shell input keyevent KEYCODE_HOME
+          sleep 2
+          adb logcat -c
+          adb shell input keyevent KEYCODE_ASSIST
+          top=''
+          for i in {1..12}; do
+            sleep 2
+            top="$(adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' || true)"
+            if [[ "$top" == *ir.timifi.app/.MainActivity* ]]; then break; fi
+          done
+          echo "$top"
+          [[ "$top" == *ir.timifi.app/.MainActivity* ]]
+          sleep 5
+          adb shell pidof ir.timifi.app
+          if adb logcat -d -s AndroidRuntime:E | grep -q 'ir.timifi.app'; then exit 1; fi
       - name: Diagnostics on this fresh device only
         if: failure()
         run: |
