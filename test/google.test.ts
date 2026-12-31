@@ -111,6 +111,18 @@ test('Google signup, repeat login, isolation and explicit owner link', async (t)
   assert.notEqual(b.me.preferences.values.assistantName, 'نوا')
   const again = (await call('login/google', await proof('new-user'))).json()
   assert.equal(again.me.scope, a.me.scope)
+  assert.equal(
+    (
+      await call(
+        'memory',
+        { revision: 0, op: 'save', item: { category: 'interest', text: 'Ceramics' } },
+        a.token,
+      )
+    ).statusCode,
+    200,
+  )
+  assert.equal((await call('memory', undefined, again.token)).json().items[0].text, 'Ceramics')
+  assert.deepEqual((await call('memory', undefined, b.token)).json().items, [])
   assert.equal(again.me.preferences.values.assistantTitle, 'همیار روزانه')
   assert.equal((await call('sessions', undefined, a.token)).json().items.length, 3)
   assert.equal((await call('sessions', undefined, b.token)).json().items.length, 1)

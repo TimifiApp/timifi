@@ -28,7 +28,16 @@ export const models = ['gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.3-astra'] as const
 export function availableModels(ctx: Ctx) {
   return !ctx.member && ctx.chat?.baseUrl === 'local:codex' && ctx.name === 'owner' ? models : []
 }
+// null means never asked. Empty names explicitly opt out across devices.
+const namePart = z.union([
+  z.literal(''),
+  label(48, '').refine((v) => /^[\p{L}\p{M} .’'\-\u200C]+$/u.test(v)),
+])
 const schema = z.strictObject({
+  userProfile: z
+    .strictObject({ given: namePart, family: namePart })
+    .refine((p) => !!p.given || !p.family)
+    .nullable(),
   modelChoice: z.enum(models),
   effort: z.enum(['low', 'medium', 'high']),
   assistantIcon: z.enum(['timifi', 'robot', 'orbit', 'spark', 'pixel', 'echo', 'nova', 'pilot']),
@@ -47,6 +56,7 @@ type Values = z.infer<typeof schema>
 // The part of the same choices that an organization can preset or open to its people.
 const shared = schema
   .omit({
+    userProfile: true,
     modelChoice: true,
     effort: true,
     assistantIcon: true,
@@ -59,6 +69,7 @@ export const personalizable = shared.keyof()
 export const organizationDefaults = shared.partial()
 type Shared = z.infer<typeof shared>
 export const defaults: Values = {
+  userProfile: null,
   modelChoice: 'gpt-6.2-sol',
   effort: 'medium',
   browserDays: '7',
@@ -111,6 +122,8 @@ export async function applySuggestion(
 ) {
   const { text, changes, openSettings } = result
   if (changes === null) return { text, openSettings }
+  if (typeof changes === 'object' && 'userProfile' in changes)
+    return { text: 'نام خودت را در «حساب من» تنظیم کن.', openSettings: true }
   // Cost-affecting changes always come from the account controls.
   if (typeof changes === 'object' && ('modelChoice' in changes || 'effort' in changes))
     return { text: 'مدل و میزان تلاش را در تنظیمات گفتگو انتخاب کن.', openSettings: true }

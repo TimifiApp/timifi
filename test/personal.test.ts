@@ -59,8 +59,86 @@ test('the ChatGPT connector only works in the isolated owner profile', async (t)
   const pin = (await pairCode('owner')).pin
   const login = (await app.inject({ method: 'POST', url: '/v1/pair', payload: { pin } })).json()
   const headers = { authorization: 'Bearer ' + login.token, origin: 'https://timifi.ir' }
+  {
+    const book = async (body?: object) =>
+      app.inject({ method: body ? 'POST' : 'GET', url: '/v1/memory', headers, payload: body })
+    assert.equal((await app.inject({ method: 'GET', url: '/v1/memory' })).statusCode, 401)
+    assert.equal((await book()).json().items.length, 0)
+    const prompt = 'گزارش‌ها رو همیشه در reports.example.org می‌خونم'
+    const proposal = {
+      text: 'گزارش‌ها در reports.example.org هستند.',
+      category: 'tool',
+      evidence: 'گزارش‌ها رو همیشه در reports.example.org',
+      replaceId: '',
+    }
+    const { learn, memories } = await import('../memory.ts')
+    const turn = (room: string, input: string, expected: number | null) =>
+      runPersonal(owner, room, input, null, new AbortController().signal, {
+        model: async (_ctx, _history, _prompt, _signal, _preferences, meta) => {
+          if (expected === null) assert.equal(meta?.memory, undefined)
+          else assert.equal((meta?.memory as any[]).length, expected)
+          return {
+            action: 'none',
+            text: 'ok',
+            changes: null,
+            openSettings: false,
+            argumentsJson: '{}',
+            target: '',
+            memories: [
+              proposal,
+              proposal,
+              { ...proposal, text: 'invented.example.net' },
+              { ...proposal, evidence: 'absent', text: 'invented' },
+            ],
+          }
+        },
+        call: async () => {
+          throw Error('unexpected')
+        },
+        edit: async () => {
+          throw Error('unexpected')
+        },
+      })
+    await turn('a', prompt, 0)
+    const learned = (await book()).json()
+    assert.equal(learned.items.length, 1)
+    assert.equal(learned.items[0].manual, false)
+    assert.equal(learned.items[0].text, proposal.text)
+    assert.equal(learned.items[0].evidence, undefined)
+    await turn('b', 'سایت گزارش‌ها؟', 1)
+    const id = learned.items[0].id
+    for (const text of [
+      'password: unsafe',
+      'رمز من ۱۲۳',
+      'https://example.org/?token=foo',
+      '+1 212 123 4567',
+    ])
+      assert.equal(
+        (await book({ op: 'save', revision: 1, item: { category: 'about', text } })).statusCode,
+        400,
+      )
+    const updated = (
+      await book({ op: 'save', id, revision: 1, item: { category: 'tool', text: 'در سایت شخصی' } })
+    ).json()
+    await learn(owner.name, updated, prompt, [{ ...proposal, replaceId: id }])
+    assert.equal((await memories(owner.name)).items[0].text, 'در سایت شخصی')
+    assert.equal((await book({ op: 'delete', id, revision: 1 })).statusCode, 409)
+    assert.equal((await book({ op: 'delete', id, revision: 2 })).statusCode, 200)
+    await learn(owner.name, updated, prompt, [proposal])
+    assert.equal((await memories(owner.name)).items.length, 0)
+    await book({ op: 'toggle', enabled: false, revision: 3 })
+    await turn('c', prompt, null)
+    assert.equal((await memories(owner.name)).items.length, 0)
+    await book({ op: 'toggle', enabled: true, revision: 4 })
+  }
   const post = (revision: number, patch: object) =>
     app.inject({ method: 'POST', url: '/v1/preferences', headers, payload: { revision, patch } })
+  assert.equal(login.me.preferences.values.userProfile, null)
+  assert.equal((await post(0, { userProfile: { given: '', family: 'Example' } })).statusCode, 400)
+  assert.equal(
+    (await post(0, { userProfile: { given: 'bad\nlabel', family: '' } })).statusCode,
+    400,
+  )
   assert.equal(login.me.preferences.values.accent, 'iris')
   assert.deepEqual(login.me.modelChoices, ['gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.3-astra'])
   assert.equal(login.me.preferences.values.modelChoice, 'gpt-6.2-sol')
@@ -115,12 +193,14 @@ test('the ChatGPT connector only works in the isolated owner profile', async (t)
     assert.equal((await post(legacy.revision, bad)).statusCode, 400)
   }
   const patch = {
+    userProfile: { given: 'محمد رضا', family: 'نیک‌نام' },
     assistantName: ' آیلا ',
     assistantTitle: 'همراه من',
     modelChoice: 'gpt-6.3-astra',
     effort: 'high',
   }
   const saved = (await post(legacy.revision, patch)).json()
+  assert.deepEqual((await me()).preferences.values.userProfile, patch.userProfile)
   assert.equal(saved.values.assistantName, 'آیلا')
   assert.equal(saved.values.assistantTitle, patch.assistantTitle)
   assert.equal((await me()).preferences.values.modelChoice, patch.modelChoice)
@@ -164,6 +244,7 @@ test('the ChatGPT connector only works in the isolated owner profile', async (t)
   })
   assert.deepEqual(reset.json().values, {
     ...legacy.values,
+    userProfile: patch.userProfile,
     modelChoice: patch.modelChoice,
     effort: patch.effort,
   })

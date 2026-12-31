@@ -168,7 +168,7 @@ export function browserEntry(web: { state?: string; origin?: string }, prompt: s
       tools.read =
         '{} Inspect the page already shared with this chat. login=logout indicates a session; unknown is inconclusive.'
     if (web.state === 'ready')
-      tools.open = '{"url":"https://…"} Read a public site. Prefer an explicit requestedSites address.'
+      tools.open = '{"url":"https://…"} Read a site. A savedOrigins match can reuse the account sign-in if still valid. Prefer an explicit requestedSites address.'
     tools.manage =
       '{"resume":true} Private handoff for sign-in, CAPTCHA, or sharing. Set resume=false for manual use only. Optional url must come from requestedSites.'
   }
@@ -178,7 +178,7 @@ function pageTools(controls: Control[]) {
   const tools: Record<string, string> = { manage: '{} Request private user interaction if required.' }
   if (controls.some((c) => c.browse))
     tools.browse =
-      '{"ref":"…"} Inspect a read-only view on this site using a current browse=true control. Returns the updated page.'
+      '{"ref":"…"} Open a read-only view using a current browse=true control. Items can open details. A back control returns to the list to inspect other items. Keep useful findings in the working note.'
   if (controls.some((c) => c.kind === 'click' && !c.browse))
     tools.click = '{"ref":"…"} Request approval for a change or an uncertain click.'
   if (controls.some((c) => c.kind === 'fill'))
@@ -251,6 +251,7 @@ const progress = z.object({
   seen: z.array(z.string().length(64)),
   path: z.array(z.string().max(82)).max(8),
   note: z.string().max(1600),
+  findings:z.array(z.string().max(500)).max(8).optional(),
   retry: z.boolean(),
   waited: z.string().optional(),
   afterApproval: z.boolean(),
@@ -459,6 +460,7 @@ export async function browserAnswer(
         recentRequests: preferences.context ? recentRequests : [],
         visited: trail.path,
         notes: trail.note,
+        earlierFindings:trail.findings,
         previous: trail.afterApproval
           ? 'approved-step-completed'
           : trail.seen.length
@@ -524,13 +526,17 @@ export async function browserAnswer(
     trail.retry = false
     trail.afterApproval = false
     if (out.text && !hasCredential(out.text)) trail.note = out.text.slice(0, 1600)
+    const finding = (out.finding || (item.role === 'back' ? out.text : ''))?.trim()
+    if (finding && !hasCredential(finding) && !trail.findings?.includes(finding)) {
+      trail.findings = [...(trail.findings || []), finding.slice(0, 500)].slice(-8)
+    }
     const actionKey = key(item)
     tried.add(actionKey)
     trail.seen.push(actionKey)
     trail.path = [...trail.path, item.label].slice(-8)
     const action = { id: page.id, ref: item.ref, trail }
     if (item.kind === 'click' && args.value === undefined) {
-      if (!item.browse || out.target !== 'browse')
+      if (!item.browse)
         return proposal(
           page.origin,
           'انتخاب «' + item.label + '»' + (item.context ? ' در «' + item.context + '»' : ''),

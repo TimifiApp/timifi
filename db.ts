@@ -102,6 +102,9 @@ export async function init() {
       'CREATE TABLE IF NOT EXISTS personal_devices (digest TEXT PRIMARY KEY REFERENCES sessions(digest) ON DELETE CASCADE,label TEXT NOT NULL,mobile INTEGER NOT NULL,seen BIGINT NOT NULL)',
     )
     await rows(
+      'CREATE TABLE IF NOT EXISTS personal_memory (account TEXT PRIMARY KEY,revision INTEGER NOT NULL,body TEXT NOT NULL)',
+    )
+    await rows(
       'CREATE TABLE IF NOT EXISTS personal_preferences (account TEXT PRIMARY KEY,revision INTEGER NOT NULL,body TEXT NOT NULL)',
     )
     await rows(
