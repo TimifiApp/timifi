@@ -32,7 +32,12 @@ test('meter each model call, isolate usage, count cached and reasoning once, res
   })
   const name = 'g_' + token().slice(0, 28)
   const now = Date.parse('2026-12-29T20:30:01.000Z')
-  await recordUsage('owner', 'sol', { input: 100, output: 20, cached: 40, reasoning: 8 }, now - 2000)
+  await recordUsage(
+    'owner',
+    'sol',
+    { input: 100, output: 20, cached: 40, reasoning: 8 },
+    now - 2000,
+  )
   await recordUsage('owner', 'sol', { input: 6, output: 3, cached: 2 }, now)
   await recordUsage('owner', 'old', { input: 4, output: 7 }, now - 32 * 86400000)
   await recordUsage('owner', 'sol', { input: 10, cached: 20, output: 2 }, now)
@@ -73,7 +78,10 @@ test('meter each model call, isolate usage, count cached and reasoning once, res
   assert.equal((await usageFor('empty', now)).lifetime.calls, 0)
   process.env.TIMIFI_MEMBER_MODEL = 'owner_chat'
   assert.equal(context(name).chat, null)
-  await assert.rejects(personalChat(context(name), [], 'test', new AbortController().signal), /DENIED/)
+  await assert.rejects(
+    personalChat(context(name), [], 'test', new AbortController().signal),
+    /DENIED/,
+  )
   process.env.TIMIFI_MEMBER_MODEL = 'test_member'
   globalThis.fetch = async (url, init) => {
     assert.equal(String(url), 'http://127.0.0.1:8000/v1/chat/completions')
@@ -115,4 +123,45 @@ test('meter each model call, isolate usage, count cached and reasoning once, res
   })
   assert.equal(read.json().monthly.at(-1).input, 41)
   assert.ok(!read.body.includes('owner') && !read.body.includes('sol'))
+
+  const { withinRequest } = await import('../inference.ts')
+  const second = 'g_' + token().slice(0, 28)
+  const unused = 'g_' + token().slice(0, 28)
+  for (const account of [name, second, unused])
+    await rows(
+      'INSERT INTO personal_google(account,subject,email,created) VALUES(?,?,?,?)',
+      account,
+      hash(account),
+      account + '@example.test',
+      Date.now(),
+    )
+  const run = (account: string, id: string, attempts: number) => {
+    const ctx = context(account)
+    return withinRequest(ctx, { id, room: 'same-room' }, async () => {
+      for (let i = 0; i < attempts; i++)
+        await personalChat(ctx, [], 'test', new AbortController().signal)
+    })
+  }
+  await Promise.all([run(name, 'job-a', 1), run(second, 'job-b', 2)])
+  await recordUsage(second, 'unknown', undefined)
+  const report = await rows(
+    readFileSync(new URL('../../infrastructure/personal/usage.sql', import.meta.url), 'utf8'),
+  )
+  const other = report.find((r) => r.account === second)
+  assert.equal(other.calls, 3)
+  assert.equal(other.linked_requests, 1)
+  assert.equal(other.unmeasured_calls, 1)
+  assert.equal(other.measured_tokens, 104)
+  assert.equal(other.cached_subset, 20)
+  assert.equal(other.reasoning_subset, 2)
+  assert.equal(report.find((r) => r.account === unused).calls, 0)
+  assert.equal(report.find((r) => r.account === name).unmeasured_calls, 0)
+  assert.equal(report.find((r) => r.account === 'owner').measured_tokens, 140)
+  assert.ok(!JSON.stringify(report).includes('@example.test'))
+  const scoped = await app.inject({
+    url: '/v1/usage?account=' + second,
+    headers: { authorization: 'Bearer ' + key },
+  })
+  assert.equal(scoped.json().lifetime.calls, 2)
+  assert.ok(scoped.body.includes('job-a') && !scoped.body.includes('job-b'))
 })
