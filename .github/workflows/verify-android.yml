@@ -16,6 +16,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           run="${GITHUB_REF_NAME#verify-apk-}"
+          if [[ "$run" =~ ^site-([1-9][0-9]*)-([0-9a-f]{64})$ ]]; then
+            version="${BASH_REMATCH[1]}"
+            expected="${BASH_REMATCH[2]}"
+            curl --fail --retry 2 --max-time 100 -o Timifi-Personal.apk "https://timifi.ir/downloads/android/$version/Timifi.apk"
+            echo "$expected  Timifi-Personal.apk" | sha256sum -c -
+            exit 0
+          fi
           run="${run%%-*}"
           [[ "$run" =~ ^[0-9]+$ ]]
           test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq .path)" = .github/workflows/internal-android.yml

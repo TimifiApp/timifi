@@ -935,6 +935,7 @@ export function Settings(props: Props) {
                     key={id}
                     disabled={props.saving || active}
                     accessibilityRole="radio"
+                    aria-checked={active}
                     accessibilityState={{ checked: active }}
                     onPress={() => void props.save({ modelChoice: id })}
                     style={[s.row, { minHeight: 52, paddingHorizontal: 14, gap: 9 }]}

@@ -149,6 +149,7 @@ export function Choice<K extends string>({
             disabled={disabled}
             accessibilityRole="radio"
             accessibilityLabel={label + '، ' + labels[key]}
+            aria-checked={on}
             accessibilityState={{ checked: on, disabled }}
             onPress={() => !on && change(key)}
             style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({

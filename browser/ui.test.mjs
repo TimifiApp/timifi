@@ -27,6 +27,7 @@ for (const width of [390, 1240]) {
         chat: true,
         voice: false,
         shortcuts: [],
+        modelChoices: ['gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.3-astra'],
         preferences: {
           revision: 1,
           values: {
@@ -455,6 +456,22 @@ for (const width of [390, 1240]) {
         assert.equal(me.preferences.values.assistantIcon, 'robot')
         assert.equal(me.preferences.values.assistantName, 'نوا')
         await shot('profile')
+        if (width < 850) await page.getByLabel('برگشت', { exact: true }).click()
+        await page.getByRole('button', { name: 'گفتگو و پاسخ‌ها', exact: true }).click()
+        const model = page.getByRole('radio', { name: /Astra 6.3/ })
+        await model.click()
+        await page
+          .locator('[role="radio"][aria-checked="true"]')
+          .filter({ hasText: 'Astra 6.3' })
+          .waitFor()
+        assert.equal(me.preferences.values.modelChoice, 'gpt-6.3-astra')
+        await page.getByRole('radio', { name: 'میزان تلاش مدل، زیاد' }).click()
+        await page
+          .locator('[role="radio"][aria-checked="true"]')
+          .filter({ hasText: 'زیاد' })
+          .waitFor()
+        assert.equal(me.preferences.values.effort, 'high')
+        await shot('model')
         if (width < 850) await page.getByLabel('برگشت', { exact: true }).click()
         await page.getByRole('button', { name: 'مصرف · Usage', exact: true }).click()
         await page.getByText('۱۱٬۷۹۴', { exact: true }).first().waitFor()
