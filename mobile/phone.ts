@@ -15,6 +15,7 @@ type Native = {
   readAnswer: (text: string, language: string) => Promise<string>
   stopAnswer: () => void
   installUpdate: (code: number, sha: string, bytes: number) => Promise<string>
+  inPanel?: () => boolean
   closePanel: () => void
 }
 const native = assistReady ? requireOptionalNativeModule<Native>('TimifiPhone') : null
@@ -77,6 +78,7 @@ export const phone = {
   canListen: () => !!native && own().handsFree !== false && native.isAssistant(),
   isAssistant: () => !!native?.isAssistant(),
   openApp: (room: string) => native?.openApp(room),
+  inPanel: () => native?.inPanel?.() ?? false,
   closePanel: () => native?.closePanel(),
   async readyToRead(block: PhoneBlock) {
     const permission = needs[block.tool]

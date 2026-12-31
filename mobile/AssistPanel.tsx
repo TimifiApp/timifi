@@ -38,7 +38,7 @@ import { keep } from './keep'
 import { api, live, NetworkError, serverNow, storage, uuid, type Job, type User } from './net'
 import { body, deliver, pause, type Parcel } from './outbox'
 import { reviewBlock } from './permissionRules'
-import { AnswerBubble, ReplySwipe, QuoteLine, complexText } from './ChatMotion'
+import { ReplySwipe, QuoteLine, complexText } from './ChatMotion'
 import { MaterialRoot } from './Glass'
 import { phone } from './phone'
 
@@ -99,12 +99,14 @@ function Frame({
   capture,
   room,
   energy,
+  messages,
   children,
 }: {
   title: string
   capture?: () => void
   room?: string
   energy?: Animated.Value
+  messages?: React.ReactNode
   children: React.ReactNode
 }) {
   const styles = useStyles()
@@ -194,7 +196,6 @@ function Frame({
           styles.panel,
           {
             marginBottom: Math.max(insets.bottom, 10),
-            backgroundColor: theme.surface,
             opacity: shown,
             transform: [
               {
@@ -207,67 +208,70 @@ function Frame({
           },
         ]}
       >
-        <LinearGradient
-          pointerEvents="none"
-          colors={[accent + '0A', accent + '00']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0.8, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-        <View {...swipe.panHandlers} style={{ paddingTop: 5 }}>
-          <View style={styles.handle} />
-          <View style={[s.row, styles.header]}>
-            <Animated.View
-              style={
-                energy &&
-                !reduced && {
-                  transform: [
-                    { scale: energy.interpolate({ inputRange: [0, 1], outputRange: [1, 1.14] }) },
-                  ],
+        {messages}
+        <View style={styles.dock}>
+          <LinearGradient
+            pointerEvents="none"
+            colors={[accent + '0A', accent + '00']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0.8, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <View {...swipe.panHandlers} style={{ paddingTop: 5 }}>
+            <View style={styles.handle} />
+            <View style={[s.row, styles.header]}>
+              <Animated.View
+                style={
+                  energy &&
+                  !reduced && {
+                    transform: [
+                      { scale: energy.interpolate({ inputRange: [0, 1], outputRange: [1, 1.14] }) },
+                    ],
+                  }
                 }
-              }
-            >
-              <Brand size={24} />
-            </Animated.View>
-            <T
-              bold
-              numberOfLines={1}
-              accessibilityLiveRegion="polite"
-              style={{ flex: 1, fontSize: 15 }}
-            >
-              {title}
-            </T>
-            {capture && (
+              >
+                <Brand size={24} />
+              </Animated.View>
+              <T
+                bold
+                numberOfLines={1}
+                accessibilityLiveRegion="polite"
+                style={{ flex: 1, fontSize: 15 }}
+              >
+                {title}
+              </T>
+              {capture && (
+                <Btn
+                  round
+                  icon="snapshot"
+                  label={isFa ? 'پیوست تصویر صفحه' : 'Share screen snapshot'}
+                  color={accent}
+                  style={styles.action}
+                  go={capture}
+                />
+              )}
+              {room !== undefined && (
+                <Btn
+                  round
+                  icon="expand"
+                  label={tr('ادامه در تیمیفی')}
+                  color={dim}
+                  style={styles.action}
+                  go={() => leave(room)}
+                />
+              )}
               <Btn
                 round
-                icon="snapshot"
-                label={isFa ? 'پیوست تصویر صفحه' : 'Share screen snapshot'}
-                color={accent}
-                style={styles.action}
-                go={capture}
-              />
-            )}
-            {room !== undefined && (
-              <Btn
-                round
-                icon="expand"
-                label={tr('ادامه در تیمیفی')}
+                icon="close"
+                label={tr('بستن')}
                 color={dim}
                 style={styles.action}
-                go={() => leave(room)}
+                go={close}
               />
-            )}
-            <Btn
-              round
-              icon="close"
-              label={tr('بستن')}
-              color={dim}
-              style={styles.action}
-              go={close}
-            />
+            </View>
           </View>
+          {children}
         </View>
-        {children}
       </Animated.View>
     </KeyboardAvoidingView>
   )
@@ -293,7 +297,6 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     [sending, setSending] = useState(false),
     [said, keepSaid] = useState('')
   const energy = useRef(new Animated.Value(0)).current
-  const log = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const { height } = useWindowDimensions()
   const prefs = me.preferences?.values
   const accent = theme.accent((prefs && colors[prefs.accent]) || primary)
@@ -315,7 +318,8 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
       )
   }
   const readId = useRef('')
-  const last = jobs.at(-1)
+  // Keep the full queue for delivery and polling. Only the latest turn belongs on the overlay.
+  const last = sending || waiting ? undefined : jobs.at(-1)
   const working = sending || jobs.some(live)
   const busy = working || !!waiting
   async function screenshot() {
@@ -328,12 +332,17 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     try {
       const result = await phone.screenPhoto()
       if (alive.current && result) attach({ ...result, kind: 'image', name: 'screen.jpg' })
-    } catch {
+    } catch (e) {
+      const focus = (e as { code?: string })?.code === 'SCREEN_FOCUS'
       if (alive.current)
         fail(
-          isFa
-            ? 'گرفتن تصویر ممکن نشد. بعضی برنامه‌ها تصویر را محدود می‌کنند.'
-            : 'Unable to capture. Some apps restrict screenshots.',
+          focus
+            ? isFa
+              ? 'به دستیار برگرد و دوباره روی تصویر صفحه بزن.'
+              : 'Return to the assistant and tap screenshot again.'
+            : isFa
+              ? 'تصویر گرفته نشد. دوباره امتحان کن. بعضی برنامه‌ها اجازهٔ عکس گرفتن نمی‌دن.'
+              : 'Could not take a screenshot. Try again. Some apps restrict capture.',
         )
     } finally {
       sharing.current = false
@@ -519,61 +528,74 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
       last.output.openSettings ||
       last.output.tracking)
   const title = speaking ? caption || tr('میکروفون') : prefs?.assistantName || tr('تیمیفی')
-  const snapshot = photo ? <Snapshot photo={photo} remove={() => attach(undefined)} /> : null
-  const answers = useMemo(
-    () =>
-      jobs.map((j) => (
-        <View key={j.id} style={{ gap: 9 }}>
+  const snapshot = photo ? (
+    <Snapshot
+      photo={photo}
+      remove={() => attach(undefined)}
+      sendPhoto={speaking && !busy ? () => void send('', false, true) : undefined}
+    />
+  ) : null
+  const answers = last && (
+    <View key={last.id} style={{ gap: 9 }}>
+      <ReplySwipe
+        skipDrag={complexText(last.input)}
+        onReply={
+          last.status === 'done'
+            ? () => select({ id: last.id, role: 'user', text: last.input })
+            : undefined
+        }
+      >
+        <View style={styles.said}>
+          {last.quote && <QuoteLine quote={last.quote} />}
+          {!!last.files?.length && <Chips files={last.files} />}
+          <T style={[styles.question, messageAlign(last.input)]}>{last.input}</T>
+        </View>
+      </ReplySwipe>
+      {live(last) && (
+        <View style={styles.answer}>
+          <WorkProgress
+            job={last}
+            live
+            stop={() => void act(last.browsing ? '/stop-browser' : '/stop-tools', {})}
+          />
+        </View>
+      )}
+      <PhoneTask job={last} token={token} update={update} />
+      {!!last.output?.text &&
+        !reviewBlock(last) &&
+        (last.status === 'failed' || last.status === 'expired' ? (
+          <Notice text={last.output.text} />
+        ) : (
           <ReplySwipe
-            skipDrag={complexText(j.input)}
+            skipDrag={complexText(last.output.text)}
             onReply={
-              j.status === 'done'
-                ? () => select({ id: j.id, role: 'user', text: j.input })
+              last.status === 'done'
+                ? () => select({ id: last.id, role: 'assistant', text: last.output!.text })
                 : undefined
             }
           >
-            {j.quote && <QuoteLine quote={j.quote} />}
-            {!!j.files?.length && <Chips files={j.files} />}
-            <T style={[styles.said, messageAlign(j.input)]}>{j.input}</T>
+            <View style={styles.answer}>
+              <RichText body={last.output.text} size={size} />
+              {!speaking && !busy && last.status === 'done' && (
+                <AnswerVoice
+                  key={last.id}
+                  body={last.output.text}
+                  auto={last.id === readId.current}
+                />
+              )}
+            </View>
           </ReplySwipe>
-          {live(j) && (
-            <WorkProgress
-              job={j}
-              live
-              stop={() => void act(j.browsing ? '/stop-browser' : '/stop-tools', {})}
-            />
-          )}
-          <PhoneTask job={j} token={token} update={update} />
-          {!!j.output?.text &&
-            !reviewBlock(j) &&
-            (j.status === 'failed' || j.status === 'expired' ? (
-              <Notice text={j.output.text} />
-            ) : (
-              <ReplySwipe
-                skipDrag={complexText(j.output.text)}
-                onReply={
-                  j.status === 'done'
-                    ? () => select({ id: j.id, role: 'assistant', text: j.output!.text })
-                    : undefined
-                }
-              >
-                <AnswerBubble body={j.output.text}>
-                  <RichText body={j.output.text} size={size} />
-                </AnswerBubble>
-              </ReplySwipe>
-            ))}
-          <Cards
-            job={j}
-            disabled={busy}
-            send={async (input) => {
-              if (input.kind === 'text') await send(input.text)
-              return true
-            }}
-            decide={(_, approve) => void act('/decision', { approve, version: j.version })}
-          />
-        </View>
-      )),
-    [jobs, busy, size, styles, theme, quote],
+        ))}
+      <Cards
+        job={last}
+        disabled={busy}
+        send={async (input) => {
+          if (input.kind === 'text') await send(input.text)
+          return true
+        }}
+        decide={(_, approve) => void act('/decision', { approve, version: last.version })}
+      />
+    </View>
   )
   return (
     <Look avatar={prefs?.assistantIcon || 'timifi'}>
@@ -587,59 +609,54 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
           }
           room={jobs.length || waiting ? room : ''}
           energy={energy}
-        >
-          {(!!jobs.length || busy) && (
-            <ScrollView
-              ref={log}
-              style={{ maxHeight: Math.round(height * 0.46), flexGrow: 0, flexShrink: 1 }}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ gap: 18, paddingVertical: 4, paddingHorizontal: 3 }}
-              onContentSizeChange={() =>
-                jobs.length > 1 && log.current?.scrollToEnd({ animated: true })
-              }
-            >
-              {answers}
-              {!speaking &&
-                !busy &&
-                last?.status === 'done' &&
-                !!last.output?.text &&
-                !reviewBlock(last) && (
-                  <AnswerVoice
-                    key={last.id}
-                    body={last.output.text}
-                    auto={last.id === readId.current}
+          messages={
+            (last || busy) && (
+              <ScrollView
+                key={last?.id ?? 'pending'}
+                style={{ maxHeight: Math.round(height * 0.46), flexGrow: 0, flexShrink: 1 }}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ gap: 9, paddingHorizontal: 3 }}
+              >
+                {answers}
+                {(waiting || sending) && (
+                  <View style={styles.said}>
+                    <T style={[styles.question, messageAlign(said)]}>{said}</T>
+                  </View>
+                )}
+                {(waiting || sending) && (
+                  <View style={[s.row, styles.answer]}>
+                    {sending && !waiting ? (
+                      <ActivityIndicator size="small" color={accent} />
+                    ) : (
+                      <Icon name="clock" size={16} color={dim} />
+                    )}
+                    <T
+                      accessibilityLiveRegion="polite"
+                      style={[s.sub, { flex: 1, lineHeight: 22 }]}
+                    >
+                      {waiting
+                        ? tr('هنوز نرفته. وصل که شد خودش فرستاده می‌شود و می‌توانی بروی.')
+                        : tr('در حال ارسال…')}
+                    </T>
+                  </View>
+                )}
+                {needsApp && !busy && (
+                  <Btn
+                    icon="expand"
+                    label={tr('ادامه در تیمیفی')}
+                    style={{
+                      alignSelf: uiEnd,
+                      minHeight: 40,
+                      borderWidth: 0,
+                      backgroundColor: theme.surface,
+                    }}
+                    go={() => leave(room)}
                   />
                 )}
-              {(waiting || sending) && <T style={[styles.said, messageAlign(said)]}>{said}</T>}
-              {(waiting || sending) && (
-                <View style={[s.row, { gap: 7 }]}>
-                  {sending && !waiting ? (
-                    <ActivityIndicator size="small" color={accent} />
-                  ) : (
-                    <Icon name="clock" size={16} color={dim} />
-                  )}
-                  <T accessibilityLiveRegion="polite" style={[s.sub, { flex: 1, lineHeight: 22 }]}>
-                    {waiting
-                      ? tr('هنوز نرفته. وصل که شد خودش فرستاده می‌شود و می‌توانی بروی.')
-                      : tr('در حال ارسال…')}
-                  </T>
-                </View>
-              )}
-              {needsApp && !busy && (
-                <Btn
-                  icon="expand"
-                  label={tr('ادامه در تیمیفی')}
-                  style={{
-                    alignSelf: uiEnd,
-                    minHeight: 40,
-                    borderWidth: 0,
-                    backgroundColor: accent + '0D',
-                  }}
-                  go={() => leave(room)}
-                />
-              )}
-            </ScrollView>
-          )}
+              </ScrollView>
+            )
+          }
+        >
           {!!error && <Notice text={error} close={() => fail('')} />}
           {quote && <QuoteLine quote={quote} clear={() => select(undefined)} />}
           {capturing && <ActivityIndicator size="small" color={accent} />}
@@ -700,7 +717,15 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     </Look>
   )
 }
-function Snapshot({ photo, remove }: { photo: import('./net').Upload; remove: () => void }) {
+function Snapshot({
+  photo,
+  remove,
+  sendPhoto,
+}: {
+  photo: import('./net').Upload
+  remove: () => void
+  sendPhoto?: () => void
+}) {
   const { dim, ink, s, fine } = useTheme()
   const [open, show] = useState(false)
   const label = isFa ? 'تصویر صفحه' : 'Screenshot'
@@ -748,6 +773,15 @@ function Snapshot({ photo, remove }: { photo: import('./net').Upload; remove: ()
         go={remove}
         style={{ backgroundColor: 'transparent', borderWidth: 0 }}
       />
+      {sendPhoto && (
+        <Btn
+          round
+          primary
+          icon="send"
+          label={isFa ? 'ارسال فقط تصویر' : 'Send screenshot only'}
+          go={sendPhoto}
+        />
+      )}
       {open && (
         <Modal visible transparent onRequestClose={() => show(false)} animationType="fade">
           <Pressable
@@ -776,10 +810,13 @@ function Snapshot({ photo, remove }: { photo: import('./net').Upload; remove: ()
 }
 const useStyles = themed((theme) =>
   StyleSheet.create({
-    said: {
+    question: {
       color: theme.ink,
       fontSize: 14,
       lineHeight: 23,
+    },
+    said: {
+      gap: 6,
       paddingHorizontal: 13,
       paddingVertical: 8,
       backgroundColor: theme.muted,
@@ -787,12 +824,27 @@ const useStyles = themed((theme) =>
       borderRadius: 18,
       overflow: 'hidden',
       maxWidth: '90%',
+      ...(isFa ? { borderBottomRightRadius: 6 } : { borderBottomLeftRadius: 6 }),
+    },
+    answer: {
+      alignSelf: isFa ? 'flex-start' : 'flex-end',
+      maxWidth: '96%',
+      gap: 7,
+      paddingVertical: 10,
+      paddingHorizontal: 14,
+      borderRadius: 20,
+      ...(isFa ? { borderBottomLeftRadius: 6 } : { borderBottomRightRadius: 6 }),
+      backgroundColor: theme.surface,
     },
     panel: {
       alignSelf: 'center',
       width: '100%',
       maxWidth: 490,
       flexShrink: 1,
+      gap: 10,
+    },
+    dock: {
+      backgroundColor: theme.surface,
       borderRadius: 32,
       borderColor: theme.dark ? '#53535C' : '#DEDFE8',
       borderWidth: 1,

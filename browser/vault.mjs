@@ -5,6 +5,13 @@ import { address } from './egress.mjs'
 
 export const digest = (s) => createHash('sha256').update(s).digest('hex')
 const day = 86400000
+// Preserve Chrome's host-only/domain distinction, path and partition.
+export const cookieId = (c) => JSON.stringify([c.domain, c.path, c.name, c.partitionKey])
+export const applies = (c, host) =>
+  c.domain === host ||
+  (c.domain.startsWith('.') && (host === c.domain.slice(1) || host.endsWith(c.domain)))
+export const valid = (c) => c.expires == null || c.expires < 0 || c.expires * 1000 > Date.now()
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 // Save only first-party session data for an exact origin. No screenshots, passwords,
 // page contents, history, or third-party identity-provider sessions are archived.
@@ -51,13 +58,15 @@ export class Vault {
     return data
   }
   list(owner) {
+    return this.entries(owner).map(({ origin, until }) => ({ origin, until }))
+  }
+  entries(owner) {
     const prefix = digest(owner) + '-'
     return readdirSync(this.dir)
       .filter((f) => f.startsWith(prefix) && f.endsWith('.bin'))
       .flatMap((f) => {
         try {
-          const { origin, until } = this.get(owner, f.slice(prefix.length, -4))
-          return [{ origin, until }]
+          return [this.get(owner, f.slice(prefix.length, -4))]
         } catch {
           return []
         }
@@ -75,12 +84,7 @@ export class Vault {
     if (![1, 7, 30].includes(days)) throw Error('limit')
     const u = address(origin)
     if (u.origin !== origin) throw Error('address')
-    const cookies = state.cookies.filter(
-      (c) =>
-        c.domain === u.hostname ||
-        (c.domain.startsWith('.') &&
-          (u.hostname === c.domain.slice(1) || u.hostname.endsWith(c.domain))),
-    )
+    const cookies = state.cookies.filter((c) => applies(c, u.hostname) && valid(c))
     const origins = state.origins
       .filter((v) => v.origin === origin)
       .map((v) => ({
@@ -100,17 +104,67 @@ export class Vault {
     )
     if (!cookies.length && !session.length && !origins.some((v) => v.localStorage.length))
       throw Error('empty')
-    const data = Buffer.from(
-      JSON.stringify({
-        origin,
-        until: Date.now() + days * day,
-        state: { cookies, origins },
-        session,
-      }),
-    )
-    if (data.length > 1500000) throw Error('limit')
     const list = this.list(owner)
     if (!list.some((v) => v.origin === origin) && list.length >= 8) throw Error('limit')
+    const until = Date.now() + days * day
+    this.write(owner, {
+      origin,
+      until,
+      state: { cookies, origins },
+      session,
+    })
+    return until
+  }
+  // Only a user's explicit save creates an entry or extends its lifetime.
+  // Merge changes from live tabs against their last observed values. An idle
+  // tab cannot roll back a token rotation or undo a logout in another chat.
+  refreshCookies(owner, previous, current, allowed) {
+    const changes = new Set([...previous.keys(), ...current.keys()])
+    for (const key of changes) if (same(previous.get(key), current.get(key))) changes.delete(key)
+    if (!changes.size) return
+    const entries = this.entries(owner)
+    const stored = this.profile(owner, entries).cookies
+    for (const key of changes) if (!same(stored.get(key), previous.get(key))) changes.delete(key)
+    for (const entry of entries) {
+      if (allowed.get(entry.origin) !== entry.until) continue
+      const host = new URL(entry.origin).hostname
+      const cookies = new Map(entry.state.cookies.map((c) => [cookieId(c), c]))
+      let dirty = false
+      for (const key of changes) {
+        const before = previous.get(key)
+        const next = current.get(key)
+        if (!applies(next || before, host) || (before && !cookies.has(key))) continue
+        if (next && valid(next)) cookies.set(key, next)
+        else cookies.delete(key)
+        dirty = true
+      }
+      if (dirty) {
+        entry.state.cookies = [...cookies.values()]
+        if (
+          !cookies.size &&
+          !entry.session?.length &&
+          !entry.state.origins.some((site) => site.localStorage.length)
+        )
+          this.forget(owner, entry.origin)
+        else this.write(owner, entry)
+      }
+    }
+  }
+  // Never expose this profile through info/status or to a model. Only cookies
+  // travel with requests. Storage and page grants stay scoped to the origin.
+  profile(owner, entries = this.entries(owner)) {
+    const cookies = new Map()
+    const allowed = new Map()
+    for (const entry of entries.sort((a, b) => (a.updated || 0) - (b.updated || 0))) {
+      allowed.set(entry.origin, entry.until)
+      for (const c of entry.state.cookies) if (valid(c)) cookies.set(cookieId(c), c)
+    }
+    return { cookies, allowed }
+  }
+  write(owner, entry) {
+    const { origin } = entry
+    const data = Buffer.from(JSON.stringify({ ...entry, updated: Date.now() }))
+    if (data.length > 1500000) throw Error('limit')
     const iv = randomBytes(12),
       c = createCipheriv('aes-256-gcm', this.key, iv)
     c.setAAD(Buffer.from(digest(owner) + digest(origin)))

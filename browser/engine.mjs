@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { address } from './egress.mjs'
-import { digest } from './vault.mjs'
+import { digest, cookieId, applies, valid } from './vault.mjs'
 import { inspect, focusField, canBrowse, readAddress } from './surface.mjs'
 const nonce = () => randomBytes(16).toString('hex')
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -44,6 +44,8 @@ const handoff = (s) => {
   return { manual: true, origin: origin(s) }
 }
 const idle = 600000
+const cookieMap = (cookies) => new Map(cookies.filter(valid).map((c) => [cookieId(c), c]))
+const belongs = (c, sites) => [...sites.keys()].some((site) => applies(c, new URL(site).hostname))
 // For the account owner only. No text, field values, or cookies leave the tab.
 function loginHint() {
   const visible = (e) => !!e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'
@@ -87,8 +89,40 @@ export class Engine {
       })
     return next
   }
+  async checkpoint(s) {
+    if (!s.cookies) return
+    const current = cookieMap(await s.context.cookies())
+    if (s.sites.size) this.vault.refreshCookies(s.owner, s.cookies, current, s.sites)
+    s.cookies = current
+  }
+  async sync(owner, tabs) {
+    for (const tab of tabs) await this.checkpoint(tab)
+    const profile = this.vault.profile(owner)
+    for (const tab of tabs) {
+      // A sign-in may have been saved after this chat was opened. Keep
+      // tombstones for forgotten origins so they never seed a new context.
+      for (const [site, until] of profile.allowed) tab.sites.set(site, until)
+      const changes = []
+      for (const [id, c] of profile.cookies) {
+        if (JSON.stringify(tab.cookies.get(id)) !== JSON.stringify(c)) changes.push(c)
+      }
+      for (const [id, c] of tab.cookies) {
+        if (!profile.cookies.has(id) && belongs(c, profile.allowed))
+          changes.push({ ...c, value: '', expires: 1 })
+      }
+      if (changes.length) {
+        await tab.context.addCookies(changes)
+        for (const c of changes) {
+          if (valid(c)) tab.cookies.set(cookieId(c), c)
+          else tab.cookies.delete(cookieId(c))
+        }
+      }
+    }
+    return profile
+  }
   async drop(owner) {
     const s = this.tabs.get(owner)
+    if (s) await this.checkpoint(s).catch(() => {})
     this.tabs.delete(owner)
     await s?.context.close().catch(() => {})
     if (!this.tabs.size && this.browser) {
@@ -97,12 +131,17 @@ export class Engine {
       await b.close().catch(() => {})
     }
   }
-  async create(q, user, saved) {
+  async create(q, user, saved, profile) {
     const { owner, url, mobile = true, restore } = q
     const u = address(url)
     if (this.tabs.size >= 2) fail('busy')
     if (restore && !saved) fail('expired')
-    const storageState = saved?.state
+    // Chromium enforces domain, path, SameSite and Secure on each request,
+    // including redirects. Never copy a live page or its grant between chats.
+    const storageState = {
+      cookies: [...profile.cookies.values()],
+      origins: saved?.state.origins || [],
+    }
     const slot = this.tabs.has(owner) ? owner + ':' + nonce() : owner
     const viewport =
       (user && q.viewport) || (mobile ? { width: 412, height: 660 } : { width: 1080, height: 690 })
@@ -136,6 +175,8 @@ export class Engine {
         serviceWorkers: 'block',
         permissions: [],
       })
+      s.sites = new Map(profile.allowed)
+      s.cookies = cookieMap(await s.context.cookies())
       this.tabs.set(slot, s)
       s.context.setDefaultTimeout(4300)
       s.context.setDefaultNavigationTimeout(14500)
@@ -347,6 +388,7 @@ export class Engine {
     if (op === 'prune') {
       for (const [key, s] of this.tabs)
         if (Date.now() - s.at > idle || !current(s)) await this.drop(key)
+        else if (s.sites.size) await this.checkpoint(s)
       this.vault.prune()
       return {}
     }
@@ -359,7 +401,23 @@ export class Engine {
       .sort((a, b) => b.at - a.at)
     const opening = ['navigate', 'open', 'visit'].includes(op)
     const targetOrigin = opening ? address(q.url).origin : ''
+    const profile =
+      opening ||
+      (mine.length > 1 &&
+        !['info', 'sites', 'status', 'logout', 'forget', 'stop', 'frame'].includes(op))
+        ? await this.sync(owner, mine)
+        : null
     const saved = opening ? this.vault.find(owner, targetOrigin) : null
+    // Unsaved sign-ins stay in memory only while a manual browser is live.
+    // They are never silently granted to an agent or written to the vault.
+    if (opening && op !== 'visit') {
+      for (const tab of mine) {
+        for (const [key, c] of tab.cookies) {
+          if (!belongs(c, tab.sites) && !belongs(c, profile.allowed) && !profile.cookies.has(key))
+            profile.cookies.set(key, c)
+        }
+      }
+    }
     const compatible = (tab) =>
       (!tab.session || tab.session === session || (op === 'visit' && tab.room === q.room)) &&
       (tab.room || tab.space) === q.room
@@ -378,11 +436,21 @@ export class Engine {
       return this.info(s, q)
     }
     if (
-      saved &&
-      (!s || !compatible(s) || origin(s) !== targetOrigin || (op === 'visit' && !s.room))
+      (saved &&
+        (!s || !compatible(s) || origin(s) !== targetOrigin || (op === 'visit' && !s.room))) ||
+      (opening &&
+        s &&
+        !compatible(s) &&
+        (op === 'open' ||
+          (op === 'visit' && !mine.some((tab) => tab.room === q.room) && profile.allowed.size)))
     )
       s = null
-    if (op === 'info' && s && !compatible(s) && this.vault.list(owner).length)
+    if (
+      op === 'info' &&
+      s &&
+      !compatible(s) &&
+      (s.space !== q.room || this.vault.list(owner).length)
+    )
       return this.info(null, q)
     if (
       op === 'visit' &&
@@ -427,7 +495,7 @@ export class Engine {
     if (op === 'navigate') {
       if (!session) fail('locked')
       const target = address(q.url)
-      if (!s) return this.info(await this.create(q, true, saved), q)
+      if (!s) return this.info(await this.create(q, true, saved, profile), q)
       if (s.session && s.session !== session) fail('locked')
       const same =
         origin(s) === target.origin &&
@@ -453,7 +521,7 @@ export class Engine {
     }
     if (op === 'visit' || op === 'open') {
       if (s) fail('busy')
-      s = await this.create(q, op === 'open', saved)
+      s = await this.create(q, op === 'open', saved, profile)
       if (op === 'visit') return this.read(s, q)
       return this.info(s, q)
     }
@@ -573,7 +641,9 @@ export class Engine {
           )
           .catch(() => [])
         if (q.rev !== s.rev || origin(s) !== host) fail('stale')
-        this.vault.put(owner, host, state, q.days)
+        const until = this.vault.put(owner, host, state, q.days)
+        s.sites.set(host, until)
+        s.cookies = cookieMap(state.cookies)
       }
       if (q.rev !== s.rev || origin(s) !== host) fail('stale')
       revision(s)

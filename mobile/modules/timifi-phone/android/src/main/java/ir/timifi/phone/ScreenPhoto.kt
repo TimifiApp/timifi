@@ -14,6 +14,10 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContracts
 import android.util.Base64
 import android.view.WindowManager
 import expo.modules.kotlin.Promise
@@ -31,17 +35,19 @@ class ScreenPhoto : Service() {
     val id = UUID.randomUUID().toString()
     val alpha = activity.window.attributes.alpha
     val dim = activity.window.attributes.dimAmount
+    var launcher: ActivityResultLauncher<Intent>? = null
     var granted = false
   }
 
   companion object {
-    const val REQUEST = 28412
     private val main = Handler(Looper.getMainLooper())
     private var pending: Pending? = null
-    private fun finish(p: Pending, photo: Map<String, String>? = null, error: Boolean = false) {
+    private fun finish(p: Pending, photo: Map<String, String>? = null, error: Boolean = false, code: String = "SCREEN") {
       if (pending !== p) return
       pending = null
       main.removeCallbacksAndMessages(p)
+      p.launcher?.unregister()
+      p.launcher = null
       val host = p.owner.get()
       if (host != null && !host.isDestroyed && !host.isFinishing) {
         host.window.attributes = host.window.attributes.apply {
@@ -49,7 +55,7 @@ class ScreenPhoto : Service() {
           dimAmount = p.dim
         }
       }
-      if (error) p.promise.reject("SCREEN", "Screen unavailable", null)
+      if (error) p.promise.reject(code, "Screen unavailable", null)
       else p.promise.resolve(photo)
     }
 
@@ -57,7 +63,7 @@ class ScreenPhoto : Service() {
       main.post {
         if (host == null || host.javaClass.simpleName != "AssistActivity" ||
           host.isFinishing || host.isDestroyed || !host.hasWindowFocus() || pending != null) {
-          promise.reject("SCREEN", "Panel unavailable", null)
+          promise.reject("SCREEN_FOCUS", "Panel unavailable", null)
           return@post
         }
         val p = Pending(host, promise)
@@ -68,34 +74,48 @@ class ScreenPhoto : Service() {
             manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
           } else manager.createScreenCaptureIntent()
           host.window.attributes = host.window.attributes.apply { alpha = 0f; dimAmount = 0f }
-          main.postAtTime({ finish(p, error = true) }, p, android.os.SystemClock.uptimeMillis() + 90000)
-          host.startActivityForResult(request, REQUEST)
+          // The result belongs to this overlay, even if Expo's current activity
+          // changes while Android's picker is in front.
+          val registry = (host as ActivityResultRegistryOwner).activityResultRegistry
+          val launcher = registry.register("timifi.snapshot." + p.id, ActivityResultContracts.StartActivityForResult()) {
+            if (pending === p) result(p, it.resultCode, it.data)
+          }
+          p.launcher = launcher
+          main.postAtTime({ finish(p, error = true) }, p, SystemClock.uptimeMillis() + 60000)
+          launcher.launch(request)
         } catch (_: Exception) { finish(p, error = true) }
       }
     }
 
-    fun result(host: Activity, code: Int, data: Intent?) {
-      main.post {
-        val p = pending ?: return@post
-        if (p.owner.get() !== host || p.granted) return@post
-        if (code != Activity.RESULT_OK || data == null || host.isFinishing || host.isDestroyed) {
-          finish(p)
-          return@post
-        }
-        p.granted = true
-        // Let the permission dialog leave the display before acquiring the image.
-        main.postDelayed({
-          if (pending !== p) return@postDelayed
-          try {
-            if (host.isFinishing || host.isDestroyed || !host.hasWindowFocus()) {
-              finish(p)
-              return@postDelayed
-            }
-            val start = Intent(host, ScreenPhoto::class.java).putExtra("key", p.id).putExtra("permission", data)
-            if (Build.VERSION.SDK_INT >= 26) host.startForegroundService(start) else host.startService(start)
-          } catch (_: Exception) { finish(p, error = true) }
-        }, 420)
+    private fun result(p: Pending, code: Int, data: Intent?) {
+      if (p.granted) return
+      if (code != Activity.RESULT_OK || data == null) {
+        finish(p, error = code != Activity.RESULT_CANCELED)
+        return
       }
+      p.granted = true
+      val deadline = SystemClock.uptimeMillis() + 4000
+      // The result often arrives before window focus. Never capture behind
+      // another activity, and do not silently discard a slow transition.
+      fun start() {
+        if (pending !== p) return
+        val host = p.owner.get()
+        val now = SystemClock.uptimeMillis()
+        if (host == null || host.isFinishing || host.isDestroyed || now >= deadline) {
+          finish(p, error = true, code = "SCREEN_FOCUS")
+          return
+        }
+        if (!host.hasWindowFocus()) {
+          main.postAtTime({ start() }, p, now + 100)
+          return
+        }
+        try {
+          val intent = Intent(host, ScreenPhoto::class.java)
+            .putExtra("key", p.id).putExtra("permission", data)
+          if (Build.VERSION.SDK_INT >= 26) host.startForegroundService(intent) else host.startService(intent)
+        } catch (_: Exception) { finish(p, error = true) }
+      }
+      main.postAtTime({ start() }, p, SystemClock.uptimeMillis() + 350)
     }
   }
 
@@ -150,6 +170,7 @@ class ScreenPhoto : Service() {
         .setContentText(label).setOngoing(true).build()
       if (Build.VERSION.SDK_INT >= 29) startForeground(28413, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
       else startForeground(28413, notice)
+      check(p.owner.get()?.hasWindowFocus() == true && pending === p)
       val data = requireNotNull(intent.getParcelableExtra<Intent>("permission"))
       val screen = requireNotNull(getSystemService(MediaProjectionManager::class.java)
         .getMediaProjection(Activity.RESULT_OK, data))
@@ -166,18 +187,21 @@ class ScreenPhoto : Service() {
       val height = max(1, (h * scale).roundToInt())
       val input = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
       reader = input
-      main.postDelayed(timeout, 6000)
+      main.postDelayed(timeout, 8000)
       input.setOnImageAvailableListener({ source ->
         if (reader !== source) return@setOnImageAvailableListener
         try {
+          check(p.owner.get()?.hasWindowFocus() == true && pending === p)
           val picture = source.acquireLatestImage()?.use { frame ->
             val plane = frame.planes[0]
             check(plane.pixelStride == 4)
-            val stride = plane.rowStride / 4
-            val pixels = Bitmap.createBitmap(stride, height, Bitmap.Config.ARGB_8888)
-            pixels.copyPixelsFromBuffer(plane.buffer)
-            Bitmap.createBitmap(pixels, 0, 0, width, height).also { if (it !== pixels) pixels.recycle() }
+            val packed = packedRgba(plane.buffer, frame.width, frame.height, plane.rowStride)
+            Bitmap.createBitmap(frame.width, frame.height, Bitmap.Config.ARGB_8888).apply {
+              copyPixelsFromBuffer(packed)
+            }
           } ?: return@setOnImageAvailableListener
+          // The single frame is ours. End projection before encoding the preview.
+          main.removeCallbacks(timeout)
           release()
           Thread {
             val photo = try {

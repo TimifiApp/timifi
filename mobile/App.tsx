@@ -1,6 +1,6 @@
 import { UpdateCheck } from './SiteUpdate'
 import { ThreadDrawer, ReplySwipe, QuoteLine, AnswerBubble, complexText } from './ChatMotion'
-import { MaterialRoot } from './Glass'
+import { Glass, MaterialRoot } from './Glass'
 import { useTheme, themed, ThemeRoot } from './theme'
 import { AppearanceChoice, Language } from './Language'
 import { tr, uiRow, uiEnd, uiStart } from './locale.ts'
@@ -34,6 +34,8 @@ import {
   ActivityIndicator,
   Animated,
   AppState,
+  BackHandler,
+  ToastAndroid,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -64,12 +66,13 @@ import {
 import { Cards } from './Cards'
 import { onContinue } from './assist'
 import { phone } from './phone'
+import { exitGesture } from './phoneRules'
 import { PhoneTask, OtherPhoneReads } from './PhoneTask'
 import { away } from './background'
 import { Delivery } from './Delivery'
 import { keep } from './keep'
 import { body, deliver, pause, withParcels, type Parcel } from './outbox'
-import { Voice } from './Voice'
+import { Voice, VoiceGlow } from './Voice'
 // The last known conversations open at once, also without a connection.
 type Saved = { user: User; jobs: Job[] }
 type Account = { token: string; user: User; jobs?: Job[] }
@@ -100,6 +103,37 @@ export default function App() {
     </ThemeRoot>
   )
 }
+function useExitWarning(atRoot: boolean) {
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !atRoot) return
+    const exit = exitGesture()
+    const reset = () => exit.reset()
+    const state = AppState.addEventListener('change', reset)
+    const blur = AppState.addEventListener('blur', reset)
+    const keyboard = Keyboard.addListener('keyboardDidShow', reset)
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      // The floating assistant runs in a separate activity in the same JS runtime.
+      if (phone.inPanel()) return false
+      if (Keyboard.isVisible()) {
+        reset()
+        Keyboard.dismiss()
+        return true
+      }
+      if (exit.press(Date.now())) return false
+      ToastAndroid.show(
+        isFa ? 'برای خروج دوباره برگشت رو بزن' : 'Press back again to exit',
+        ToastAndroid.SHORT,
+      )
+      return true
+    })
+    return () => {
+      back.remove()
+      state.remove()
+      blur.remove()
+      keyboard.remove()
+    }
+  }, [atRoot])
+}
 function Application() {
   const theme = useTheme()
   const { green, dim, s, paper } = theme
@@ -111,6 +145,7 @@ function Application() {
     [error, fail] = useState(''),
     [retry, again] = useState(false)
   const [recovery, setRecovery] = useState(false)
+  useExitWarning(!auth)
   const keyAvailable = personal && canUseKey()
   const validCode = recovery
     ? pin.length === 20
@@ -588,6 +623,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   }
   const otherReviews = reviews.filter((j) => j.id !== items.at(-1)?.id)
   const quote = selected && items.some((j) => j.id === selected.id) ? selected : undefined
+  useExitWarning(!dialog)
   const voice = dialog === 'voice'
   const [introHeight, measureIntro] = useState(300)
   const compactIntro = kbd || landscape || introHeight < 200
@@ -1039,6 +1075,16 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       <Composer
         key={room}
         focusQuote={quote}
+        model={
+          personal && me.modelChoices?.length ? (
+            <RoomModel
+              room={room}
+              models={me.modelChoices}
+              token={token}
+              revision={prefs?.revision ?? 0}
+            />
+          ) : undefined
+        }
         attach={
           prefs
             ? {
@@ -1054,7 +1100,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             : undefined
         }
         value={text}
-        placeholder={brand?.placeholder}
+        placeholder={brand?.placeholder || (!isFa && width < 420 ? 'Message…' : undefined)}
         change={type}
         enter={enter}
         disabled={disabled}
@@ -1158,17 +1204,6 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                       !voice &&
                       items.some((j) => !['sending', 'waiting', 'refused'].includes(j.status))
                     }
-                    model={
-                      me.modelChoices?.length && !voice ? (
-                        <RoomModel
-                          key={room}
-                          room={room}
-                          models={me.modelChoices}
-                          token={token}
-                          revision={prefs?.revision ?? 0}
-                        />
-                      ) : undefined
-                    }
                     rename={renameRoom}
                   />
                 ) : (
@@ -1189,36 +1224,50 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   </Pressable>
                 )}
                 {prefs && (
-                  <WatchCenter
-                    key={me.scope}
-                    token={token}
-                    open={dialog === 'watches'}
-                    disabled={busy || voice}
-                    report={report}
-                    viewRef={viewWatch}
-                    toggle={(v) => {
-                      Keyboard.dismiss()
-                      show(v ? 'watches' : '')
-                    }}
-                    reload={refresh}
-                    room={switchRoom}
-                    changed={
-                      (jobs.filter((j) => j.output?.tracking || j.output?.notification).at(-1)
-                        ?.id || '') + watchAck
-                    }
-                  />
+                  <View
+                    style={[
+                      s.row,
+                      {
+                        flexDirection: desktop ? uiRow : 'row',
+                        gap: 0,
+                        borderRadius: 22,
+                        backgroundColor: theme.surface,
+                        borderColor: theme.dark ? '#FFFFFF26' : theme.edge,
+                        borderWidth: 1,
+                      },
+                    ]}
+                  >
+                    <Glass radius={21} />
+                    <WatchCenter
+                      key={me.scope}
+                      token={token}
+                      open={dialog === 'watches'}
+                      disabled={busy || voice}
+                      report={report}
+                      viewRef={viewWatch}
+                      toggle={(v) => {
+                        Keyboard.dismiss()
+                        show(v ? 'watches' : '')
+                      }}
+                      reload={refresh}
+                      room={switchRoom}
+                      changed={
+                        (jobs.filter((j) => j.output?.tracking || j.output?.notification).at(-1)
+                          ?.id || '') + watchAck
+                      }
+                    />
+                    <Btn
+                      round
+                      label={tr('تنظیمات')}
+                      icon="settings"
+                      disabled={voice}
+                      go={openSettings}
+                      color={ink}
+                      style={{ width: 44 }}
+                    />
+                  </View>
                 )}
-                {prefs && (
-                  <Btn
-                    round
-                    label={tr('تنظیمات')}
-                    icon="settings"
-                    disabled={voice}
-                    go={openSettings}
-                    orb
-                  />
-                )}
-                {!docked && (
+                {!docked && (!personal || !front || desktop) && (
                   <Btn
                     round
                     orb
@@ -1288,45 +1337,10 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                       {(!compactIntro || introHeight >= 114 || wide) && (
                         <View style={{ alignItems: 'center', justifyContent: 'center' }}>
                           {voice && (
-                            <>
-                              <Animated.View
-                                style={[
-                                  styles.halo,
-                                  { borderColor: green + '1A', backgroundColor: green + '09' },
-                                  {
-                                    width: '119%',
-                                    height: '119%',
-                                    transform: [
-                                      {
-                                        scale: energy.interpolate({
-                                          inputRange: [0, 1],
-                                          outputRange: [1, 1.07],
-                                        }),
-                                      },
-                                    ],
-                                  },
-                                ]}
-                              />
-                              <Animated.View
-                                style={[
-                                  styles.halo,
-                                  { borderColor: green + '1A', backgroundColor: green + '09' },
-                                  {
-                                    width: '143%',
-                                    height: '143%',
-                                    backgroundColor: 'transparent',
-                                    transform: [
-                                      {
-                                        scale: energy.interpolate({
-                                          inputRange: [0, 1],
-                                          outputRange: [1, 1.11],
-                                        }),
-                                      },
-                                    ],
-                                  },
-                                ]}
-                              />
-                            </>
+                            <VoiceGlow
+                              energy={energy}
+                              size={compactIntro ? 86 : small ? 102 : 124}
+                            />
                           )}
                           <Hero
                             paused={!!dialog || voice}
@@ -1358,7 +1372,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                               : (wide ? 26 : 21) - ((brand?.welcome?.length || 0) > 45 ? 4 : 0),
                           maxWidth: 520,
                           textAlign: 'center',
-                          marginTop: compactIntro ? 4 : voice ? (small ? 28 : 38) : small ? 6 : 12,
+                          marginTop: compactIntro ? 4 : voice ? (small ? 15 : 22) : small ? 6 : 12,
                         }}
                       >
                         {voice
@@ -1913,11 +1927,6 @@ const useStyles = themed((theme) =>
       flexBasis: '40%',
       gap: 9,
       paddingHorizontal: 14,
-    },
-    halo: {
-      position: 'absolute',
-      borderRadius: 200,
-      borderWidth: 1,
     },
     bubble: {
       alignSelf: uiEnd,

@@ -529,3 +529,16 @@ test('message alignment follows prose, independently of the interface', () => {
   }
   assert.equal(messageAlign('123', false).textAlign, 'left')
 })
+
+import { exitGesture } from './phoneRules.ts'
+
+test('Android exit needs two recent root back presses with no interruption', () => {
+  const gesture = exitGesture()
+  assert.equal(gesture.press(0), false)
+  assert.equal(gesture.press(2001), false)
+  gesture.reset()
+  assert.equal(gesture.press(2100), false)
+  assert.equal(gesture.press(2500), true)
+  assert.equal(gesture.press(2600), false)
+  assert.equal(gesture.press(100), false)
+})

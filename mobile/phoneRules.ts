@@ -91,3 +91,17 @@ export function listener() {
     return 'go on'
   }
 }
+
+export function exitGesture() {
+  let first: number | undefined
+  return {
+    reset() {
+      first = undefined
+    },
+    press(now: number) {
+      const exit = first !== undefined && now >= first && now - first <= 2000
+      first = exit ? undefined : now
+      return exit
+    },
+  }
+}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useContext } from 'react'
-import { AppState, View, Pressable, useWindowDimensions, Keyboard } from 'react-native'
+import { Platform, AppState, View, Pressable, useWindowDimensions, Keyboard } from 'react-native'
 import { isFa } from './locale'
 import { useTheme } from './theme'
 import { Accent } from './identity'
@@ -66,6 +66,8 @@ export function RoomModel({
     }
   }, [room, token, revision, open])
   const active = data?.choice ?? data?.base
+  const details = active && names[active.modelChoice] + ' · ' + levels[active.effort]
+  const compact = width < 560
   const pair = draft ?? data?.base
   const close = () => {
     if (!busy) setOpen(false)
@@ -95,25 +97,37 @@ export function RoomModel({
           setOpen(true)
           choose(undefined)
         }}
-        hitSlop={3}
+        accessibilityValue={{ text: details }}
+        accessibilityState={{ expanded: open }}
+        {...(Platform.OS === 'web' ? { title: details ? label + ' · ' + details : label } : {})}
         style={({ pressed }) => [
           s.row,
           {
-            paddingHorizontal: 8,
-            gap: 4,
-            minHeight: 40,
+            paddingHorizontal: compact ? 0 : 9,
+            width: compact ? 44 : undefined,
+            justifyContent: 'center',
+            gap: 5,
+            height: 44,
+            marginVertical: 1,
             backgroundColor: pressed ? muted : 'transparent',
-            borderRadius: 20,
+            borderRadius: 22,
           },
         ]}
       >
-        <Icon name="sparkle" size={16} color={data?.choice ? color : dim} />
-        {active && width >= 560 && (
-          <T style={{ color: dim, fontSize: 12 }}>
-            {names[active.modelChoice]} · {levels[active.effort]}
-          </T>
+        {compact && data?.choice && (
+          <View
+            style={{
+              position: 'absolute',
+              width: 32,
+              height: 32,
+              borderRadius: 16,
+              backgroundColor: color + '1A',
+            }}
+          />
         )}
-        <Icon name="down" size={12} color={dim} />
+        <Icon name="sparkle" size={compact ? 19 : 16} color={data?.choice ? color : dim} />
+        {!compact && details && <T style={{ color: dim, fontSize: 12 }}>{details}</T>}
+        {!compact && <Icon name="down" size={12} color={dim} />}
       </Pressable>
       {open && (
         <Sheet centered={width >= 580} title={label} close={close}>

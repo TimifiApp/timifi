@@ -210,7 +210,7 @@ export function WatchCenter({
       <View>
         <Btn
           round
-          orb
+          color={theme.ink}
           icon="bell"
           label={tr('پیگیری‌ها') + (badge ? ' · ' + fa(badge) : '')}
           disabled={disabled}
@@ -223,7 +223,7 @@ export function WatchCenter({
             style={{
               position: 'absolute',
               top: -3,
-              right: -2,
+              right: 0,
               borderRadius: 11,
               minWidth: 18,
               backgroundColor: unseen.length ? red : accent,

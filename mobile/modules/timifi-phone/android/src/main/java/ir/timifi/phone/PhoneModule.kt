@@ -32,9 +32,6 @@ class PhoneModule : Module() {
     AsyncFunction("screenPhoto") { result: expo.modules.kotlin.Promise ->
       ScreenPhoto.ask(appContext.currentActivity, result)
     }
-    OnActivityResult { activity, (requestCode, resultCode, intent) ->
-      if (requestCode == ScreenPhoto.REQUEST) ScreenPhoto.result(activity, resultCode, intent)
-    }
     AsyncFunction("readAnswer") { text: String, language: String, result: expo.modules.kotlin.Promise ->
       reader.play(context, text, language, result)
     }
@@ -52,6 +49,7 @@ class PhoneModule : Module() {
     Function("openApp") { room: String ->
       Phone(context, appContext.currentActivity).openApp(room)
     }
+    Function("inPanel") { appContext.currentActivity?.javaClass?.simpleName == "AssistActivity" }
     Function("closePanel") {
       appContext.currentActivity
         ?.takeIf { it.javaClass.simpleName == "AssistActivity" }

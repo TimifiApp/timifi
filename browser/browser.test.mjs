@@ -101,6 +101,40 @@ test('account sign-ins do not renew implicitly or cross origins', (t) => {
   Date.now.mock.mockImplementation(() => now + 7 * 86400000)
   assert.equal(v.find(owner, url), null)
 })
+test('account cookies retain path, partition and expiry without renewing or reviving a forgotten login', (t) => {
+  const v = vault(t)
+  const cookie = {
+    domain: '.example.org',
+    path: '/',
+    name: 'session',
+    value: 'initial',
+    expires: -1,
+  }
+  v.put(owner, url, {
+    cookies: [
+      cookie,
+      { ...cookie, path: '/a' },
+      { ...cookie, partitionKey: 'https://example.org' },
+      { ...cookie, path: '/old', expires: 1 },
+    ],
+    origins: [],
+  })
+  const { cookies, allowed } = v.profile(owner)
+  assert.equal(cookies.size, 3)
+  const id = [...cookies.keys()][0]
+  const change = (value) => new Map(cookies).set(id, { ...cookie, value })
+  v.refreshCookies(owner, cookies, change('new'), allowed)
+  v.refreshCookies(owner, cookies, change('stale'), allowed)
+  assert.equal(v.profile(owner).cookies.get(id).value, 'new')
+  assert.equal(v.find(owner, url).until, allowed.get(url))
+  assert.equal(v.profile('another').cookies.size, 0)
+  v.refreshCookies(owner, change('new'), new Map(), allowed)
+  assert.equal(v.profile(owner).cookies.size, 0)
+  v.forget(owner, url)
+  v.refreshCookies(owner, new Map(), cookies, allowed)
+  assert.equal(v.find(owner, url), null)
+})
+
 test('navigation policy is independent of site, language and subject', () => {
   const origin = 'https://example.org'
   for (const path of [
@@ -393,5 +427,84 @@ test(
     await run('prune')
     assert.equal((await run('info')).live, false)
     assert.equal(engine.browser, null)
+  },
+)
+
+test(
+  'Chrome shares current cookies across account chats while isolating pages, secrets and other users',
+  { skip: process.env.TIMIFI_CHROME_TEST !== '1' },
+  async (t) => {
+    const proxy = await relay()
+    const v = vault(t)
+    const engine = new Engine(async () => {
+      const b = await launch(proxy)
+      const make = b.newContext.bind(b)
+      b.newContext = async (options) => {
+        const c = await make(options)
+        const route = c.route.bind(c)
+        c.route = async (...args) => {
+          await route(...args)
+          await route('https://**/*', (r) =>
+            r.fulfill({ contentType: 'text/html', body: '<body>Test page</body>' }),
+          )
+        }
+        return c
+      }
+      return b
+    }, v)
+    t.after(async () => {
+      for (const slot of [...engine.tabs.keys()]) await engine.drop(slot)
+      proxy.close()
+    })
+    const run = (op, extra = {}) =>
+      engine.dispatch({ owner, session, room: 'first', url, op, ...extra })
+    const tab = (id) => [...engine.tabs.values()].find((x) => x.id === id).context
+    const get = async (id, at = url) => (await tab(id).cookies(at)).map((c) => c.value).sort()
+    const first = await run('open')
+    const cookie = {
+      name: 'sid',
+      domain: 'example.org',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      value: 'initial',
+    }
+    await tab(first.id).addCookies([
+      cookie,
+      { ...cookie, name: 'group', domain: '.example.org', value: 'common' },
+    ])
+    const shared = await run('share', { id: first.id, rev: first.rev, remember: true, days: 7 })
+    const second = { room: 'second', session: 'desktop', url: 'https://my.example.org/' }
+    await tab(first.id).addCookies([{ ...cookie, value: 'rotated' }])
+    const other = await run('open', second)
+    assert.notEqual(other.id, first.id)
+    assert.deepEqual(await get(other.id, second.url), ['common'])
+    assert.deepEqual(await get(other.id), ['common', 'rotated'])
+    assert.deepEqual(await get(other.id, 'https://example.net/'), [])
+    assert.ok(!JSON.stringify(other).includes('rotated'))
+    await assert.rejects(run('read', { ...second, id: first.id, grant: shared.grant }), /other/)
+    await tab(other.id).addCookies([{ ...cookie, value: 'latest' }])
+    await run('read', { id: first.id, grant: shared.grant })
+    assert.deepEqual(await get(first.id), ['common', 'latest'])
+    await run('stop', { ...second, id: other.id })
+    const foreign = { owner: 'b'.repeat(64), session: 'other' }
+    const separate = await run('open', foreign)
+    assert.deepEqual(await get(separate.id), [])
+    await run('stop', { ...foreign, id: separate.id })
+    await run('stop', { id: first.id })
+    const again = await run('open', { room: 'third', restore: true })
+    assert.deepEqual(await get(again.id), ['common', 'latest'])
+    await tab(again.id).clearCookies()
+    await run('stop', { room: 'third', id: again.id })
+    assert.equal(v.profile(owner).cookies.size, 0)
+    const manual = await run('open')
+    await tab(manual.id).addCookies([{ ...cookie, value: 'in-memory' }])
+    const temp = await run('open', second)
+    assert.deepEqual(await get(temp.id), ['in-memory'])
+    assert.equal(v.profile(owner).cookies.size, 0)
+    await run('stop', { ...second, id: temp.id })
+    await run('stop', { id: manual.id })
+    const fresh = await run('open')
+    assert.deepEqual(await get(fresh.id), [])
   },
 )

@@ -2,6 +2,7 @@ import { positionAt } from './motion.ts'
 import { Glass } from './Glass'
 import { useTheme, themed } from './theme'
 import { tr } from './locale.ts'
+import Svg, { Defs, RadialGradient, Stop, Circle } from 'react-native-svg'
 import { MessageField } from './Composer'
 import { Accent } from './identity'
 import React, { useEffect, useRef, useState } from 'react'
@@ -151,6 +152,35 @@ function Wave({
         )
       })}
     </View>
+  )
+}
+
+// Animate the paint layer only. The avatar and the listening label stay still.
+export function VoiceGlow({ energy, size }: { energy: Animated.Value; size: number }) {
+  const accent = React.useContext(Accent)
+  return (
+    <Animated.View
+      testID="voice-glow"
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        width: size,
+        height: size,
+        opacity: energy.interpolate({ inputRange: [0, 1], outputRange: [0.58, 1] }),
+        transform: [{ scale: energy.interpolate({ inputRange: [0, 1], outputRange: [1, 1.22] }) }],
+      }}
+    >
+      <Svg width={size} height={size} viewBox="0 0 100 100">
+        <Defs>
+          <RadialGradient id="voiceLight" cx="50%" cy="50%" rx="50%" ry="50%">
+            <Stop offset="0" stopColor={accent} stopOpacity={0.46} />
+            <Stop offset="0.48" stopColor={accent} stopOpacity={0.19} />
+            <Stop offset="1" stopColor={accent} stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Circle cx={50} cy={50} r={50} fill="url(#voiceLight)" />
+      </Svg>
+    </Animated.View>
   )
 }
 

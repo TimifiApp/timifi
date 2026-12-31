@@ -11,12 +11,12 @@ import { Glyph, ltr } from './SettingsUI'
 
 type Props = { job: Job; token: string; update: (job: Job) => void }
 export function PhoneTask(props: Props) {
-  const { s } = useTheme()
+  const { s, surface } = useTheme()
   const block = phoneBlock(props.job, serverNow())
   if (!block) return null
   if (!phone.isThis(block))
     return (
-      <T style={s.sub}>
+      <T style={[s.sub, { backgroundColor: surface, padding: 9, borderRadius: 12 }]}>
         {tr('این کار روی گوشی‌ای انجام می‌شود که پیام را از آن فرستادی: ')}
         {tr(block.title)}
       </T>
@@ -121,7 +121,10 @@ function Step({ job, token, update, block }: Props & { block: PhoneBlock }) {
     )
   if (state === 'busy')
     return (
-      <View style={[s.row, { gap: 7 }]} accessibilityLiveRegion="polite">
+      <View
+        style={[s.row, { gap: 7, backgroundColor: theme.surface, padding: 9, borderRadius: 12 }]}
+        accessibilityLiveRegion="polite"
+      >
         <ActivityIndicator size="small" color={color} style={{ transform: [{ scale: 0.75 }] }} />
         <T style={s.sub}>{tr(block.title)}…</T>
       </View>

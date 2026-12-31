@@ -149,7 +149,7 @@ for (const width of [390, 1240]) {
       let mobile
       await ctx.route('**/*', async (r) => {
         const url = new URL(r.request().url())
-        if (url.href === 'https://accounts.google.com/gsi/client')
+        if (url.href === 'https://accounts.google.com/gsi/client?hl=en')
           return r.fulfill({
             contentType: 'application/javascript',
             body: `window.google={accounts:{id:{initialize(options){this.options=options},renderButton(node){
@@ -650,7 +650,18 @@ for (const width of [390, 1240]) {
         await page.getByRole('button', { name: 'گفتگوی تازه', exact: true }).click()
         await ready.waitFor({ state: 'hidden' })
         await shot('chat')
-        const openChoice = () => page.getByLabel('مدل این گفتگو', { exact: true }).click()
+        const modelTrigger = page.getByLabel('مدل این گفتگو', { exact: true })
+        const draftField = page.getByLabel('متن پیام', { exact: true })
+        const [m, input] = await Promise.all([modelTrigger.boundingBox(), draftField.boundingBox()])
+        assert.ok(Math.abs(m.y + m.height / 2 - input.y - input.height / 2) < 4)
+        assert.ok(m.x + m.width <= input.x || input.x + input.width <= m.x)
+        if (width < 580)
+          assert.equal(
+            await page.getByRole('button', { name: 'گفتگوی تازه', exact: true }).count(),
+            0,
+          )
+        await draftField.fill('پیش‌نویس')
+        const openChoice = () => modelTrigger.click()
         const chooseModel = (name) => page.getByRole('radio', { name, exact: true })
         const saveChoice = async () => {
           const btn = page.getByLabel('ذخیره مدل گفتگو', { exact: true })
@@ -661,6 +672,8 @@ for (const width of [390, 1240]) {
         await chooseModel('Terra 6.1').click()
         await chooseModel('تلاش گفتگو، زیاد').click()
         await saveChoice()
+        assert.equal(await draftField.inputValue(), 'پیش‌نویس')
+        await draftField.fill('')
         await openChoice()
         await chooseModel('Terra 6.1').waitFor()
         for (const name of ['Terra 6.1', 'تلاش گفتگو، زیاد'])

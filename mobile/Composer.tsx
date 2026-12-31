@@ -124,6 +124,7 @@ export function MessageField({
 export function Composer(
   props: InputProps & {
     dictate: () => void
+    model?: React.ReactNode
     attach?: Attach
     inPanel?: boolean
     preview?: React.ReactNode
@@ -195,6 +196,7 @@ export function Composer(
           focus={setFocus}
           limit={3500}
         />
+        {props.model}
         <Btn
           round
           primary
