@@ -16,11 +16,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           run="${GITHUB_REF_NAME#verify-apk-}"
-          if [[ "$run" =~ ^site-([1-9][0-9]*)-([0-9a-f]{64})$ ]]; then
-            version="${BASH_REMATCH[1]}"
-            expected="${BASH_REMATCH[2]}"
+          if [[ "$run" =~ ^(site|notify)-([1-9][0-9]*)-([0-9a-f]{64})(-from-([1-9][0-9]*)-([0-9a-f]{64}))?$ ]]; then
+            mode="${BASH_REMATCH[1]}"
+            version="${BASH_REMATCH[2]}"
+            expected="${BASH_REMATCH[3]}"
+            from="${BASH_REMATCH[5]}"
+            pinned="${BASH_REMATCH[6]}"
             curl --fail --retry 2 --max-time 100 -o Timifi-Personal.apk "https://timifi.ir/downloads/android/$version/Timifi.apk"
             echo "$expected  Timifi-Personal.apk" | sha256sum -c -
+            base=https://timifi.ir/downloads/android
+            curl -fsS --retry 2 --max-time 30 "$base/latest.json" -o live.json
+            live="$(jq -er '.versionCode' live.json)"
+            [[ "$live" =~ ^[1-9][0-9]*$ ]]
+            if [[ "$mode" == notify ]]; then
+              test "$live" -eq "$version"
+              test "$(jq -er .sha256 live.json)" = "$expected"
+              jq -er .version live.json > expected-version
+              test -n "$from" && test -n "$pinned" || exit 1
+              test "$from" -lt "$version"
+              live="$from"
+              prior="$pinned"
+            else
+              prior="$(jq -er '.sha256' live.json)"
+            fi
+            if (( live > 0 && live < version )); then
+              [[ "$prior" =~ ^[0-9a-f]{64}$ ]]
+              curl -fsS --retry 2 --max-time 100 "$base/$live/Timifi.apk" -o previous.apk
+              echo "$prior  previous.apk" | sha256sum -c -
+            fi
             exit 0
           fi
           run="${run%%-*}"
@@ -61,9 +84,29 @@ jobs:
           adb shell settings put system font_scale 1.0
           adb shell settings put global window_animation_scale 0
           adb shell wm dismiss-keyguard
+      - name: Verify the upgrade path from the previous site APK
+        run: |
+          if test -f previous.apk; then
+            adb install previous.apk
+            adb shell dumpsys package ir.timifi.app | grep 'versionCode='
+            if test -f expected-version; then
+              adb shell am start -W -n ir.timifi.app/.MainActivity
+              for i in {1..12}; do
+                sleep 3
+                adb shell uiautomator dump /sdcard/update.xml >/dev/null || continue
+                adb exec-out cat /sdcard/update.xml > update.xml
+                if grep -Fq "Timifi $(cat expected-version)" update.xml; then break; fi
+              done
+              adb exec-out screencap -p > update.png
+              grep -Fq "Timifi $(cat expected-version)" update.xml
+              grep -Eq 'Download|دانلود' update.xml
+              adb shell am force-stop ir.timifi.app
+            fi
+          fi
       - name: Install, launch and check the actual packaged login screen
         run: |
           adb install -r Timifi-Personal.apk
+          adb shell dumpsys package ir.timifi.app | grep 'versionCode='
           adb logcat -c
           adb shell am start -W -n ir.timifi.app/.MainActivity
           for i in {1..18}; do
@@ -78,6 +121,7 @@ jobs:
           grep -q 'android.widget.EditText' screen.xml
           grep -q 'ir.timifi.app' screen.xml
           grep -qi 'authenticator' screen.xml
+          if test -f previous.apk; then grep -Fq 'Sign in with Google' screen.xml; fi
           echo 'Android rendered login and a native text input'
       - name: The phone accepts the app as its assistant and the assist key opens a panel over another app
         run: |
@@ -119,5 +163,6 @@ jobs:
           path: |
             sign-in.png
             assistant.png
+            update.png
           retention-days: 1
           if-no-files-found: ignore
