@@ -87,6 +87,8 @@ const paths: Record<string, string> = {
   plus: 'M5 12h14M12 5v14',
   minus: 'M5 12h14',
   check: 'M4 12l5 5L20 6',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3',
+  speaker: 'M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8M19 5q7 7 0 14',
   play: 'M7 4v16l13-8Z',
   pause: 'M8 5v14m8-14v14',
   trash:

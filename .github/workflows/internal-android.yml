@@ -14,6 +14,7 @@ jobs:
         working-directory: mobile
     env:
       EXPO_PUBLIC_PERSONAL: '1'
+      TIMIFI_ANDROID_SITE: ${{ startsWith(github.ref_name, 'internal-apk-site-') && '1' || '0' }}
       EXPO_PUBLIC_API_URL: https://timifi.ir/personal
       EXPO_NO_TELEMETRY: '1'
       NODE_ENV: production

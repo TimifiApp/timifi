@@ -1,3 +1,5 @@
+import { UpdateRow } from './SiteUpdate'
+import { isFa } from './locale'
 import { useTheme } from './theme'
 import { AppearanceChoice, Language, SourceLink } from './Language'
 import { tr, uiRow, uiEnd } from './locale.ts'
@@ -89,6 +91,7 @@ type Props = {
   assistant: string
   voice: boolean
   // The server can use this phone.
+  models?: NonNullable<Options['modelChoice']>[]
   handset: boolean
   refresh: () => void
 }
@@ -715,6 +718,7 @@ export function Settings(props: Props) {
   const [confirm, leave] = useState(false)
   const [access, secure] = useState(false)
   const [guide, showGuide] = useState(false),
+    [aloud, setAloud] = useState(() => phone.possible && phone.readAloud),
     [handsFree, setHandsFree] = useState(() => phone.possible && phone.handsFree),
     [handset, setHandset] = useState(() => phone.on)
   const backRef = useRef<undefined | (() => void)>(undefined)
@@ -808,6 +812,7 @@ export function Settings(props: Props) {
         <Pane title={nav.account.label} back={back}>
           <Language />
           <SourceLink />
+          <UpdateRow />
           <Surface>
             <View style={[s.row, ui.panel]}>
               <Glyph name="account" size={49} />
@@ -830,6 +835,28 @@ export function Settings(props: Props) {
               icon="phone"
               go={() => showGuide(true)}
             />
+          )}
+          {phone.possible && props.voice && (
+            <View style={{ gap: 6 }}>
+              <T style={ui.title}>
+                {isFa ? 'خواندن پاسخ‌های صوتی' : 'Read replies to voice requests'}
+              </T>
+              <Choice
+                label={isFa ? 'خواندن پاسخ' : 'Read aloud'}
+                labels={{ on: tr('روشن'), off: tr('خاموش') }}
+                value={aloud ? 'on' : 'off'}
+                disabled={false}
+                change={(v) => {
+                  phone.readAloud = v === 'on'
+                  setAloud(phone.readAloud)
+                }}
+              />
+              <T style={ui.hint}>
+                {isFa
+                  ? 'فقط در پنل دستیار، با صدای آفلاین گوشی'
+                  : 'Only in the assistant panel, using an offline voice'}
+              </T>
+            </View>
           )}
           {guide && <AssistGuide close={() => showGuide(false)} />}
           {phone.possible && props.handset && (
@@ -889,6 +916,55 @@ export function Settings(props: Props) {
       )
     return (
       <Pane key={page} title={nav[page].label} back={back} busy={props.saving} error={props.error}>
+        {page === 'conversation' && !!props.models?.length && (
+          <View style={{ gap: 12 }}>
+            <T style={ui.title}>{isFa ? 'مدل هوش مصنوعی' : 'AI model'}</T>
+            <Surface>
+              {props.models.map((id) => {
+                const active = (props.values.modelChoice ?? 'gpt-6.2-sol') === id
+                const [name, hint] = {
+                  'gpt-6.1-terra': ['Terra 6.1', isFa ? 'اقتصادی' : 'Economy'],
+                  'gpt-6.2-sol': ['Sol 6.2', isFa ? 'روزمره' : 'Everyday'],
+                  'gpt-6.3-astra': [
+                    'Astra 6.3',
+                    isFa ? 'پیشرفته · مصرف بیشتر' : 'Advanced · higher usage',
+                  ],
+                }[id]
+                return (
+                  <Pressable
+                    key={id}
+                    disabled={props.saving || active}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active }}
+                    onPress={() => void props.save({ modelChoice: id })}
+                    style={[s.row, { minHeight: 52, paddingHorizontal: 14, gap: 9 }]}
+                  >
+                    <T bold>{name}</T>
+                    <T style={[ui.hint, { flex: 1 }]}>{hint}</T>
+                    {active && <Icon name="check" size={18} color={theme.green} />}
+                  </Pressable>
+                )
+              })}
+            </Surface>
+            <T style={ui.title}>{isFa ? 'میزان تلاش مدل' : 'Reasoning effort'}</T>
+            <Choice
+              label={isFa ? 'میزان تلاش مدل' : 'Reasoning effort'}
+              labels={
+                isFa
+                  ? { low: 'کم', medium: 'متوسط', high: 'زیاد' }
+                  : { low: 'Low', medium: 'Medium', high: 'High' }
+              }
+              value={props.values.effort ?? 'low'}
+              disabled={props.saving}
+              change={(effort) => void props.save({ effort })}
+            />
+            <T style={ui.hint}>
+              {isFa
+                ? 'تلاش بیشتر ممکن است زمان و سهمیهٔ بیشتری مصرف کند.'
+                : 'Higher effort may take longer and use more of your allowance.'}
+            </T>
+          </View>
+        )}
         <Preferences {...props} appearance={page === 'appearance'} />
       </Pane>
     )

@@ -40,9 +40,15 @@ module.exports = ({ config }) => {
     }
   }
   // The phone's assistant role is offered by the personal app only.
+  const site = personal && process.env.TIMIFI_ANDROID_SITE === '1'
+  const release = require('./android-release.json')
   const assist = personal && {
+    ...(site && {
+      version: release.version,
+      android: { ...config.android, versionCode: release.versionCode },
+    }),
     plugins: [...(config.plugins || []), './assistant.plugin.js'],
-    extra: { ...config.extra, assist: true },
+    extra: { ...config.extra, assist: true, siteRelease: site ? release : null },
   }
   const icon = personal ? './personal-icon.png' : './icon.png'
   return {

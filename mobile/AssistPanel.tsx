@@ -25,6 +25,7 @@ import { Cards } from './Cards'
 import { Composer } from './Composer'
 import { PhoneTask } from './PhoneTask'
 import { RichText } from './RichText'
+import { AnswerVoice } from './AnswerVoice'
 import { Voice } from './Voice'
 import { WorkProgress } from './WorkProgress'
 import { onAgain } from './assist'
@@ -305,6 +306,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
           : tr('ارتباط با برنامه برقرار نشد. دوباره امتحان کن.'),
       )
   }
+  const readId = useRef('')
   const last = jobs.at(-1)
   const working = sending || jobs.some(live)
   const busy = working || !!waiting
@@ -372,9 +374,10 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     if (outcome === 'storage') fail(tr('ذخیرهٔ وضعیت ارسال ممکن نشد. فضای گوشی را بررسی کن.'))
     hold(outcome === 'empty' ? null : parcel)
   }
-  async function send(value: string) {
+  async function send(value: string, voice = false) {
     const message = value.trim()
     if (!message || lock.current || latest.current.busy) return
+    phone.stopAnswer()
     lock.current = true
     speak(false)
     fail('')
@@ -396,6 +399,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
       created: serverNow(),
       phone: phone.offer(me),
     }
+    readId.current = voice ? parcel.id : ''
     if (keep.write('outbox', [...line(), parcel])) {
       select(undefined)
       await push(parcel)
@@ -547,6 +551,17 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
               }
             >
               {answers}
+              {!speaking &&
+                !busy &&
+                last?.status === 'done' &&
+                !!last.output?.text &&
+                !reviewBlock(last) && (
+                  <AnswerVoice
+                    key={last.id}
+                    body={last.output.text}
+                    auto={last.id === readId.current}
+                  />
+                )}
               {(waiting || sending) && <T style={[styles.said, messageAlign(said)]}>{said}</T>}
               {(waiting || sending) && (
                 <View style={[s.row, { gap: 7 }]}>
@@ -592,7 +607,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
               saveDraft={type}
               close={() => speak(false)}
               disabled={busy}
-              send={(v) => void send(v)}
+              send={(v) => void send(v, true)}
             />
           ) : (
             <Composer
@@ -606,6 +621,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
                 if (!me.voice) return fail(tr('تبدیل صدا برای این حساب فعال نیست.'))
                 Keyboard.dismiss()
                 fail('')
+                readId.current = ''
                 speak(true)
               }}
               send={() => void send(text)}

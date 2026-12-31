@@ -7,6 +7,30 @@ import {
   planAccess,
 } from './permissionRules.ts'
 import test from 'node:test'
+import { newer, spoken } from './releaseRules.ts'
+
+test('Android checks only increasing releases with bounded sizes and exact hashes', () => {
+  const next = { version: '1.3.5', versionCode: 14, sha256: 'ab'.repeat(32), bytes: 67453000 }
+  assert.equal(newer(next, 13)?.versionCode, 14)
+  for (const installed of [14, 19]) assert.equal(newer(next, installed), null)
+  for (const invalid of [
+    { versionCode: 2.5 },
+    { version: '../test' },
+    { sha256: 'bad' },
+    { bytes: 300000000 },
+  ])
+    assert.throws(() => newer({ ...next, ...invalid }, 1))
+})
+test('readable speech omits URLs and code but keeps link labels and numbers', () => {
+  assert.equal(
+    spoken('**مبلغ** ۱۲۵ [تومان](https://example.com)\n```js\nsecret\n```'),
+    'مبلغ ۱۲۵ تومان',
+  )
+  assert.equal(
+    spoken('Visit https://example.org or [read](https://example.net).'),
+    'Visit or read.',
+  )
+})
 import assert from 'node:assert/strict'
 import {
   visibleCards,

@@ -1,3 +1,4 @@
+import { UpdateCheck } from './SiteUpdate'
 import { ThreadDrawer, ReplySwipe, QuoteLine, AnswerBubble, complexText } from './ChatMotion'
 import { MaterialRoot } from './Glass'
 import { useTheme, themed, ThemeRoot } from './theme'
@@ -85,6 +86,7 @@ export default function App() {
   return (
     <ThemeRoot>
       <MaterialRoot>
+        <UpdateCheck />
         <Application />
       </MaterialRoot>
     </ThemeRoot>
@@ -1720,6 +1722,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         )}
         {inSettings && prefs && (
           <Settings
+            models={me.modelChoices}
             room={room}
             revision={prefs.revision}
             status={(host) => setSite(host ? { room, host } : null)}

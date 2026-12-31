@@ -10,6 +10,9 @@ type Native = {
   who: (ref: string) => Promise<{ name?: string; number?: string; error?: string }>
   isAssistant: () => boolean
   openApp: (room: string) => void
+  readAnswer: (text: string, language: string) => Promise<string>
+  stopAnswer: () => void
+  installUpdate: (code: number, sha: string, bytes: number) => Promise<string>
   closePanel: () => void
 }
 const native = assistReady ? requireOptionalNativeModule<Native>('TimifiPhone') : null
@@ -26,7 +29,7 @@ const tools = [
   ...['email', 'apps', 'open', 'alarm', 'timer', 'event', 'map', 'media', 'volume', 'torch'],
   ...['settings', 'status'],
 ]
-type Own = { device: string; off?: boolean; handsFree?: boolean }
+type Own = { device: string; off?: boolean; handsFree?: boolean; readAloud?: boolean }
 function own(): Own {
   const saved = keep.read<Own>('phone')
   if (saved?.device) return saved
@@ -57,6 +60,16 @@ export const phone = {
   set handsFree(value: boolean) {
     keep.write('phone', { ...own(), handsFree: value })
   },
+  get readAloud() {
+    return own().readAloud !== false
+  },
+  set readAloud(value: boolean) {
+    keep.write('phone', { ...own(), readAloud: value })
+  },
+  readAnswer: (text: string, lang: string) => native!.readAnswer(text, lang),
+  stopAnswer: () => native?.stopAnswer(),
+  installUpdate: (code: number, sha: string, bytes: number) =>
+    native!.installUpdate(code, sha, bytes),
   canListen: () => !!native && !!own().handsFree && native.isAssistant(),
   isAssistant: () => !!native?.isAssistant(),
   openApp: (room: string) => native?.openApp(room),

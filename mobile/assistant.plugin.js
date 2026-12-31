@@ -87,7 +87,11 @@ const style = {
   'android:navigationBarColor': '@android:color/transparent',
 }
 module.exports = (config) => {
-  config = AndroidConfig.Permissions.withPermissions(config, permissions)
+  const site = !!config.extra?.siteRelease
+  config = AndroidConfig.Permissions.withPermissions(
+    config,
+    site ? [...permissions, 'android.permission.REQUEST_INSTALL_PACKAGES'] : permissions,
+  )
   config = withAndroidStyles(config, (c) => {
     const { resources } = c.modResults
     const name = 'Theme.Timifi.Assist'
@@ -128,10 +132,36 @@ module.exports = (config) => {
       { $: { 'android:name': feature, 'android:required': 'false' } },
     ]
     // Shows the installed apps that have an icon, and no others.
+    if (site) {
+      const provider = 'ir.timifi.phone.UpdateFiles'
+      app.provider = [
+        ...(app.provider || []).filter((p) => p.$['android:name'] !== provider),
+        {
+          $: {
+            'android:name': provider,
+            'android:authorities': config.android.package + '.updates',
+            'android:exported': 'false',
+            'android:grantUriPermissions': 'true',
+          },
+          'meta-data': [
+            {
+              $: {
+                'android:name': 'android.support.FILE_PROVIDER_PATHS',
+                'android:resource': '@xml/timifi_updates',
+              },
+            },
+          ],
+        },
+      ]
+    }
     const main = 'android.intent.action.MAIN'
+    const tts = 'android.intent.action.TTS_SERVICE'
     const visible = (manifest.queries ||= [{}])
     visible[0].intent = [
-      ...(visible[0].intent || []).filter((i) => i.action?.[0].$['android:name'] !== main),
+      ...(visible[0].intent || []).filter(
+        (i) => ![main, tts].includes(i.action?.[0].$['android:name']),
+      ),
+      { action: [{ $: { 'android:name': tts } }] },
       {
         action: [{ $: { 'android:name': main } }],
         category: [{ $: { 'android:name': 'android.intent.category.LAUNCHER' } }],

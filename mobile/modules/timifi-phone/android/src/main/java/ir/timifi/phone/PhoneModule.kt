@@ -8,8 +8,18 @@ class PhoneModule : Module() {
   private val context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
 
+  private val reader = ReadAloud()
+
   override fun definition() = ModuleDefinition {
     Name("TimifiPhone")
+    AsyncFunction("readAnswer") { text: String, language: String, result: expo.modules.kotlin.Promise ->
+      reader.play(context, text, language, result)
+    }
+    Function("stopAnswer") { reader.stop() }
+    OnDestroy { reader.stop() }
+    AsyncFunction("installUpdate") { code: Int, sha: String, bytes: Int ->
+      SiteUpdate.install(context, appContext.currentActivity, code, sha, bytes)
+    }
     // The app never sees more than the answer to one request.
     AsyncFunction("run") { name: String, input: String, allowed: Boolean ->
       Phone(context, appContext.currentActivity).run(name, input, allowed)

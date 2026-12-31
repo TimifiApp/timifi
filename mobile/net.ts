@@ -7,6 +7,8 @@ import * as Crypto from 'expo-crypto'
 import { File } from 'expo-file-system'
 export const uuid = () => Crypto.randomUUID()
 export type Options = {
+  modelChoice?: 'gpt-6.1-terra' | 'gpt-6.2-sol' | 'gpt-6.3-astra'
+  effort?: 'low' | 'medium' | 'high'
   assistantIcon: import('./Companions').CompanionId
   browserDays: '1' | '7' | '30'
   assistantName: string
@@ -58,6 +60,7 @@ export type McpRegistry = { revision: number; links: McpLink[] }
 export type User = {
   // The server can hand a step to the phone this app runs on.
   phone?: boolean
+  modelChoices?: NonNullable<Options['modelChoice']>[]
   member?: boolean
   preferences?: Preferences
   settings?: SharedSettings
