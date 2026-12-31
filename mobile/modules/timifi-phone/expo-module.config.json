@@ -1,0 +1,4 @@
+{
+  "platforms": ["android"],
+  "android": { "modules": ["ir.timifi.phone.PhoneModule"] }
+}

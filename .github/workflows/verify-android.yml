@@ -72,25 +72,32 @@ jobs:
           grep -q 'ir.timifi.app' screen.xml
           grep -q 'Authenticator' screen.xml
           echo 'Android rendered login and a native text input'
-      - name: The phone accepts the app as its assistant and the assist key opens it
+      - name: The phone accepts the app as its assistant and the assist key opens a panel over another app
         run: |
           adb shell cmd role add-role-holder android.app.role.ASSISTANT ir.timifi.app
           adb shell cmd role get-role-holders android.app.role.ASSISTANT | grep -Fx ir.timifi.app
           adb shell am force-stop ir.timifi.app
-          adb shell input keyevent KEYCODE_HOME
+          adb shell am start -W -a android.settings.SETTINGS
           sleep 2
           adb logcat -c
           adb shell input keyevent KEYCODE_ASSIST
           top=''
-          for i in {1..12}; do
+          for i in {1..14}; do
             sleep 2
             top="$(adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' || true)"
-            if [[ "$top" == *ir.timifi.app/.MainActivity* ]]; then break; fi
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null || continue
+            adb exec-out cat /sdcard/ui.xml > panel.xml
+            if grep -q 'وارد تیمیفی شو' panel.xml; then break; fi
           done
+          adb exec-out screencap -p > assistant.png
           echo "$top"
-          [[ "$top" == *ir.timifi.app/.MainActivity* ]]
-          sleep 5
-          adb shell pidof ir.timifi.app
+          [[ "$top" == *ir.timifi.app/.AssistActivity* ]]
+          grep -q 'وارد تیمیفی شو' panel.xml
+          # The app underneath is still drawn, so the panel does not cover the screen.
+          adb shell dumpsys window windows | grep -A60 'com.android.settings/' | grep -m1 -E 'isVisible=true|isOnScreen=true'
+          adb shell input keyevent KEYCODE_BACK
+          sleep 2
+          adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep com.android.settings
           if adb logcat -d -s AndroidRuntime:E | grep -q 'ir.timifi.app'; then exit 1; fi
       - name: Diagnostics on this fresh device only
         if: failure()
@@ -102,6 +109,8 @@ jobs:
         if: always()
         with:
           name: sign-in-smoke
-          path: sign-in.png
+          path: |
+            sign-in.png
+            assistant.png
           retention-days: 1
           if-no-files-found: ignore

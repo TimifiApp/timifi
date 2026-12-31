@@ -53,7 +53,9 @@ import {
   type Turn,
 } from './net'
 import { Cards } from './Cards'
-import { onAssist } from './assist'
+import { onContinue } from './assist'
+import { phone } from './phone'
+import { PhoneTask } from './PhoneTask'
 import { away } from './background'
 import { Delivery } from './Delivery'
 import { keep } from './keep'
@@ -177,7 +179,7 @@ export default function App() {
                 <View style={{ width: '100%', maxWidth: 340, alignItems: 'center', gap: 14 }}>
                   <Hero size={60} />
                   <T bold style={{ fontSize: 21 }}>
-                    {personal ? 'تیمیفی شخصی' : 'ورود به ' + (customer?.name || 'تیمیفی')}
+                    {personal ? 'تیمیفی' : 'ورود به ' + (customer?.name || 'تیمیفی')}
                   </T>
                   {personal && !busy && !recovery && (
                     <GoogleButton complete={(proof) => enter(false, false, proof)} />
@@ -353,9 +355,12 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   )
   const [sending, setSending] = useState('')
   function setBox(next: Parcel[]) {
-    box.current = next
-    showParcels(next)
-    return keep.write('outbox', next)
+    // A message from the assistant panel may have joined the line on this device.
+    const known = new Set([...box.current, ...next].map((p) => p.id))
+    const joined = loadBox().filter((p) => !known.has(p.id))
+    box.current = [...joined, ...next]
+    showParcels(box.current)
+    return keep.write('outbox', box.current)
   }
   const savingLock = useRef(false)
   const [uploads, setUploads] = useState<Record<string, Upload[]>>({})
@@ -435,6 +440,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   }
   // Choosing to leave also drops what was not sent. An expired session keeps it for the next sign-in.
   function signOut() {
+    box.current = loadBox()
     setBox([])
     logout()
   }
@@ -716,17 +722,14 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     setVoiceTitle('میکروفون')
     show('voice')
   }
-  // The assist gesture starts a new conversation with the microphone, never in the middle of a send.
-  const assist = useRef(() => {})
-  assist.current = () => {
-    if (busy || lock.current) return
-    if (dialog === 'voice') return
-    switchRoom(uuid())
-    if (!me.voice) return
-    setVoiceTitle('میکروفون')
-    show('voice')
+  // The assistant panel hands over its conversation.
+  const resume = useRef((_: string) => {})
+  resume.current = (next) => {
+    switchRoom(next)
+    setBox(loadBox())
+    void refresh()
   }
-  useEffect(() => onAssist(() => assist.current()), [])
+  useEffect(() => onContinue((next) => resume.current(next)), [])
   // Typed text returns to the composer when it could not be sent. A form keeps its own answers.
   async function send(input: Turn, media: Upload[] = [], typed = false): Promise<boolean> {
     if (lock.current || disabled) return false
@@ -784,6 +787,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
               (input.kind === 'action' ? ' · ' + input.item : ''),
         media,
         created: serverNow(),
+        phone: phone.offer(me),
       },
     ])
     setSending(id)
@@ -1458,6 +1462,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                         )}
                       </SeenReply>
                     )}
+                    <PhoneTask job={j} token={token} update={update} />
                     <Cards
                       job={j}
                       disabled={voice || (reviewBlock(j) ? busy : disabled)}
@@ -1562,6 +1567,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             name={me.name}
             assistant={me.assistant}
             voice={me.voice}
+            handset={!!me.phone}
             refresh={() => {
               dismiss()
               void refresh()

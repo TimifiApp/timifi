@@ -103,7 +103,8 @@ export const away = {
   // Called when the app leaves the screen with something unfinished.
   async start(ids: string[]) {
     if (!Background) return
-    keep.write('away', ids)
+    // The panel and the app can both leave something unfinished.
+    keep.write('away', [...new Set([...(keep.read<string[]>('away') || []), ...ids])])
     await Background.registerTaskAsync(TASK, { minimumInterval: 15 })
   },
   stop,

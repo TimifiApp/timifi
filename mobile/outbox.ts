@@ -10,14 +10,17 @@ export type Parcel = {
   label: string
   media: Upload[]
   created: number
+  // What the assistant may ask of this phone while it answers.
+  phone?: { device: string; tools: string[] }
   // The server answered and does not want this message. Only the person can change that.
   fault?: string
 }
-export const body = ({ id, room, input, media }: Parcel) => ({
+export const body = ({ id, room, input, media, phone }: Parcel) => ({
   id,
   room,
   input,
   ...(media.length ? { attachments: media } : {}),
+  ...(phone ? { phone } : {}),
 })
 export const pause = (misses: number) => Math.min(30000, 1500 * 2 ** Math.min(misses, 6))
 type Events = { sent: (p: Parcel, job: Job) => void; refused: (p: Parcel, reason: string) => void }

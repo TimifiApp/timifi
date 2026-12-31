@@ -23,7 +23,9 @@ import { Usage } from './Usage'
 import { Access } from './Access'
 import { Review } from './Review'
 import { settingsLayout } from './permissionRules'
-import { assistReady, chooseAssistant } from './assist'
+import { assistReady } from './assist'
+import { AssistGuide } from './AssistGuide'
+import { phone } from './phone'
 import { fa, type Job, type McpPage, type Options, type Shared } from './net'
 
 const colorsFa: Record<Shared['accent'], string> = {
@@ -67,6 +69,8 @@ type Props = {
   name: string
   assistant: string
   voice: boolean
+  // The server can use this phone.
+  handset: boolean
   refresh: () => void
 }
 function menuColor(section: Section) {
@@ -620,6 +624,8 @@ export function Settings(props: Props) {
   const [connectionVisit, reopen] = useState(0)
   const [confirm, leave] = useState(false)
   const [access, secure] = useState(false)
+  const [guide, showGuide] = useState(false),
+    [handset, setHandset] = useState(() => phone.on)
   const backRef = useRef<undefined | (() => void)>(undefined)
   const [keyboard, setKeyboard] = useState(0)
   useEffect(() => {
@@ -722,7 +728,27 @@ export function Settings(props: Props) {
             <T style={ui.hint}>{props.voice ? 'فعال' : 'غیرفعال'}</T>
           </View>
           {assistReady && (
-            <Btn label="انتخاب به‌عنوان دستیار گوشی" icon="phone" go={() => void chooseAssistant()} />
+            <Btn label="انتخاب به‌عنوان دستیار گوشی" icon="phone" go={() => showGuide(true)} />
+          )}
+          {guide && <AssistGuide close={() => showGuide(false)} />}
+          {phone.possible && props.handset && (
+            <View style={{ gap: 6 }}>
+              <T style={ui.title}>کارهای گوشی</T>
+              <Choice
+                label="کارهای گوشی"
+                labels={{ on: 'روشن', off: 'خاموش' }}
+                value={handset ? 'on' : 'off'}
+                disabled={false}
+                change={(v) => {
+                  phone.on = v === 'on'
+                  setHandset(phone.on)
+                }}
+              />
+              <T style={ui.hint}>
+                دستیار می‌تواند مخاطب پیدا کند، برنامه باز کند، زنگ بگذارد و با تأیید تو تماس بگیرد یا
+                پیامک بفرستد. برای این کارها نام مخاطب و دو رقم آخر شماره به دستیار می‌رسد.
+              </T>
+            </View>
           )}
           <Btn label="ورود و امنیت" primary icon="fingerprint" go={() => secure(true)} />
           <Btn label="مدیریت نشست‌ها" icon="monitor" go={() => go('sessions')} />

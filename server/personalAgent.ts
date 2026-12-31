@@ -20,6 +20,7 @@ import {
   type Registry,
 } from './personalLinks.ts'
 import { endpoint } from './mcpNetwork.ts'
+import { phoneCatalog, phoneTool, type PhoneOffer } from './phone.ts'
 import { listWatches, planWatch, startWatch, watchMode } from './watches.ts'
 
 type Side = { key: string; args: Record<string, unknown> }
@@ -228,12 +229,14 @@ export async function runPersonal(
   services: Services = { model: personalChat, call: invoke, edit: editLink },
   files?: import('./attachments.ts').Part[],
   slice?: import('./browser.ts').BrowserSlice,
+  phone?: PhoneOffer,
 ) {
   if (!isPersonal(ctx)) throw Error('DENIED')
   signal.throwIfAborted()
   const before = await settingsFor(ctx.name)
   const state = await registry(ctx)
   const { links, tools, servers } = catalog(state)
+  const handset = phoneCatalog(phone)
   const past = !before.values.context
     ? []
     : await rows(
@@ -396,7 +399,7 @@ export async function runPersonal(
   const catalogNow = () => ({
     now: today(),
     failures: trace.failures,
-    servers,
+    servers: handset ? [...servers, handset] : servers,
     priorReceipts: prior.map(({ service, tool, evidence, taskRefs }) => ({
       service,
       tool,
@@ -649,6 +652,56 @@ export async function runPersonal(
         )
       if (slice) return checkpoint(trace)
       continue
+    }
+    const onPhone = phoneTool(phone, reply.target)
+    if (onPhone && (reply.action === 'call' || reply.action === 'describe')) {
+      let parsed
+      try {
+        if (reply.action === 'call') parsed = onPhone.input.safeParse(args(reply.argumentsJson))
+      } catch {}
+      if (!parsed?.success) {
+        const failure: Failure = {
+          service: 'phone',
+          tool: onPhone.name,
+          reason: 'input',
+          detail: parsed ? z.prettifyError(parsed.error).slice(0, 600) : 'Use action=call with one JSON object that fits the input in mcp.servers.',
+          readOnly: !!onPhone.read,
+        }
+        if (!reject(failure)) return finish('ورودی این کار گوشی کامل نشد. جزئیاتش را در یک پیام بنویس.')
+        record('rejected:' + trace.failures!.length)
+        if (slice) return checkpoint(trace)
+        continue
+      }
+      const key = fingerprint(['phone', onPhone.name, parsed.data])
+      if (seen.has(key)) {
+        const final = await askModel(true).catch(() => undefined)
+        return finish(final?.action === 'none' ? final.text : undefined)
+      }
+      record(key)
+      await activity?.start('tool', reply.progress, onPhone.title)
+      // What came from a page, a search or another service never acts on the phone by itself.
+      const confirm =
+        !!onPhone.confirm ||
+        !!trace.fromPage ||
+        (!!trace.searches?.length && !onPhone.read) ||
+        (!!last && trace.source !== 'phone')
+      return {
+        text: '',
+        blocks: [
+          {
+            type: 'phone',
+            device: phone!.device,
+            tool: onPhone.name,
+            title: onPhone.title,
+            args: parsed.data,
+            confirm,
+          },
+        ],
+        pending: {
+          key: 'phone.run',
+          args: { trace, device: phone!.device, title: onPhone.title },
+        } as Side,
+      }
     }
     const link = links.get(reply.target)
     const entry = tools.get(reply.target)

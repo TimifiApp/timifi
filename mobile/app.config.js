@@ -50,7 +50,7 @@ module.exports = ({ config }) => {
     ...assist,
     icon,
     web: { ...config.web, favicon: icon },
-    name: personal ? 'تیمیفی شخصی' : 'تیمیفی',
+    name: 'تیمیفی',
     ...(process.env.TIMIFI_PERSONAL_WEB === '1' && {
       experiments: { ...config.experiments, baseUrl: '/personal' },
     }),

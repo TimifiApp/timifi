@@ -1,6 +1,9 @@
 import { registerRootComponent } from 'expo'
+import { AppRegistry } from 'react-native'
 import './background'
 import App from './App'
+import { AssistPanel } from './AssistPanel'
+import { assistReady } from './assist'
 if (typeof document !== 'undefined') {
   document.documentElement.lang = 'fa'
   // Mobile browsers can leave the layout viewport behind the on-screen keyboard.
@@ -20,3 +23,4 @@ if (typeof document !== 'undefined') {
   }
 }
 registerRootComponent(App)
+if (assistReady) AppRegistry.registerComponent('assist', () => AssistPanel)

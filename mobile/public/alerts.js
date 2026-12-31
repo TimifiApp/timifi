@@ -9,7 +9,7 @@ self.addEventListener('push', (event) => {
       if (room) {
         // The person is looking at the app and sees the answer there.
         if (tabs.some((tab) => tab.visibilityState === 'visible' && tab.focused)) return
-        await self.registration.showNotification('تیمیفی شخصی', {
+        await self.registration.showNotification('تیمیفی', {
           body: 'جوابت آماده است. برای دیدن، گفتگو را باز کن.',
           dir: 'rtl',
           lang: 'fa',
@@ -20,7 +20,7 @@ self.addEventListener('push', (event) => {
         return
       }
       for (const tab of tabs) tab.postMessage({ topic: 'watch-updated', id })
-      await self.registration.showNotification('تیمیفی شخصی', {
+      await self.registration.showNotification('تیمیفی', {
         body: 'نتیجهٔ پیگیری جدید داری. برای مشاهده، گفتگو را باز کن.',
         dir: 'rtl',
         lang: 'fa',

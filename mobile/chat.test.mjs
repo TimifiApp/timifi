@@ -12,6 +12,7 @@ import { submitKey, fieldHeight, rtl, safeHref, replyTime } from './chatRules.ts
 import { lex, highlight, languageOf } from './markdown.ts'
 import { activity } from './activity.ts'
 import { body, deliver, pause, withParcels } from './outbox.ts'
+import { failed, listener, onlyOnce, phoneBlock } from './phoneRules.ts'
 import { conversationIndex } from './conversationIndex.ts'
 
 test('reply time uses the device clock and elapsed wall time, even across midnight', () => {
@@ -297,4 +298,70 @@ test('waiting messages go once, in order, and stay when the connection or the se
     shown.map((j) => j.status),
     [undefined, 'refused', 'waiting', 'sending'],
   )
+})
+
+test('a call on the phone happens once, also after a lost result or a closed app', async () => {
+  let saved = {},
+    calls = 0
+  const once = onlyOnce(
+    () => structuredClone(saved),
+    (r) => {
+      saved = structuredClone(r)
+      return true
+    },
+  )
+  const run = async () => {
+    calls++
+    await new Promise((ok) => setTimeout(ok, 5))
+    return { ok: true, result: '{}' }
+  }
+  // Two screens show the same step.
+  await Promise.all([once('a:1', run), once('a:1', run)])
+  assert.deepEqual(await once('a:1', run), { ok: true, result: '{}' })
+  assert.equal(calls, 1)
+  // The app closed after the start of this one.
+  saved['b:1'] = null
+  assert.match((await once('b:1', run)).result, /may have happened/)
+  assert.equal(calls, 1)
+  assert.deepEqual(
+    await once('c:1', async () => {
+      throw Error()
+    }),
+    failed('The phone could not do that.'),
+  )
+  const full = onlyOnce(
+    () => ({}),
+    () => false,
+  )
+  assert.equal((await full('d:1', run)).ok, false)
+  assert.equal(calls, 1)
+  for (let i = 0; i < 30; i++) await once('x:' + i, async () => ({ ok: true, result: '{}' }))
+  assert.equal(Object.keys(saved).length, 20)
+})
+
+test('only an open step for the phone is offered to it', () => {
+  const block = { type: 'phone', tool: 'call' }
+  const job = { status: 'review', version: 9, until: 9, output: { blocks: [block] } }
+  assert.equal(phoneBlock(job), block)
+  for (const other of [{ status: 'expired' }, { version: 1 }, { output: null }])
+    assert.equal(phoneBlock({ ...job, ...other }), undefined)
+})
+
+test('listening ends after speech, not in a pause between words, and gives up in silence', () => {
+  const play = (levels) => {
+    const hear = listener()
+    for (const [i, level] of levels.entries()) {
+      const state = hear(level, i * 100)
+      if (state !== 'go on') return [state, i]
+    }
+    return ['go on']
+  }
+  const talk = Array(20).fill(0.7),
+    pause = Array(10).fill(0.1),
+    quiet = Array(100).fill(0.1)
+  assert.deepEqual(play([...pause, ...talk, ...pause, ...talk]), ['go on'])
+  assert.deepEqual(play([...pause, ...talk, ...quiet]), ['finished', 47])
+  // Noise around the person is the new silence.
+  assert.equal(play([...Array(5).fill(0.4), ...talk, ...Array(40).fill(0.45)])[0], 'finished')
+  assert.equal(play(quiet)[0], 'nothing')
 })

@@ -22,6 +22,7 @@ import {
   requestRecordingPermissionsAsync,
 } from 'expo-audio'
 import { Btn, T, s, dim, edge, shadow } from './kit'
+import { listener } from './phoneRules'
 import { discard, fa, NetworkError, transcribe } from './net'
 
 const LIMIT = 45000
@@ -47,6 +48,8 @@ type Props = {
   saveDraft: (v: string) => void
   close: () => void
   send: (v: string) => void
+  // Stops when the person stops talking and sends at once, for the assistant panel.
+  handsFree?: boolean
 }
 const preset = RecordingPresets.HIGH_QUALITY
 const options = {
@@ -101,6 +104,7 @@ export function Voice({
   send,
   energy,
   saveDraft,
+  handsFree,
 }: Props) {
   const green = React.useContext(Accent)
   const motion = useRef(false)
@@ -132,6 +136,7 @@ export function Voice({
     clip = useRef('')
   const request = useRef<AbortController | null>(null),
     foreground = useRef(true)
+  const hear = useRef(listener())
   const elapsed = useRef(0),
     since = useRef(0),
     taking = useRef(false)
@@ -185,6 +190,7 @@ export function Voice({
     tick(0)
     meter([])
     elapsed.current = 0
+    hear.current = listener()
     try {
       const permission = await requestRecordingPermissionsAsync()
       if (!alive.current) return
@@ -231,7 +237,13 @@ export function Voice({
       if (!alive.current || controller.signal.aborted) return
       const text = result.text?.trim()
       if (!text) throw new NetworkError('صدایی نشنیدم. دوباره ضبط کن.')
-      edit([draft.trimEnd(), text].filter(Boolean).join(' '))
+      const full = [draft.trimEnd(), text].filter(Boolean).join(' ')
+      if (handsFree && !disabled && full.length <= 3500) {
+        drop()
+        send(full)
+        return
+      }
+      edit(full)
       change('ready')
     } catch (e) {
       if (!alive.current || controller.signal.aborted) return
@@ -337,6 +349,13 @@ export function Voice({
             useNativeDriver: Platform.OS !== 'web',
           }).start()
         meter((prev) => [...prev, strength ** 1.6])
+        const next =
+          handsFree && status.metering !== undefined ? hear.current(strength, length) : 'go on'
+        if (next === 'finished') void finish()
+        else if (next === 'nothing')
+          void release()
+            .then((uri) => uri && discard(uri))
+            .finally(() => issue('چیزی نشنیدم.'))
       } catch {
         void finish(false)
       }

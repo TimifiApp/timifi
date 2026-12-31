@@ -1,5 +1,6 @@
 import { withTitles, rename, fileRoom } from './rooms.ts'
 import { previous } from './progress.ts'
+import { phoneOffer, phoneResult } from './phone.ts'
 import Fastify, { type FastifyRequest } from 'fastify'
 import { devices, noteDevice } from './devices.ts'
 import { usageFor } from './usage.ts'
@@ -26,12 +27,18 @@ import {
 } from './preferences.ts'
 import { actionOf } from './views.ts'
 async function meFor(ctx: Ctx) {
-  if (isPersonal(ctx)) return { ...ctx.me, preferences: await settingsFor(ctx.name) }
+  if (isPersonal(ctx)) return { ...ctx.me, phone: true, preferences: await settingsFor(ctx.name) }
   if (!ctx.organization) return ctx.me
   const { own, ...settings } = await organizationSettings(ctx)
   return { ...ctx.me, settings }
 }
-const turn = z.object({ id: z.uuid(), room: z.uuid(), input, attachments: uploads.optional() })
+const turn = z.object({
+  id: z.uuid(),
+  room: z.uuid(),
+  input,
+  attachments: uploads.optional(),
+  phone: phoneOffer.optional(),
+})
 const idOf = (o: unknown) => z.object({ id: z.uuid() }).parse(o).id
 const ttl = 86400000 * 7
 export async function pairCode(name: string) {
@@ -46,7 +53,11 @@ export async function pairCode(name: string) {
 function decisionVersion(j: any) {
   if (j.status !== 'review' || !j.pending) return 1
   const key = JSON.parse(j.pending).key
-  return key?.startsWith('web.') || key === 'mcp.call' || key === 'mcp.watch' || key === 'mcp.search'
+  return key?.startsWith('web.') ||
+    key === 'mcp.call' ||
+    key === 'mcp.watch' ||
+    key === 'mcp.search' ||
+    key === 'phone.run'
     ? Number(j.until_at)
     : 1
 }
@@ -61,7 +72,7 @@ async function singleJob(ctx: Ctx, j: any) {
   return publicJob(ctx, isPersonal(ctx) ? (await withTitles(ctx, [j]))[0] : j)
 }
 function publicJob(ctx: Ctx, j: any) {
-  const payload = JSON.parse(j.payload)
+  const { phone, ...payload } = JSON.parse(j.payload)
   const stored = JSON.parse(j.output || 'null')
   const progress = stored?.progress
   if (stored) delete stored.progress
@@ -399,12 +410,13 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     )
       return r.code(403).send({ error: 'این گزینه فعال نیست.' })
     const now = Date.now()
-    let payload = JSON.stringify(i)
+    const phone = isPersonal(ctx) && b.phone ? { phone: b.phone } : {}
+    let payload = JSON.stringify({ ...i, ...phone })
     if (b.attachments) {
       if (!isPersonal(ctx) || i.kind !== 'text' || !ctx.chat) return r.code(403).send()
       try {
         const { files, body, digest } = await prepareFiles(b.attachments)
-        payload = JSON.stringify({ ...i, files, digest })
+        payload = JSON.stringify({ ...i, files, digest, ...phone })
         await rows(
           'INSERT INTO personal_files(account,job,digest,body,created) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING',
           ctx.name,
@@ -548,6 +560,49 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       if (!job) return r.code(409).send({ error: 'وضعیت بررسی تغییر کرد.' })
       return singleJob(ctx, job)
     })
+  // The phone did what was asked, or could not. The answer goes on from its result.
+  app.post('/v1/jobs/:id/phone', async (req, r) => {
+    const ctx = sessions.get(req)!,
+      id = idOf(req.params)
+    if (!isPersonal(ctx)) return r.code(403).send()
+    const { device, version, ok, result } = phoneResult.parse(req.body)
+    const now = Date.now()
+    const prior = await one(
+      "SELECT status,pending,until_at,output FROM jobs WHERE id=? AND status='review' AND account=? AND generation=?",
+      id,
+      ctx.name,
+      ctx.generation,
+    )
+    const pending = prior && JSON.parse(prior.pending)
+    if (
+      pending?.key !== 'phone.run' ||
+      pending.args.device !== device ||
+      decisionVersion(prior) !== version
+    )
+      return r.code(409).send({ error: 'این درخواست تغییر کرده است. دوباره بررسی کن.' })
+    const { trace, title } = pending.args
+    trace.receipts.push({
+      service: 'گوشی',
+      tool: title,
+      result: hasCredential(result) ? 'محتوای محرمانه نمایش داده نشد.' : result,
+    })
+    trace.source = 'phone'
+    const progress = previous(prior.output)
+    if (progress.length) progress.at(-1)!.result = ok ? 'روی گوشی انجام شد.' : 'روی گوشی انجام نشد.'
+    const j = await one(
+      "UPDATE jobs SET status='queued',changed=?,output=?,pending=?,until_at=NULL WHERE id=? AND status='review' AND until_at>? AND until_at=? AND account=? AND generation=? RETURNING *",
+      now,
+      JSON.stringify({ progress }),
+      JSON.stringify({ key: 'mcp.resume', args: { trace } }),
+      id,
+      now,
+      version,
+      ctx.name,
+      ctx.generation,
+    )
+    if (!j) return r.code(409).send({ error: 'مهلت این درخواست تمام شده است.' })
+    return singleJob(ctx, j)
+  })
   app.post('/v1/jobs/:id/decision', async (req, r) => {
     const ctx = sessions.get(req)!,
       id = idOf(req.params)
@@ -562,7 +617,11 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       ctx.name,
       ctx.generation,
     )
-    if (!prior || decisionVersion(prior) !== version)
+    if (
+      !prior ||
+      decisionVersion(prior) !== version ||
+      (approve && JSON.parse(prior.pending).key === 'phone.run')
+    )
       return r.code(409).send({ error: 'این درخواست تغییر کرده است. دوباره بررسی کن.' })
     const j = await one(
       "UPDATE jobs SET status=?,changed=?,output=?,pending=CASE WHEN ?=1 THEN pending ELSE NULL END WHERE id=? AND status='review' AND until_at>? AND until_at=? AND account=? AND generation=? RETURNING *",

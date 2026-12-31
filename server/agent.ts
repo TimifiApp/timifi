@@ -12,6 +12,7 @@ import { catalog, ToolError, type Catalog } from './mcp.ts'
 import { today } from './clock.ts'
 import { rows } from './db.ts'
 import { runPersonal } from './personalAgent.ts'
+import type { PhoneOffer } from './phone.ts'
 export const input = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('text'), text: z.string().trim().min(1).max(3500) }),
   z.object({ kind: z.literal('shortcut'), key: z.string().max(30) }),
@@ -389,7 +390,8 @@ export async function run(
 ): Promise<Reply> {
   if (ctx.member || ctx.chat?.baseUrl === 'local:codex') {
     if (i.kind !== 'text') throw Error('DENIED')
-    return runPersonal(ctx, room, i.text, confirmed, signal, undefined, files, slice)
+    const { phone } = i as { phone?: PhoneOffer }
+    return runPersonal(ctx, room, i.text, confirmed, signal, undefined, files, slice, phone)
   }
   const tools = await catalog(ctx)
   try {

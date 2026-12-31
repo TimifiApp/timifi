@@ -1,30 +1,103 @@
-// Lets Android offer the app as the phone's digital assistant. The system starts a
-// small activity for the assist gesture, which opens the app with a private address.
-// No intent filter declares that address, so a web page cannot open the microphone.
-const { AndroidConfig, withAndroidManifest, withDangerousMod } = require('expo/config-plugins')
+// Lets Android offer the app as the phone's digital assistant. The assist gesture opens a
+// small panel over the app that is on the screen: a transparent activity with its own
+// React component. What the assistant may use on the phone is declared here too, so other
+// builds of the app do not ask for it.
+const {
+  AndroidConfig,
+  withAndroidManifest,
+  withAndroidStyles,
+  withDangerousMod,
+} = require('expo/config-plugins')
 const fs = require('node:fs')
 const path = require('node:path')
-const source = (id) => `package ${id};
+const permissions = [
+  'android.permission.READ_CONTACTS',
+  'android.permission.READ_CALENDAR',
+  'android.permission.READ_CALL_LOG',
+  'android.permission.CALL_PHONE',
+  'android.permission.SEND_SMS',
+  'com.android.alarm.permission.SET_ALARM',
+]
+const source = (id) => `package ${id}
 
-import android.app.Activity;
-import android.content.Intent;
-import android.net.Uri;
-import android.os.Bundle;
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 
-public class AssistActivity extends Activity {
-  @Override
-  protected void onCreate(Bundle state) {
-    super.onCreate(state);
-    startActivity(new Intent(this, MainActivity.class)
-        .setAction(Intent.ACTION_VIEW)
-        .setData(Uri.parse("timifi-assist://voice"))
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-    finish();
+import com.facebook.react.ReactActivity
+import com.facebook.react.ReactActivityDelegate
+import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
+import com.facebook.react.defaults.DefaultReactActivityDelegate
+
+import expo.modules.ReactActivityDelegateWrapper
+
+class AssistActivity : ReactActivity() {
+  private val handler = Handler(Looper.getMainLooper())
+  private val close = Runnable { finish() }
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(null)
   }
+
+  // The gesture was used again while the panel is open. No filter declares this address.
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(Intent(Intent.ACTION_VIEW, Uri.parse("timifi-assist://again")))
+  }
+
+  override fun onStart() {
+    super.onStart()
+    handler.removeCallbacks(close)
+  }
+
+  // The panel belongs to one moment. A clock app that only passes by does not close it.
+  override fun onStop() {
+    super.onStop()
+    if (!isChangingConfigurations) handler.postDelayed(close, 1500)
+  }
+
+  override fun onDestroy() {
+    handler.removeCallbacks(close)
+    super.onDestroy()
+  }
+
+  override fun invokeDefaultOnBackPressed() {
+    finish()
+  }
+
+  override fun getMainComponentName(): String = "assist"
+
+  override fun createReactActivityDelegate(): ReactActivityDelegate =
+    ReactActivityDelegateWrapper(
+      this,
+      BuildConfig.IS_NEW_ARCHITECTURE_ENABLED,
+      object : DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled) {}
+    )
 }
 `
+const style = {
+  'android:windowIsTranslucent': 'true',
+  'android:windowBackground': '@android:color/transparent',
+  'android:windowContentOverlay': '@null',
+  'android:windowAnimationStyle': '@null',
+  'android:backgroundDimEnabled': 'true',
+  'android:backgroundDimAmount': '0.22',
+}
 module.exports = (config) => {
+  config = AndroidConfig.Permissions.withPermissions(config, permissions)
+  config = withAndroidStyles(config, (c) => {
+    const { resources } = c.modResults
+    const name = 'Theme.Timifi.Assist'
+    resources.style = (resources.style || []).filter((x) => x.$.name !== name)
+    resources.style.push({
+      $: { name, parent: 'AppTheme' },
+      item: Object.entries(style).map(([key, value]) => ({ $: { name: key }, _: value })),
+    })
+    return c
+  })
   config = withAndroidManifest(config, (c) => {
+    const { manifest } = c.modResults
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(c.modResults)
     app.activity = (app.activity || []).filter((a) => a.$['android:name'] !== '.AssistActivity')
     app.activity.push({
@@ -32,9 +105,12 @@ module.exports = (config) => {
         'android:name': '.AssistActivity',
         'android:exported': 'true',
         'android:excludeFromRecents': 'true',
-        'android:noHistory': 'true',
+        'android:launchMode': 'singleTask',
         'android:taskAffinity': '',
-        'android:theme': '@android:style/Theme.NoDisplay',
+        'android:theme': '@style/Theme.Timifi.Assist',
+        'android:windowSoftInputMode': 'adjustResize',
+        'android:configChanges':
+          'keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode|smallestScreenSize|assetsPaths',
       },
       'intent-filter': [
         {
@@ -43,6 +119,22 @@ module.exports = (config) => {
         },
       ],
     })
+    // Calling and SMS are extras. The app still installs on a tablet without a SIM.
+    const feature = 'android.hardware.telephony'
+    manifest['uses-feature'] = [
+      ...(manifest['uses-feature'] || []).filter((f) => f.$['android:name'] !== feature),
+      { $: { 'android:name': feature, 'android:required': 'false' } },
+    ]
+    // Shows the installed apps that have an icon, and no others.
+    const main = 'android.intent.action.MAIN'
+    const visible = (manifest.queries ||= [{}])
+    visible[0].intent = [
+      ...(visible[0].intent || []).filter((i) => i.action?.[0].$['android:name'] !== main),
+      {
+        action: [{ $: { 'android:name': main } }],
+        category: [{ $: { 'android:name': 'android.intent.category.LAUNCHER' } }],
+      },
+    ]
     return c
   })
   return withDangerousMod(config, [
@@ -51,7 +143,7 @@ module.exports = (config) => {
       const id = c.android.package
       const folder = path.join(c.modRequest.platformProjectRoot, 'app/src/main/java', ...id.split('.'))
       fs.mkdirSync(folder, { recursive: true })
-      fs.writeFileSync(path.join(folder, 'AssistActivity.java'), source(id))
+      fs.writeFileSync(path.join(folder, 'AssistActivity.kt'), source(id))
       return c
     },
   ])

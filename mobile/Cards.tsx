@@ -342,6 +342,8 @@ export function Cards({ job, disabled, send, decide }: Props) {
   return (
     <View style={s.card}>
       {output.blocks.map((b, i) => {
+        // PhoneTask shows it, because only the phone itself can do it.
+        if (b.type === 'phone') return null
         if (b.type === 'mcpReceipt' && !b.result && job.progress?.length) return null
         if (b.type === 'mcpReceipt')
           return (

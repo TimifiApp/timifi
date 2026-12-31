@@ -6,26 +6,33 @@ export const assistReady =
   Platform.OS === 'android' &&
   !!Constants.expoConfig?.extra?.assist &&
   Constants.executionEnvironment !== ExecutionEnvironment.StoreClient
-const started = (url?: string | null) => !!url && url.startsWith('timifi-assist://')
-let opened = false
-export function onAssist(run: () => void) {
+const scheme = 'timifi-assist://'
+let last = ''
+// The panel hands its conversation to the app with a private address.
+export function onContinue(open: (room: string) => void) {
   if (!assistReady) return () => {}
   let alive = true
-  const open = (url?: string | null) => {
-    if (alive && started(url)) run()
+  const use = (url?: string | null) => {
+    // The first address stays the same for the life of the screen, so it counts once.
+    if (!alive || !url || url === last) return
+    const room = url.startsWith(scheme) && url.match(/room\/([a-f0-9-]{36})/)?.[1]
+    if (!room) return
+    last = url
+    open(room)
   }
-  // The first address stays the same for the life of the app, so it counts once.
-  if (!opened)
-    void Linking.getInitialURL().then((url) => {
-      if (!alive || opened) return
-      opened = true
-      open(url)
-    })
-  const listener = Linking.addEventListener('url', ({ url }) => open(url))
+  void Linking.getInitialURL().then(use)
+  const listener = Linking.addEventListener('url', ({ url }) => use(url))
   return () => {
     alive = false
     listener.remove()
   }
+}
+// The gesture was used again while the panel is open.
+export function onAgain(run: () => void) {
+  const listener = Linking.addEventListener('url', ({ url }) => {
+    if (url.startsWith(scheme + 'again')) run()
+  })
+  return () => listener.remove()
 }
 // The person chooses the assistant in the system screen. An app cannot choose itself.
 export async function chooseAssistant() {
