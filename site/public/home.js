@@ -185,11 +185,19 @@ if (download)
       if (
         !release ||
         !/^\d+\.\d+\.\d+$/.test(release.version) ||
-        !Number.isSafeInteger(release.bytes)
+        !Number.isSafeInteger(release.bytes) ||
+        release.bytes <= 0 ||
+        !Number.isSafeInteger(release.versionCode) ||
+        release.versionCode <= 0 ||
+        typeof release.sha256 !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(release.sha256)
       )
         return
       const info =
         'Timifi ' + release.version + ' · APK · ' + Math.ceil(release.bytes / 1000000) + ' MB'
+      // Pin the download to the release shown, even if a newer build is published mid-click.
+      download.href = '/downloads/android/' + release.versionCode + '/Timifi.apk?v=' + release.sha256
+      download.download = 'Timifi-' + release.version + '.apk'
       download.title = info
       download.setAttribute('aria-label', download.innerText + ' · ' + info)
     })
