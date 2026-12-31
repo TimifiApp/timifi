@@ -9,6 +9,7 @@
       content="Talk or type, connect your tools and let Timifi follow up. An open-source AI assistant in English and Persian for you and your team."
     />
     <meta name="theme-color" content="#ffffff" />
+    <script src="/appearance.js?v=1"></script>
     <script src="/language.js?v=5"></script>
     <link rel="alternate" hreflang="fa" href="https://timifi.ir/?lang=fa" />
     <link rel="alternate" hreflang="en" href="https://timifi.ir/en/" />
@@ -30,7 +31,7 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Timifi, your open-source AI assistant" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="stylesheet" href="/home.css?v=6" />
+    <link rel="stylesheet" href="/home.css?v=8" />
     <script defer src="/home.js?v=6"></script>
     <script type="application/ld+json">
       {
@@ -82,7 +83,9 @@
           <rect x="9" y="2.5" width="6" height="12" rx="3" />
           <path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 19v3" />
         </symbol>
-        <symbol id="done" viewBox="0 0 24 24"><path d="M5 12.5 10 17 19.5 7" stroke-width="2.5" /></symbol>
+        <symbol id="done" viewBox="0 0 24 24">
+          <path d="M5 12.5 10 17 19.5 7" stroke-width="2.5" />
+        </symbol>
         <symbol id="wave" viewBox="0 0 24 24">
           <path d="M3 10v4M7.5 6v12M12 2v20M16.5 7v10M21 10v4" stroke-width="2.25" />
         </symbol>
@@ -97,7 +100,9 @@
           />
         </symbol>
         <symbol id="switch" viewBox="0 0 24 24">
-          <path d="M4 10a8 8 0 0 1 13.7-3.7L20 9m0 0h-5m5 0V4M20 14a8 8 0 0 1-13.7 3.7L4 15m0 0h5m-5 0v5" />
+          <path
+            d="M4 10a8 8 0 0 1 13.7-3.7L20 9m0 0h-5m5 0V4M20 14a8 8 0 0 1-13.7 3.7L4 15m0 0h5m-5 0v5"
+          />
         </symbol>
         <symbol id="spark" viewBox="0 0 24 24">
           <path
@@ -120,6 +125,21 @@
           <a href="#features">Features</a><a href="#specialists">Specialists</a
           ><a href="#business">For teams</a><a href="#faq">FAQ</a>
         </nav>
+        <button class="appearance" type="button" aria-label="Appearance">
+          <svg class="auto-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="14" rx="3" />
+            <path d="M12 18v3m-4 0h8" />
+          </svg>
+          <svg class="moon-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z" />
+          </svg>
+          <svg class="sun-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="5" />
+            <path
+              d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
+            />
+          </svg>
+        </button>
         <a class="language" href="/?lang=fa" lang="fa" aria-label="فارسی">فا</a>
         <a class="btn login" href="/personal/?lang=en"
           >Sign in<svg><use href="#enter" /></svg
@@ -133,8 +153,8 @@
             <div class="state">Timifi <span>Available now</span></div>
             <h1 id="intro">An AI assistant <br /><em>for everyday tasks</em></h1>
             <p>
-              Ask by voice or text. Timifi checks your connected tools, follows up in the background and
-              brings the results back to your chat.
+              Ask by voice or text. Timifi checks your connected tools, follows up in the background
+              and brings the results back to your chat.
             </p>
             <div class="actions">
               <a class="btn primary" href="/personal/?lang=en"
@@ -171,23 +191,44 @@
                     <path d="M18 4q6-5 12 0m-10 2.5q4-3 8 0M22.5 9q1.5-1 3 0" />
                     <rect x="35" y="1" width="18" height="10" rx="3" stroke-width=".9" />
                     <path d="M55 5v2" />
-                    <rect x="37" y="3" width="14" height="6" rx="1" fill="currentColor" stroke="none" />
+                    <rect
+                      x="37"
+                      y="3"
+                      width="14"
+                      height="6"
+                      rx="1"
+                      fill="currentColor"
+                      stroke="none"
+                    />
                   </svg>
                 </div>
                 <div id="demo" aria-live="polite" aria-atomic="true">
-                  <div class="chat-head">
-                    <svg viewBox="0 0 24 24"><path d="M3 8h18M3 16h12" /></svg>
-                    <b>My day</b>
-                    <svg viewBox="0 0 24 24">
-                      <path
-                        d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M10 14l1-4 8-8 3 3-8 8z"
-                      />
-                    </svg>
+                  <div class="chat-head" dir="ltr">
+                    <i
+                      ><svg viewBox="0 0 24 24"><path d="M4 8h16M4 16h16" /></svg
+                    ></i>
+                    <span
+                      ><img src="/brand/personal.svg?v=3" width="16" height="16" alt="" /><b
+                        dir="auto"
+                        >My day</b
+                      ></span
+                    >
+                    <i
+                      ><svg viewBox="0 0 24 24">
+                        <path d="M5 16h14l-2-4V9a5 5 0 0 0-10 0v3zM10 19q2 3 4 0" /></svg
+                    ></i>
+                    <i
+                      ><svg viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="3" />
+                        <path
+                          d="m10 3 4 0 1 2 2 1 2 0 2 4-1.5 2 1.5 2-2 4-2 0-2 1-1 2h-4l-1-2-2-1H5l-2-4 1.5-2L3 10l2-4h2l2-1z"
+                        /></svg
+                    ></i>
+                    <i
+                      ><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16" /></svg
+                    ></i>
                   </div>
                   <div class="ask">What’s on my calendar today?</div>
-                  <div class="by">
-                    <img src="/brand/personal.svg?v=3" width="19" height="19" alt="" />Timifi
-                  </div>
                   <div class="step">
                     <svg><use href="#done" /></svg><span>Checked your calendar</span>
                   </div>
@@ -289,30 +330,30 @@
           <details>
             <summary>How do I get started?</summary>
             <p>
-              Choose <a href="/personal/?lang=en">Sign in</a> to open your personal assistant. Send a text or
-              voice message. Model access depends on your account.
+              Choose <a href="/personal/?lang=en">Sign in</a> to open your personal assistant. Send
+              a text or voice message. Model access depends on your account.
             </p>
           </details>
           <details>
             <summary>How do I connect my apps?</summary>
             <p>
-              Open MCP connections in Settings. Add a compatible service and set permissions individually or
-              in groups. You can also ask Timifi to help you connect it.
+              Open MCP connections in Settings. Add a compatible service and set permissions
+              individually or in groups. You can also ask Timifi to help you connect it.
             </p>
           </details>
           <details>
             <summary>Will a task keep running after I leave?</summary>
             <p>
-              Yes. With a status tool enabled, say “Let me know when it’s ready.” Once monitoring starts,
-              Timifi checks every minute for up to 24 hours. Results appear in chat. Enable browser
-              notifications under the bell for alerts.
+              Yes. With a status tool enabled, say “Let me know when it’s ready.” Once monitoring
+              starts, Timifi checks every minute for up to 24 hours. Results appear in chat. Enable
+              browser notifications under the bell for alerts.
             </p>
           </details>
           <details>
             <summary>Do I need to install an app on my phone?</summary>
             <p>
-              Timifi runs in your phone or desktop browser. Sign in with the same account to continue a
-              conversation on another device.
+              Timifi runs in your phone or desktop browser. Sign in with the same account to
+              continue a conversation on another device.
             </p>
           </details>
         </div>
@@ -322,7 +363,8 @@
       <div class="wrap">
         <a class="brand" href="/en/"
           ><img width="28" height="28" src="/brand/timifi.svg?v=3" alt="" />Timifi</a
-        ><a href="https://github.com/TimifiApp/timifi" dir="ltr">GitHub ↗</a><span dir="ltr">© Timifi</span
+        ><a href="https://github.com/TimifiApp/timifi" dir="ltr">GitHub ↗</a
+        ><span dir="ltr">© Timifi</span
         ><a class="top" href="#top"
           >Back to top<svg><use href="#up" /></svg
         ></a>
@@ -372,7 +414,13 @@
                 placeholder="What would you like your assistant to do?"
               ></textarea>
             </label>
-            <input name="website" class="trap" aria-hidden="true" tabindex="-1" autocomplete="off" />
+            <input
+              name="website"
+              class="trap"
+              aria-hidden="true"
+              tabindex="-1"
+              autocomplete="off"
+            />
             <div id="error" role="alert"></div>
             <button type="submit" class="btn primary">Send request</button>
           </form>
