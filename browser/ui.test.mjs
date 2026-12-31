@@ -343,6 +343,27 @@ for (const width of [390, 1240]) {
               ],
             }
           }
+          if (input.text === 'آزمون گوشی') {
+            job.until = job.version = Date.now() + 300000
+            job.status = 'review'
+            delete job.completedAt
+            job.output = {
+              text: '',
+              blocks: [
+                {
+                  type: 'phone',
+                  device: 'far',
+                  remote: true,
+                  phone: 'Xiaomi 14',
+                  tool: 'call',
+                  title: 'تماس تلفنی',
+                  args: { to: 'p4' },
+                  readOnly: false,
+                  confirm: true,
+                },
+              ],
+            }
+          }
           if (input.text === 'آزمون خطا') {
             job.status = 'failed'
             job.output = {
@@ -378,6 +399,11 @@ for (const width of [390, 1240]) {
               output: { text: 'روز اول را از باغ ارم شروع کنیم.', blocks: [] },
               unreadAt: Date.now(),
             })
+          }
+          if (path === 'v1/jobs/' + job.id + '/decision' && job.input === 'آزمون گوشی') {
+            assert.deepEqual(r.request().postDataJSON(), { approve: false, version: job.version })
+            Object.assign(job, { status: 'cancelled', output: { text: 'لغو شد.', blocks: [] } })
+            return r.fulfill({ json: job })
           }
           if (path === 'v1/jobs/' + job.id + '/decision') {
             assert.deepEqual(r.request().postDataJSON(), { approve: true, version: job.version })
@@ -1000,6 +1026,18 @@ for (const width of [390, 1240]) {
         await page
           .getByRole('button', { name: 'توقف بررسی ابزارها', exact: true })
           .waitFor({ state: 'hidden' })
+        // A step on the phone: this screen waits for it and shows how it ended.
+        const far = page.getByTestId('phone-elsewhere')
+        await composer.fill('آزمون گوشی')
+        await composer.press('Enter')
+        await far.getByText('اعلان را روی Xiaomi 14 بزن').waitFor()
+        await shot('phone')
+        Object.assign(jobs[0], { status: 'done', output: { text: 'تماس شروع شد.', blocks: [] } })
+        await page.getByText('تماس شروع شد.').last().waitFor()
+        await composer.fill('آزمون گوشی')
+        await composer.press('Enter')
+        await far.getByRole('button', { name: 'لغو', exact: true }).click()
+        await far.waitFor({ state: 'hidden' })
         await composer.fill('my.example.org رو باز کن تا لاگین کنم')
         await composer.press('Enter')
         await choose('باز کردن my.example.org')

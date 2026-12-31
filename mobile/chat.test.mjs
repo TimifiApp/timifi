@@ -60,7 +60,15 @@ import { activity } from './activity.ts'
 import { inferLanguage, isFa } from './locale.ts'
 import { body, deliver, pause, withParcels } from './outbox.ts'
 import { horizontal, positionAt, completes } from './motion.ts'
-import { failed, passiveRead, listener, onlyOnce, phoneBlock } from './phoneRules.ts'
+import {
+  elsewhere,
+  failed,
+  farStep,
+  passiveRead,
+  listener,
+  onlyOnce,
+  phoneBlock,
+} from './phoneRules.ts'
 import { conversationIndex } from './conversationIndex.ts'
 
 test('navigation respects vertical scroll, swipe speed and playback boundaries', () => {
@@ -541,4 +549,24 @@ test('Android exit needs two recent root back presses with no interruption', () 
   assert.equal(gesture.press(2500), true)
   assert.equal(gesture.press(2600), false)
   assert.equal(gesture.press(100), false)
+})
+test('a request for the phone is followed from another device, and only its notification approves', () => {
+  const until = 1_800_000_000_000
+  const block = { type: 'phone', tool: 'call', confirm: true, remote: true }
+  const job = { status: 'review', version: until, until, output: { blocks: [block] } }
+  assert.equal(elsewhere(job, until - 1), true)
+  // Long enough to see that it expired, then the screen stops asking.
+  assert.equal(elsewhere(job, until + 5000), true)
+  assert.equal(elsewhere(job, until + 60000), false)
+  assert.equal(elsewhere({ ...job, status: 'done' }, until - 1), false)
+  const { remote: _, ...here } = block
+  assert.equal(elsewhere({ ...job, output: { blocks: [here] } }, until - 1), false)
+
+  const room = '11111111-1111-4111-8111-111111111111'
+  const id = '22222222-2222-4222-8222-222222222222'
+  const go = '33333333-3333-4333-8333-333333333333'
+  const url = `timifi-assist://phone/${room}/${id}/${until}?at=5`
+  assert.deepEqual(farStep(url), { room, step: id + ':' + until, go: '' })
+  assert.deepEqual(farStep(url + '&go=' + go), { room, step: id + ':' + until, go })
+  assert.equal(farStep(`https://timifi.ir/phone/${room}/${id}/${until}?at=5`), undefined)
 })

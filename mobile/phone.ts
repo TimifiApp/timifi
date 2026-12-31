@@ -1,8 +1,9 @@
 import { requireOptionalNativeModule } from 'expo'
-import { AppState, PermissionsAndroid, type Permission } from 'react-native'
+import { AppState, PermissionsAndroid, Platform, type Permission } from 'react-native'
 import { assistReady } from './assist'
 import { keep } from './keep'
-import { api, NetworkError, serverNow, uuid, type Job, type User } from './net'
+import { api, NetworkError, serverNow, url, uuid, type Job, type User } from './net'
+import { isFa, tr } from './locale.ts'
 import { phoneBlock, passiveRead, onlyOnce, type Outcome, type PhoneBlock } from './phoneRules'
 
 type Native = {
@@ -17,6 +18,11 @@ type Native = {
   installUpdate: (code: number, sha: string, bytes: number) => Promise<string>
   inPanel?: () => boolean
   closePanel: () => void
+  // Missing in a build from before requests could come from other devices.
+  link?: (server: string, api: string, words: string) => Promise<string>
+  unlink?: () => void
+  tapped?: (step: string, go: string) => boolean
+  dismiss?: (job: string) => void
 }
 const native = assistReady ? requireOptionalNativeModule<Native>('TimifiPhone') : null
 // Asked by the system at the first use, never all at once.
@@ -32,7 +38,13 @@ const tools = [
   ...['email', 'apps', 'open', 'alarm', 'timer', 'event', 'map', 'media', 'volume', 'torch'],
   ...['settings', 'status'],
 ]
-type Own = { device: string; off?: boolean; handsFree?: boolean; readAloud?: boolean }
+type Own = {
+  device: string
+  off?: boolean
+  handsFree?: boolean
+  readAloud?: boolean
+  far?: boolean
+}
 function own(): Own {
   const saved = keep.read<Own>('phone')
   if (saved?.device) return saved
@@ -45,6 +57,25 @@ const once = onlyOnce(
   (r) => keep.write('phone-steps', r),
   serverNow,
 )
+// The notification is shown while the app is closed, so its words are kept on the phone.
+const words = () =>
+  JSON.stringify({
+    channel: isFa ? 'درخواست از دستگاه‌های دیگر' : 'Requests from other devices',
+    hidden: isFa ? 'تیمیفی یک درخواست دارد' : 'Timifi has a request',
+    call: isFa ? 'تماس با {name}؟' : 'Call {name}?',
+    sms: isFa ? 'پیامک به {name}؟' : 'Text {name}?',
+    callNow: tr('تماس بگیر'),
+    send: tr('بفرست'),
+    run: tr('انجام بده'),
+    no: tr('نه'),
+    titles: Object.fromEntries(titles.map((t) => [t, tr(t)])),
+  })
+const titles = [
+  ...['جست‌وجوی مخاطب', 'تماس‌های اخیر', 'تماس تلفنی', 'ارسال پیامک', 'نوشتن ایمیل'],
+  ...['جست‌وجوی برنامه', 'باز کردن برنامه', 'تنظیم زنگ', 'شروع تایمر', 'دیدن تقویم'],
+  ...['رویداد تقویم', 'باز کردن نقشه', 'کنترل پخش', 'صدای گوشی', 'چراغ‌قوه'],
+  ...['تنظیمات گوشی', 'وضعیت گوشی'],
+]
 export const phone = {
   possible: !!native,
   screenPhoto: () => native!.screenPhoto(),
@@ -59,6 +90,42 @@ export const phone = {
   // Goes with a message, so the assistant knows what this phone can do for it.
   offer: (me: User) => (me.phone && phone.on ? { device: own().device, tools } : undefined),
   who: (ref: string) => native!.who(ref),
+  // Requests that the same account makes on the web or another device.
+  farPossible: (me: User) => !!native?.link && !!me.phonePush,
+  get far() {
+    return phone.on && !!own().far
+  },
+  allowContacts: () =>
+    PermissionsAndroid.request('android.permission.READ_CONTACTS' as Permission).catch(() => {}),
+  // Also runs at every start, because Google may change the address of the phone.
+  async link(token: string, me: User) {
+    const { Manufacturer = '', Model = '' } = Platform.constants as {
+      Manufacturer?: string
+      Model?: string
+    }
+    const sub = await native!.link!(me.phonePush!, url, words())
+    await api('phone', token, {
+      device: own().device,
+      name: (Model.toLowerCase().startsWith(Manufacturer.toLowerCase())
+        ? Model
+        : Manufacturer + ' ' + Model
+      )
+        .trim()
+        .slice(0, 60),
+      tools,
+      sub: JSON.parse(sub),
+    })
+    keep.write('phone', { ...own(), far: true })
+  },
+  // Without its keys the phone cannot read a request, even when the server is out of reach.
+  async unlink(token: string) {
+    keep.write('phone', { ...own(), far: false })
+    native?.unlink?.()
+    await api('phone', token, { device: own().device, sub: null })
+  },
+  signedOut: () => native?.unlink?.(),
+  tapped: (step: string, go: string) => !!native?.tapped?.(step, go),
+  dismiss: (job: string) => native?.dismiss?.(job),
   get handsFree() {
     return own().handsFree !== false
   },
@@ -88,6 +155,7 @@ export const phone = {
     return granted && AppState.currentState === 'active' && phone.on && phone.isThis(block)
   },
   async perform(token: string, job: Job, block: PhoneBlock, passive = false): Promise<Job> {
+    phone.dismiss(job.id)
     // Off-screen checks may be interrupted by an app switch or revoked permission.
     // Do not save such a cancellation as a completed phone action.
     const execute = async () => {

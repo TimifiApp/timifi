@@ -9,6 +9,9 @@ export type PhoneBlock = {
   args: Record<string, unknown>
   readOnly?: boolean
   confirm: boolean
+  // Asked for on another device than the phone.
+  remote?: true
+  phone?: string
 }
 export type Outcome = { ok: boolean; result: string }
 export const failed = (error: string): Outcome => ({ ok: false, result: JSON.stringify({ error }) })
@@ -21,6 +24,16 @@ export function phoneBlock(job: Job, now = Date.now()): PhoneBlock | undefined {
   )
     return
   return job.output?.blocks?.find((b) => b.type === 'phone')
+}
+// The answer goes on when the phone has reported, so the other device keeps looking. A little
+// longer than the deadline, to see how the request ended.
+export const elsewhere = (job: Job, now = Date.now()) => !!phoneBlock(job, now - 15000)?.remote
+// The private address of a notification about one step on this phone.
+export function farStep(url: string) {
+  const m = url.match(
+    /^timifi-assist:\/\/phone\/([a-f0-9-]{36})\/([a-f0-9-]{36})\/(\d{1,16})\?(?:.*&)?at=\d+(?:&go=([a-f0-9-]{36}))?$/,
+  )
+  return m ? { room: m[1], step: m[2] + ':' + m[3], go: m[4] || '' } : undefined
 }
 // Only known read-only capabilities may finish off-screen on the sending device.
 export function passiveRead(block: PhoneBlock) {

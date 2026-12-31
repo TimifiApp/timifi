@@ -2,6 +2,7 @@ import { memories, modifyMemory, memoryChange } from './memory.ts'
 import { withTitles, rename, fileRoom } from './rooms.ts'
 import { previous } from './progress.ts'
 import { phoneOffer, phoneResult } from './phone.ts'
+import { holdsTicket, linkPhone, withdraw } from './phones.ts'
 import Fastify, { type FastifyRequest } from 'fastify'
 import { devices, noteDevice } from './devices.ts'
 import { roomChoice, changeRoom, roomEdit } from './inference.ts'
@@ -35,6 +36,7 @@ async function meFor(ctx: Ctx) {
       ...ctx.me,
       phone: true,
       browserAutoSave: enabled(ctx),
+      phonePush: pushPublicKey(),
       modelChoices: availableModels(ctx),
       preferences: await settingsFor(ctx.name),
     }
@@ -70,6 +72,63 @@ function decisionVersion(j: any) {
     key === 'phone.run'
     ? Number(j.until_at)
     : 1
+}
+async function waitingPhone(id: string, ctx: Ctx) {
+  const prior = await one(
+    "SELECT status,pending,until_at,output,changed FROM jobs WHERE id=? AND status='review' AND account=? AND generation=?",
+    id,
+    ctx.name,
+    ctx.generation,
+  )
+  const pending = prior?.pending && JSON.parse(prior.pending)
+  return pending?.key === 'phone.run' ? { ...prior, pending } : undefined
+}
+type Waiting = NonNullable<Awaited<ReturnType<typeof waitingPhone>>>
+async function phoneDone(
+  id: string,
+  ctx: Ctx,
+  prior: Waiting,
+  { version, ok, result }: z.output<typeof phoneResult>,
+) {
+  const now = Date.now()
+  const { trace, title } = prior.pending.args
+  trace.receipts.push({
+    service: 'گوشی',
+    tool: title,
+    result: hasCredential(result) ? 'محتوای محرمانه نمایش داده نشد.' : result,
+  })
+  trace.source = 'phone'
+  trace.mayHaveWritten = true
+  const progress = previous(prior.output)
+  if (progress.length) progress.at(-1)!.result = ok ? 'روی گوشی انجام شد.' : 'روی گوشی انجام نشد.'
+  const j = await one(
+    "UPDATE jobs SET status='queued',changed=?,output=?,pending=?,until_at=NULL WHERE id=? AND status='review' AND until_at>? AND until_at=? AND account=? AND generation=? RETURNING *",
+    now,
+    JSON.stringify({ progress }),
+    JSON.stringify({ key: 'mcp.resume', args: { trace } }),
+    id,
+    now,
+    version,
+    ctx.name,
+    ctx.generation,
+  )
+  if (j) console.info('Phone round trip', id, now - Number(prior.changed), 'ms')
+  return j
+}
+async function decided(id: string, ctx: Ctx, prior: any, approve: boolean, version: number) {
+  const now = Date.now()
+  return one(
+    "UPDATE jobs SET status=?,changed=?,output=?,pending=CASE WHEN ?=1 THEN pending ELSE NULL END WHERE id=? AND status='review' AND until_at>? AND until_at=? AND account=? AND generation=? RETURNING *",
+    approve ? 'approved' : 'cancelled',
+    now,
+    JSON.stringify({ text: 'لغو شد.', blocks: [], progress: previous(prior.output) }),
+    approve ? 1 : 0,
+    id,
+    now,
+    version,
+    ctx.name,
+    ctx.generation,
+  )
 }
 // Nothing has been handed to a tool or a page yet, only the model is answering.
 const thinking = (j: any) => (j.status === 'running' || j.status === 'queued') && !j.pending
@@ -236,6 +295,13 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     else if (++rate.n > (isLogin ? 8 : 340))
       return r.code(429).send({ error: 'یک دقیقه بعد دوباره امتحان کن.' })
     if (isLogin) return
+    // The notification of a linked phone proves itself with the ticket of its request.
+    if (
+      process.env.TIMIFI_ENV === 'personal' &&
+      req.method === 'POST' &&
+      /^\/v1\/phone\/[0-9a-f-]{36}$/.test(path)
+    )
+      return
     const secret = req.headers.authorization?.match(/^Bearer ([a-f0-9]{60})$/)?.[1]
     const row =
       secret &&
@@ -652,45 +718,46 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     const ctx = sessions.get(req)!,
       id = idOf(req.params)
     if (!isPersonal(ctx)) return r.code(403).send()
-    const { device, version, ok, result } = phoneResult.parse(req.body)
-    const now = Date.now()
-    const prior = await one(
-      "SELECT status,pending,until_at,output,changed FROM jobs WHERE id=? AND status='review' AND account=? AND generation=?",
-      id,
-      ctx.name,
-      ctx.generation,
-    )
-    const pending = prior && JSON.parse(prior.pending)
-    if (
-      pending?.key !== 'phone.run' ||
-      pending.args.device !== device ||
-      decisionVersion(prior) !== version
-    )
+    const body = phoneResult.parse(req.body)
+    const prior = await waitingPhone(id, ctx)
+    if (prior?.pending.args.device !== body.device)
       return r.code(409).send({ error: 'این درخواست تغییر کرده است. دوباره بررسی کن.' })
-    const { trace, title } = pending.args
-    trace.receipts.push({
-      service: 'گوشی',
-      tool: title,
-      result: hasCredential(result) ? 'محتوای محرمانه نمایش داده نشد.' : result,
-    })
-    trace.source = 'phone'
-    trace.mayHaveWritten = true
-    const progress = previous(prior.output)
-    if (progress.length) progress.at(-1)!.result = ok ? 'روی گوشی انجام شد.' : 'روی گوشی انجام نشد.'
-    const j = await one(
-      "UPDATE jobs SET status='queued',changed=?,output=?,pending=?,until_at=NULL WHERE id=? AND status='review' AND until_at>? AND until_at=? AND account=? AND generation=? RETURNING *",
-      now,
-      JSON.stringify({ progress }),
-      JSON.stringify({ key: 'mcp.resume', args: { trace } }),
-      id,
-      now,
-      version,
-      ctx.name,
-      ctx.generation,
-    )
+    const j = await phoneDone(id, ctx, prior, body)
     if (!j) return r.code(409).send({ error: 'مهلت این درخواست تمام شده است.' })
-    console.info('Phone round trip', id, now - Number(prior.changed), 'ms')
     return singleJob(ctx, j)
+  })
+  // Lets the messages of this account from the web and other devices reach this phone.
+  app.post('/v1/phone', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    return linkPhone(ctx, hash(req.headers.authorization!.slice(7)), req.body)
+  })
+  // The notification of a linked phone, without opening the app. Its one-time ticket came
+  // encrypted with the request. It can only refuse, or answer a look-up that needs no tap.
+  app.post('/v1/phone/:id', async (req, r) => {
+    const id = idOf(req.params)
+    const { ticket, ...body } = phoneResult.extend({ ticket: z.string().max(100) }).parse(req.body)
+    const gone = () => r.code(409).send({ error: 'مهلت این درخواست تمام شده است.' })
+    const row = await one('SELECT account FROM jobs WHERE id=?', id)
+    if (!row) return gone()
+    let ctx
+    try {
+      ctx = context(row.account)
+    } catch {
+      return gone()
+    }
+    const prior = isPersonal(ctx) && (await waitingPhone(id, ctx))
+    if (
+      !prior ||
+      !holdsTicket(ticket, prior.pending.args.ticket) ||
+      prior.pending.args.device !== body.device
+    )
+      return gone()
+    if (body.ok && !prior.pending.args.alone) return r.code(403).send()
+    const done = prior.pending.args.alone
+      ? await phoneDone(id, ctx, prior, body)
+      : await decided(id, ctx, prior, false, body.version)
+    return done ? { ok: true } : gone()
   })
   app.post('/v1/jobs/:id/decision', async (req, r) => {
     const ctx = sessions.get(req)!,
@@ -712,19 +779,10 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       (approve && JSON.parse(prior.pending).key === 'phone.run')
     )
       return r.code(409).send({ error: 'این درخواست تغییر کرده است. دوباره بررسی کن.' })
-    const j = await one(
-      "UPDATE jobs SET status=?,changed=?,output=?,pending=CASE WHEN ?=1 THEN pending ELSE NULL END WHERE id=? AND status='review' AND until_at>? AND until_at=? AND account=? AND generation=? RETURNING *",
-      approve ? 'approved' : 'cancelled',
-      now,
-      JSON.stringify({ text: 'لغو شد.', blocks: [], progress: previous(prior.output) }),
-      approve ? 1 : 0,
-      id,
-      now,
-      Number(prior.until_at),
-      ctx.name,
-      ctx.generation,
-    )
+    const j = await decided(id, ctx, prior, approve, Number(prior.until_at))
     if (!j) return r.code(409).send({ error: 'تأیید منقضی شده یا قبلاً انجام شده است.' })
+    const { key, args } = JSON.parse(prior.pending)
+    if (key === 'phone.run' && args.ticket) void withdraw(id, ctx.name, args.device).catch(() => {})
     return singleJob(ctx, j)
   })
   return app

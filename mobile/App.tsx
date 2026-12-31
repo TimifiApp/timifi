@@ -66,8 +66,8 @@ import {
 import { Cards } from './Cards'
 import { onContinue } from './assist'
 import { phone } from './phone'
-import { exitGesture } from './phoneRules'
-import { PhoneTask, OtherPhoneReads } from './PhoneTask'
+import { elsewhere, exitGesture } from './phoneRules'
+import { PhoneTask, OtherPhoneReads, WaitingHere } from './PhoneTask'
 import { away } from './background'
 import { Delivery } from './Delivery'
 import { keep } from './keep'
@@ -199,6 +199,7 @@ function Application() {
     await storage.del('.pending')
     keep.drop('session')
     void away.stop().catch(() => {})
+    phone.signedOut()
     if (previous) void api('logout', previous.token, {}).catch(() => {})
   }
   useEffect(() => {
@@ -768,7 +769,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     }
   }, [])
   const awaiting = jobs
-    .filter(live)
+    .filter((j) => live(j) || elsewhere(j, serverNow()))
     .slice(-4)
     .map((x) => x.id)
     .join(',')
@@ -846,13 +847,23 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     show('voice')
   }
   // The assistant panel hands over its conversation.
-  const resume = useRef((_: string) => {})
-  resume.current = (next) => {
+  const resume = useRef((_: string, _step?: string, _go?: string) => {})
+  const [approved, approve] = useState('')
+  resume.current = (next, step, go) => {
+    if (step && go && phone.tapped(step, go)) approve(step)
     switchRoom(next)
     setBox(loadBox())
     void refresh()
   }
-  useEffect(() => onContinue((next) => resume.current(next)), [])
+  useEffect(() => onContinue((next, step, go) => resume.current(next, step, go)), [])
+  useEffect(() => {
+    if (!phone.farPossible(me) || !phone.far) return
+    void away
+      .allowed()
+      .then((yes) => (yes ? phone.link(token, me) : phone.unlink(token)))
+      // Tried again at the next start. The old address usually still works.
+      .catch(() => {})
+  }, [token, me.phonePush])
   // Typed text returns to the composer when it could not be sent. A form keeps its own answers.
   async function send(input: Turn, media: Upload[] = [], typed = false): Promise<boolean> {
     if (lock.current || disabled) return false
@@ -1299,6 +1310,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   />
                 </View>
               )}
+              {me.phone && !voice && <WaitingHere jobs={jobs} room={room} go={switchRoom} />}
               {prefs && !overview && !voice && otherReviews.length > 0 && (
                 <View
                   style={{
@@ -1731,7 +1743,12 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                           )}
                         </SeenReply>
                       )}
-                      <PhoneTask job={j} token={token} update={update} />
+                      <PhoneTask
+                        job={j}
+                        token={token}
+                        update={update}
+                        approved={approved === j.id + ':' + j.version}
+                      />
                       <Cards
                         job={j}
                         disabled={voice || (reviewBlock(j) ? busy : disabled)}
@@ -1842,6 +1859,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             assistant={me.assistant}
             voice={me.voice}
             handset={!!me.phone}
+            me={me}
             refresh={() => {
               dismiss()
               void refresh()

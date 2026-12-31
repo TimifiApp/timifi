@@ -62,6 +62,7 @@ export type User = {
   browserAutoSave?: boolean
   // The server can hand a step to the phone this app runs on.
   phone?: boolean
+  phonePush?: string | null
   modelChoices?: NonNullable<Options['modelChoice']>[]
   member?: boolean
   preferences?: Preferences
@@ -135,7 +136,7 @@ export const fa = (s: unknown) =>
   !isFa ? String(s) : String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d])
 const web = Platform.OS === 'web'
 const host = web ? location.hostname : Constants.expoConfig?.hostUri?.split(':')[0]
-const url = (
+export const url = (
   web &&
   process.env.EXPO_PUBLIC_PERSONAL === '1' &&
   ['timifi.ir', 'staging.timifi.ir'].includes(host || '')

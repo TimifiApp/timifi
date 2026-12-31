@@ -33,7 +33,8 @@ import { settingsLayout } from './permissionRules'
 import { assistReady } from './assist'
 import { AssistGuide } from './AssistGuide'
 import { phone } from './phone'
-import { fa, type Job, type McpPage, type Options, type Shared } from './net'
+import { FarPhone } from './FarPhone'
+import { fa, type Job, type McpPage, type Options, type Shared, type User } from './net'
 
 const colorsFa: Record<Shared['accent'], string> = {
   brand: tr('سازمان'),
@@ -110,6 +111,7 @@ type Props = {
   // The server can use this phone.
   models?: NonNullable<Options['modelChoice']>[]
   handset: boolean
+  me: User
   refresh: () => void
 }
 function menuColor(section: Section) {
@@ -851,6 +853,8 @@ export function Settings(props: Props) {
                 value={handset ? 'on' : 'off'}
                 disabled={false}
                 change={(v) => {
+                  // Switched off, it takes no request from elsewhere either.
+                  if (v === 'off' && phone.far) void phone.unlink(props.token).catch(() => {})
                   phone.on = v === 'on'
                   setHandset(phone.on)
                 }}
@@ -861,6 +865,9 @@ export function Settings(props: Props) {
                 )}
               </T>
             </View>
+          )}
+          {props.handset && handset && phone.farPossible(props.me) && (
+            <FarPhone me={props.me} token={props.token} />
           )}
           <T style={ui.hint}>
             {isFa

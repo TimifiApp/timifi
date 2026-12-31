@@ -49,6 +49,22 @@ class PhoneModule : Module() {
     Function("openApp") { room: String ->
       Phone(context, appContext.currentActivity).openApp(room)
     }
+    AsyncFunction("link") { server: String, api: String, words: String, result: expo.modules.kotlin.Promise ->
+      val app = context.applicationContext
+      Thread {
+        try {
+          result.resolve(PushLink.link(app, server, api, words))
+        } catch (e: Exception) {
+          result.reject("E_LINK", e.message, e)
+        }
+      }.start()
+    }
+    Function("unlink") {
+      val app = context.applicationContext
+      Thread { PushLink.unlink(app) }.start()
+    }
+    Function("tapped") { step: String, go: String -> FarRequest.tapped(context, step, go) }
+    Function("dismiss") { job: String -> FarRequest.dismiss(context, job) }
     Function("inPanel") { appContext.currentActivity?.javaClass?.simpleName == "AssistActivity" }
     Function("closePanel") {
       appContext.currentActivity

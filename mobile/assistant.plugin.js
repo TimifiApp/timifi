@@ -139,6 +139,34 @@ module.exports = (config) => {
         },
       ],
     })
+    // A request from the web or another device comes through Google Play services. Expo's own
+    // receiver would take the same message and does nothing without a Firebase project.
+    const receivers = {
+      'ir.timifi.phone.FarRequest': {
+        $: {
+          'android:name': 'ir.timifi.phone.FarRequest',
+          'android:exported': 'true',
+          'android:permission': 'com.google.android.c2dm.permission.SEND',
+        },
+        'intent-filter': [
+          { action: [{ $: { 'android:name': 'com.google.android.c2dm.intent.RECEIVE' } }] },
+        ],
+      },
+      'ir.timifi.phone.FarRequest$No': {
+        $: { 'android:name': 'ir.timifi.phone.FarRequest$No', 'android:exported': 'false' },
+      },
+      'com.google.firebase.iid.FirebaseInstanceIdReceiver': {
+        $: {
+          'android:name': 'com.google.firebase.iid.FirebaseInstanceIdReceiver',
+          'tools:node': 'remove',
+        },
+      },
+    }
+    AndroidConfig.Manifest.ensureToolsAvailable(c.modResults)
+    app.receiver = [
+      ...(app.receiver || []).filter((r) => !receivers[r.$['android:name']]),
+      ...Object.values(receivers),
+    ]
     // Calling and SMS are extras. The app still installs on a tablet without a SIM.
     const feature = 'android.hardware.telephony'
     manifest['uses-feature'] = [
@@ -171,6 +199,11 @@ module.exports = (config) => {
     const main = 'android.intent.action.MAIN'
     const tts = 'android.intent.action.TTS_SERVICE'
     const visible = (manifest.queries ||= [{}])
+    const google = 'com.google.android.gms'
+    visible[0].package = [
+      ...(visible[0].package || []).filter((p) => p.$['android:name'] !== google),
+      { $: { 'android:name': google } },
+    ]
     visible[0].intent = [
       ...(visible[0].intent || []).filter(
         (i) => ![main, tts].includes(i.action?.[0].$['android:name']),

@@ -1,5 +1,5 @@
 import { useTheme } from './theme'
-import { tr, uiAlign, uiEnd } from './locale.ts'
+import { isFa, tr, uiAlign, uiEnd } from './locale.ts'
 import React, { useContext, useEffect, useRef, useState } from 'react'
 import { AppState, ActivityIndicator, View } from 'react-native'
 import { Btn, Icon, Notice, T } from './kit'
@@ -9,11 +9,18 @@ import { phone } from './phone'
 import { passiveRead, phoneBlock, type PhoneBlock } from './phoneRules'
 import { Glyph, ltr } from './SettingsUI'
 
-type Props = { job: Job; token: string; update: (job: Job) => void }
+type Props = {
+  job: Job
+  token: string
+  update: (job: Job) => void
+  // The user already tapped yes for this step on its notification.
+  approved?: boolean
+}
 export function PhoneTask(props: Props) {
   const { s, surface } = useTheme()
   const block = phoneBlock(props.job, serverNow())
   if (!block) return null
+  if (!phone.isThis(block) && block.remote) return <Elsewhere {...props} block={block} />
   if (!phone.isThis(block))
     return (
       <T style={[s.sub, { backgroundColor: surface, padding: 9, borderRadius: 12 }]}>
@@ -22,7 +29,89 @@ export function PhoneTask(props: Props) {
       </T>
     )
   // Every step has its own version, and starts with a clean state.
-  return <Step key={props.job.version} {...props} block={block} />
+  return <Step key={props.job.version + (props.approved ? '-go' : '')} {...props} block={block} />
+}
+// Asked for here, done on the phone.
+function Elsewhere({ job, token, update, block }: Props & { block: PhoneBlock }) {
+  const theme = useTheme()
+  const { s, dim } = theme
+  const color = useContext(Accent)
+  const [busy, set] = useState(false),
+    [error, fail] = useState('')
+  const name = block.phone || (isFa ? 'گوشی' : 'your phone')
+  const text = block.confirm
+    ? isFa
+      ? 'اعلان را روی ' + name + ' بزن'
+      : 'Tap the notification on ' + name
+    : isFa
+      ? 'در حال پرسیدن از ' + name
+      : 'Asking ' + name
+  async function cancel() {
+    set(true)
+    fail('')
+    try {
+      update(
+        await api<Job>('jobs/' + job.id + '/decision', token, {
+          approve: false,
+          version: job.version,
+        }),
+      )
+    } catch (e) {
+      // The phone may have answered at the same moment.
+      if ((e as NetworkError).status === 409)
+        await api<Job>('jobs/' + job.id, token).then(update, () => {})
+      else fail((e as Error).message)
+      set(false)
+    }
+  }
+  return (
+    <View
+      testID="phone-elsewhere"
+      accessibilityLiveRegion="polite"
+      style={{ gap: 8, backgroundColor: theme.surface, padding: 11, borderRadius: 14 }}
+    >
+      <View style={[s.row, { gap: 9 }]}>
+        <ActivityIndicator size="small" color={color} style={{ transform: [{ scale: 0.75 }] }} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T style={{ fontSize: 14 }}>{text}</T>
+          <T style={s.sub}>{tr(block.title)}</T>
+        </View>
+        <Btn
+          label={tr('لغو')}
+          color={dim}
+          disabled={busy}
+          style={{ minHeight: 36, paddingVertical: 4, borderWidth: 0 }}
+          go={() => void cancel()}
+        />
+      </View>
+      {!!error && <T style={{ fontSize: 13, color: theme.red }}>{error}</T>}
+    </View>
+  )
+}
+// Google may deliver the notification late. The open app shows the same request.
+export function WaitingHere({
+  jobs,
+  room,
+  go,
+}: {
+  jobs: Job[]
+  room: string
+  go: (room: string) => void
+}) {
+  const job = jobs.find((j) => {
+    const block = j.room !== room && phoneBlock(j, serverNow())
+    return block && block.remote && block.confirm && phone.isThis(block)
+  })
+  if (!job) return null
+  return (
+    <Btn
+      icon="phone"
+      label={
+        (isFa ? 'درخواست برای این گوشی: ' : 'For this phone: ') + tr(phoneBlock(job, 0)!.title)
+      }
+      go={() => go(job.room)}
+    />
+  )
 }
 // Keep an already authorized read moving when its conversation is not mounted.
 // A permission dialog, confirmation or write always stays in the visible thread.
@@ -72,11 +161,11 @@ const words: Record<string, { icon: string; go: string }> = {
   call: { icon: 'call', go: tr('تماس بگیر') },
   sms: { icon: 'chat', go: tr('بفرست') },
 }
-function Step({ job, token, update, block }: Props & { block: PhoneBlock }) {
+function Step({ job, token, update, block, approved }: Props & { block: PhoneBlock }) {
   const theme = useTheme()
   const { dim, edge, ink, s } = theme
   const color = useContext(Accent)
-  const [state, set] = useState<'ask' | 'busy'>(block.confirm ? 'ask' : 'busy'),
+  const [state, set] = useState<'ask' | 'busy'>(block.confirm && !approved ? 'ask' : 'busy'),
     [error, fail] = useState(''),
     [person, find] = useState<{ name?: string; number?: string; error?: string }>()
   const alive = useRef(true)
@@ -96,13 +185,15 @@ function Step({ job, token, update, block }: Props & { block: PhoneBlock }) {
     }
   }
   const start = () => act(() => phone.perform(token, job, block))
-  const refuse = () =>
-    act(() =>
+  const refuse = () => {
+    phone.dismiss(job.id)
+    return act(() =>
       api<Job>('jobs/' + job.id + '/decision', token, { approve: false, version: job.version }),
     )
+  }
   useEffect(() => {
     alive.current = true
-    if (!block.confirm) void start()
+    if (!block.confirm || approved) void start()
     else if (personal)
       void phone.who(String(block.args.to)).then(
         (p) => alive.current && find(p),

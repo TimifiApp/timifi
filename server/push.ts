@@ -3,7 +3,7 @@ import { z } from 'zod'
 import webpush from 'web-push'
 import { rows, one, hash } from './db.ts'
 import type { Ctx } from './config.ts'
-function config() {
+export function config() {
   try {
     const cfg = JSON.parse(
       readFileSync(process.env.TIMIFI_PUSH_KEY_FILE || '/etc/timifi/personal/push.json', 'utf8'),
@@ -41,7 +41,7 @@ export const destination = z
       return false
     }
   })
-const subscription = z.object({
+export const subscription = z.object({
   endpoint: destination,
   keys: z.object({ p256dh: z.base64url().max(140), auth: z.base64url().max(64) }),
 })

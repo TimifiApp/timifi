@@ -100,6 +100,8 @@ const labels: Record<string, string> = {
   'باز کردن نقشه': 'Open map',
   'کنترل پخش': 'Media controls',
   'صدای گوشی': 'Media volume',
+  'اعلان به گوشی نرسید. تیمیفی را روی گوشی باز کن و دوباره بفرست.':
+    'The notification did not reach your phone. Open Timifi on the phone and send this again.',
   چراغ‌قوه: 'Flashlight',
   'تنظیمات گوشی': 'Phone settings',
   'وضعیت گوشی': 'Phone status',

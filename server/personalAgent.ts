@@ -22,6 +22,7 @@ import {
 } from './personalLinks.ts'
 import { endpoint } from './mcpNetwork.ts'
 import { phoneCatalog, phoneTool, type PhoneOffer } from './phone.ts'
+import { answersAlone, newTicket, type LinkedPhone } from './phones.ts'
 import { listWatches, planWatch, startWatch, watchMode } from './watches.ts'
 
 type Side = { key: string; args: Record<string, unknown> }
@@ -239,7 +240,7 @@ export async function runPersonal(
   services: Services = { model: personalChat, call: invoke, edit: editLink },
   files?: import('./attachments.ts').Part[],
   slice?: import('./browser.ts').BrowserSlice,
-  phone?: PhoneOffer,
+  phone?: PhoneOffer | LinkedPhone[],
   quotedMessage?: { role: string; text: string },
 ) {
   if (!isPersonal(ctx)) throw Error('DENIED')
@@ -249,7 +250,8 @@ export async function runPersonal(
   const memory = book ? recall(book) : undefined
   const state = await registry(ctx)
   const { links, tools, servers } = catalog(state)
-  const handset = phoneCatalog(phone)
+  const phones = Array.isArray(phone) ? phone : phone ? [phone] : []
+  const handsets = phoneCatalog(phones)
   const past = !before.values.context
     ? []
     : await rows(
@@ -429,7 +431,7 @@ export async function runPersonal(
     quotedMessage,
     now: today(),
     failures: trace.failures,
-    servers: handset ? [...servers, handset] : servers,
+    servers: [...servers, ...handsets],
     priorReceipts: prior.map(({ service, tool, evidence, taskRefs }) => ({
       service,
       tool,
@@ -703,7 +705,7 @@ export async function runPersonal(
       if (slice) return checkpoint(trace)
       continue
     }
-    const onPhone = phoneTool(phone, reply.target)
+    const onPhone = phoneTool(phones, reply.target)
     if (onPhone && (reply.action === 'call' || reply.action === 'describe')) {
       let parsed
       try {
@@ -725,7 +727,7 @@ export async function runPersonal(
         if (slice) return checkpoint(trace)
         continue
       }
-      const key = fingerprint(['phone', onPhone.name, parsed.data])
+      const key = fingerprint(['phone', onPhone.offer.device, onPhone.name, parsed.data])
       if (seen.has(key)) {
         const final = await askModel(true).catch(() => undefined)
         return finish(final?.action === 'none' ? final.text : undefined)
@@ -733,17 +735,22 @@ export async function runPersonal(
       record(key)
       await activity?.start('tool', reply.progress, onPhone.title)
       // What came from a page, a search or another service never acts on the phone by itself.
-      const confirm =
+      const { device } = onPhone.offer
+      const remote = 'remote' in onPhone.offer && onPhone.offer
+      const outside =
         !!onPhone.confirm ||
         !!trace.fromPage ||
         (!!trace.searches?.length && !onPhone.read) ||
         (!!last && trace.source !== 'phone')
+      // On a phone that is not in the hand, its owner taps for everything except a look-up.
+      const confirm = outside || (!!remote && !answersAlone(remote, onPhone.name))
       return {
         text: '',
         blocks: [
           {
             type: 'phone',
-            device: phone!.device,
+            device,
+            ...(remote ? { remote: true, phone: remote.name } : {}),
             tool: onPhone.name,
             readOnly: !!onPhone.read,
             title: onPhone.title,
@@ -753,7 +760,12 @@ export async function runPersonal(
         ],
         pending: {
           key: 'phone.run',
-          args: { trace, device: phone!.device, title: onPhone.title },
+          args: {
+            trace,
+            device,
+            title: onPhone.title,
+            ...(remote ? { ticket: newTicket(), alone: !confirm } : {}),
+          },
         } as Side,
       }
     }

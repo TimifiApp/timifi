@@ -126,6 +126,9 @@ export async function init() {
     await rows(
       'CREATE TABLE IF NOT EXISTS push_devices (id TEXT PRIMARY KEY,account TEXT NOT NULL,generation TEXT NOT NULL,session TEXT NOT NULL,subscription TEXT NOT NULL)',
     )
+    await rows(
+      'CREATE TABLE IF NOT EXISTS personal_phones (device TEXT PRIMARY KEY,account TEXT NOT NULL,generation TEXT NOT NULL,session TEXT NOT NULL REFERENCES sessions(digest) ON DELETE CASCADE,name TEXT NOT NULL,tools TEXT NOT NULL,subscription TEXT NOT NULL,seen BIGINT NOT NULL)',
+    )
   }
 }
 export async function closeDb() {
