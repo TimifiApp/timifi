@@ -9,16 +9,22 @@
       "bundleIdentifier": "ir.timifi.app",
       "supportsTablet": true,
       "infoPlist": {
-        "NSLocalNetworkUsageDescription": "اتصال به سرور محلی فروشگاه"
+        "NSLocalNetworkUsageDescription": "اتصال به سرور محلی سازمان"
       }
     },
     "android": {
       "package": "ir.timifi.app",
-      "permissions": [
-        "RECORD_AUDIO"
-      ]
+      "permissions": ["RECORD_AUDIO"]
     },
     "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "برای انتخاب عکس و فرستادن آن به دستیار.",
+          "cameraPermission": "برای گرفتن عکس و پیوست آن به پیام.",
+          "microphonePermission": "برای ضبط پیام صوتی به میکروفون نیاز است."
+        }
+      ],
       "expo-secure-store",
       [
         "expo-audio",

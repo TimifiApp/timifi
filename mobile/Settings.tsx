@@ -1,0 +1,925 @@
+import { Language, SourceLink } from './Language'
+import { tr, uiRow, uiEnd } from './locale.ts'
+import React, { useRef, useState, useContext, useEffect } from 'react'
+import {
+  View,
+  Pressable,
+  TextInput,
+  Keyboard,
+  Switch,
+  Modal,
+  StyleSheet,
+  Platform,
+  KeyboardAvoidingView,
+  ScrollView,
+  useWindowDimensions,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Accent, colors, Brand, heading } from './identity'
+import { companions, avatarIds, type CompanionId } from './Companions'
+import { T, Btn, s, Icon, dim, edge, ink } from './kit'
+import { Pane, Layout, Glyph, Choice, Surface, Notice, amber, muted, ui, red } from './SettingsUI'
+import { Connections } from './Connections'
+import { Sessions } from './Sessions'
+import { Usage } from './Usage'
+import { Access } from './Access'
+import { Review } from './Review'
+import { settingsLayout } from './permissionRules'
+import { assistReady } from './assist'
+import { AssistGuide } from './AssistGuide'
+import { phone } from './phone'
+import { fa, type Job, type McpPage, type Options, type Shared } from './net'
+
+const colorsFa: Record<Shared['accent'], string> = {
+  brand: tr('سازمان'),
+  iris: tr('بنفش'),
+  blue: tr('آبی'),
+  jade: tr('یشمی'),
+  rose: tr('صورتی'),
+  graphite: tr('ذغالی'),
+}
+const nav = {
+  identity: { label: tr('دستیار من'), hint: tr('چهره، نام و عنوان دستیار'), icon: 'sparkle' },
+  sessions: {
+    label: tr('مدیریت نشست‌ها'),
+    hint: tr('دستگاه‌ها و ورودهای مرورگر'),
+    icon: 'monitor',
+  },
+  usage: { label: tr('مصرف · Usage'), hint: tr('توکن‌های ورودی و خروجی'), icon: 'usage' },
+  connections: { label: tr('اتصال‌های MCP'), hint: tr('سرویس‌ها و دسترسی ابزارها'), icon: 'plug' },
+  pending: {
+    label: tr('درخواست‌های تأیید'),
+    hint: tr('بررسی و تأیید یا رد درخواست‌ها'),
+    icon: 'shield',
+  },
+  appearance: {
+    label: tr('ظاهر برنامه'),
+    hint: tr('رنگ دستیار و اندازهٔ نوشته‌ها'),
+    icon: 'palette',
+  },
+  conversation: {
+    label: tr('گفتگو و پاسخ‌ها'),
+    hint: tr('لحن، زبان، سابقه و ارسال پیام'),
+    icon: 'chat',
+  },
+  account: { label: tr('حساب من'), hint: tr('وضعیت حساب و خروج'), icon: 'account' },
+}
+type Section = keyof typeof nav
+const sections = Object.keys(nav) as Section[]
+type Props = {
+  room: string
+  status: (host: string) => void
+  revision: number
+  token: string
+  initial?: McpPage
+  start?: Section
+  values: Options
+  close: () => void
+  // Ends an expired session. signOut is the person's own choice and also drops unsent messages.
+  logout: () => void
+  signOut: () => void
+  save: (patch: Partial<Options>, revision?: number) => Promise<boolean>
+  saving: boolean
+  error: string
+  reviews: Job[]
+  busy: boolean
+  decide: (j: Job, yes: boolean) => void
+  name: string
+  assistant: string
+  voice: boolean
+  // The server can use this phone.
+  handset: boolean
+  refresh: () => void
+}
+function menuColor(section: Section) {
+  return {
+    identity: '#6550D9',
+    sessions: '#08768D',
+    usage: '#4565CA',
+    connections: '#6944CE',
+    pending: '#B36A0C',
+    appearance: '#CE4679',
+    conversation: '#246AC9',
+    account: '#0E806A',
+  }[section]
+}
+function Navigation({
+  values,
+  current,
+  open,
+  count,
+  desktop,
+}: {
+  current: Section
+  values: Options
+  open: (k: Section) => void
+  count: number
+  desktop: boolean
+}) {
+  const accent = useContext(Accent)
+  return (
+    <View style={{ gap: desktop ? 6 : 14 }}>
+      <View
+        style={[
+          s.row,
+          {
+            paddingHorizontal: desktop ? 7 : 2,
+            paddingVertical: desktop ? 16 : 8,
+            marginBottom: desktop ? 16 : 2,
+            gap: 12,
+          },
+        ]}
+      >
+        <View
+          style={{
+            width: 51,
+            height: 51,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: 17,
+            backgroundColor: accent + '12',
+          }}
+        >
+          <Brand size={34} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <T numberOfLines={1} bold style={{ fontSize: 18 }}>
+            {values.assistantName && values.assistantName !== 'تیمیفی'
+              ? values.assistantName
+              : tr('تیمیفی')}
+          </T>
+          <T numberOfLines={1} style={s.sub}>
+            {values.assistantTitle && values.assistantTitle !== 'دستیار شخصی'
+              ? values.assistantTitle
+              : tr('دستیار شخصی')}
+          </T>
+        </View>
+      </View>
+      {sections.map((key) => {
+        const item = nav[key],
+          selected = desktop && current === key,
+          review = key === 'pending'
+        return (
+          <Pressable
+            key={key}
+            onPress={() => open(key)}
+            accessibilityRole="button"
+            accessibilityLabel={item.label}
+            accessibilityState={{ selected }}
+            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+              s.row,
+              {
+                gap: desktop ? 8 : 11,
+                paddingHorizontal: desktop ? 10 : 14,
+                paddingVertical: desktop ? 6 : 8,
+                borderWidth: 0,
+                borderColor: edge,
+                borderRadius: 11,
+                minHeight: desktop ? 38 : 54,
+                backgroundColor: selected
+                  ? accent + '12'
+                  : pressed || hovered
+                    ? '#EFF0F6'
+                    : 'transparent',
+              },
+            ]}
+          >
+            {desktop ? (
+              <Icon name={item.icon} size={17} color={selected ? accent : dim} />
+            ) : (
+              <Glyph name={item.icon} color={menuColor(key)} size={34} />
+            )}
+            <View style={{ flex: 1, gap: 3 }}>
+              <T
+                bold={selected}
+                style={{ fontSize: desktop ? 14 : 15, color: selected ? accent : ink }}
+              >
+                {item.label}
+              </T>
+              {!desktop && (
+                <T style={[s.sub, { lineHeight: 21 }]}>
+                  {review && !count ? tr('درخواستی منتظر تأیید نیست') : item.hint}
+                </T>
+              )}
+            </View>
+            {review && count > 0 && (
+              <View
+                style={{
+                  minWidth: 25,
+                  paddingHorizontal: 6,
+                  borderRadius: 15,
+                  backgroundColor: '#FFF0D3',
+                }}
+              >
+                <T bold style={{ textAlign: 'center', color: amber, fontSize: 14 }}>
+                  {fa(count)}
+                </T>
+              </View>
+            )}
+            {!desktop && <Icon name="next" color={dim} size={18} />}
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+// Without allowed, the person owns every choice. An organization passes the ones it opened.
+export function Preferences({
+  values,
+  save,
+  saving,
+  appearance,
+  allowed,
+  brand,
+}: {
+  values: Shared
+  save: (patch: Partial<Omit<Shared, 'accent'>> & { accent?: any }) => Promise<boolean>
+  saving: boolean
+  appearance?: boolean
+  allowed?: (keyof Shared)[]
+  brand?: string
+}) {
+  const accent = useContext(Accent)
+  const open = (key: keyof Shared) => !allowed || allowed.includes(key)
+  const swatches: Partial<Record<Shared['accent'], string>> = brand ? { brand, ...colors } : colors
+  function group<K extends 'language' | 'replyStyle' | 'tone' | 'fontSize'>(
+    key: K,
+    title: string,
+    choices: Record<Shared[K], string>,
+  ) {
+    if (!open(key)) return null
+    return (
+      <View style={ui.section}>
+        <T bold style={ui.title}>
+          {title}
+        </T>
+        <Choice
+          label={title}
+          labels={choices}
+          value={values[key]}
+          change={(v) => save({ [key]: v })}
+          disabled={saving}
+        />
+      </View>
+    )
+  }
+  function toggle(key: 'enterToSend' | 'context', title: string, body: string) {
+    if (!open(key)) return null
+    return (
+      <View style={s.row}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <T bold style={ui.title}>
+            {title}
+          </T>
+          <T style={ui.hint}>{body}</T>
+        </View>
+        <Switch
+          accessibilityLabel={title}
+          value={values[key]}
+          disabled={saving}
+          onValueChange={(v) => void save({ [key]: v })}
+          trackColor={{ true: accent, false: '#DDDFEA' }}
+          thumbColor="white"
+          {...(Platform.OS === 'web' ? { activeThumbColor: 'white' } : {})}
+        />
+      </View>
+    )
+  }
+  const size = heading[values.fontSize]
+  return (
+    <>
+      {(appearance || allowed) && (
+        <View style={{ gap: 23 }}>
+          {!allowed && (
+            <View style={{ padding: 19, borderRadius: 21, gap: 13, backgroundColor: muted }}>
+              <View
+                style={{
+                  paddingHorizontal: 15,
+                  paddingVertical: 9,
+                  borderRadius: 17,
+                  borderBottomRightRadius: 5,
+                  alignSelf: uiEnd,
+                  backgroundColor: accent + '17',
+                }}
+              >
+                <T style={{ fontSize: size }}>{tr('امروز چه برنامه‌ای داریم؟')}</T>
+              </View>
+              <View style={[s.row, { alignItems: 'flex-start' }]}>
+                <Brand size={25} />
+                <T style={{ flex: 1, fontSize: size, lineHeight: size * 1.85 }}>
+                  {tr('ساعت ۱۰ جلسه داری. بعدش برای پیاده‌روی وقت داری.')}
+                </T>
+              </View>
+            </View>
+          )}
+          {open('accent') && (
+            <View style={ui.section}>
+              <View style={s.row}>
+                <T bold style={[ui.title, { flex: 1 }]}>
+                  {allowed ? tr('رنگ برنامه') : tr('رنگ دستیار')}
+                </T>
+                <T style={{ color: accent }}>{colorsFa[values.accent]}</T>
+              </View>
+              <View
+                style={[
+                  s.row,
+                  {
+                    justifyContent: 'space-between',
+                    maxWidth: 340,
+                    width: '100%',
+                    alignSelf: uiEnd,
+                    gap: 2,
+                  },
+                ]}
+              >
+                {(Object.keys(swatches) as Shared['accent'][]).map((k) => {
+                  const selected = k === values.accent
+                  return (
+                    <Pressable
+                      key={k}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      accessibilityLabel={colorsFa[k]}
+                      disabled={saving}
+                      onPress={() => !selected && save({ accent: k })}
+                      style={{
+                        height: 48,
+                        width: 48,
+                        borderRadius: 24,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderColor: selected ? accent : 'transparent',
+                        borderWidth: 2,
+                      }}
+                    >
+                      <View
+                        style={{
+                          height: 36,
+                          width: 36,
+                          borderRadius: 20,
+                          backgroundColor: swatches[k],
+                          justifyContent: 'center',
+                          alignItems: 'center',
+                        }}
+                      >
+                        {selected && <Icon name="check" color="white" />}
+                      </View>
+                    </Pressable>
+                  )
+                })}
+              </View>
+            </View>
+          )}
+          {group('fontSize', tr('اندازهٔ نوشته‌ها'), {
+            small: tr('کوچک'),
+            medium: tr('معمولی'),
+            large: tr('بزرگ'),
+          })}
+        </View>
+      )}
+      {!appearance && (
+        <>
+          {group('replyStyle', tr('طول پاسخ'), {
+            concise: tr('کوتاه'),
+            balanced: tr('متعادل'),
+            detailed: tr('مفصل'),
+          })}
+          {group('tone', tr('لحن دستیار'), { friendly: tr('صمیمی'), formal: tr('رسمی') })}
+          {group('language', tr('زبان پاسخ'), {
+            auto: tr('خودکار'),
+            fa: tr('فارسی'),
+            en: tr('انگلیسی'),
+          })}
+          {!allowed && <View style={ui.sep} />}
+          {toggle(
+            'context',
+            tr('استفاده از سابقهٔ گفتگو'),
+            tr('دستیار تا ۶ پرسش و پاسخ قبلی همین گفتگو را می‌خواند.'),
+          )}
+          {!allowed && <View style={ui.sep} />}
+          {toggle(
+            'enterToSend',
+            tr('ارسال با Enter'),
+            values.enterToSend
+              ? tr('برای رفتن به خط بعد، Shift + Enter را بزن.')
+              : tr('با Enter به خط بعد برو و با دکمهٔ ارسال پیام بده.'),
+          )}
+        </>
+      )}
+      <View style={s.row}>
+        <Icon name="check" size={16} color={dim} />
+        <T style={s.sub}>{saving ? tr('در حال ذخیره…') : tr('تغییرات خودکار ذخیره می‌شوند.')}</T>
+      </View>
+    </>
+  )
+}
+function AssistantProfile({
+  values,
+  revision,
+  save,
+  saving,
+  back,
+  error,
+}: Pick<Props, 'values' | 'revision' | 'save' | 'saving' | 'error'> & { back?: () => void }) {
+  const accent = useContext(Accent)
+  const titleRef = useRef<React.ComponentRef<typeof TextInput>>(null)
+  const [draft, edit] = useState<{
+    name: string
+    title: string
+    avatar: CompanionId
+    revision: number
+  }>()
+  const [saved, mark] = useState(false)
+  const [replay, animate] = useState(0)
+  const play = () => animate((n) => n + 1)
+  const [focus, selectField] = useState('')
+  const original = {
+    name:
+      values.assistantName && values.assistantName !== 'تیمیفی'
+        ? values.assistantName
+        : tr('تیمیفی'),
+    title:
+      values.assistantTitle && values.assistantTitle !== 'دستیار شخصی'
+        ? values.assistantTitle
+        : tr('دستیار شخصی'),
+    avatar: values.assistantIcon || 'timifi',
+    revision,
+  }
+  const current = draft || original
+  const name = current.name.trim() || tr('تیمیفی'),
+    title = current.title.trim() || tr('دستیار شخصی')
+  const dirty =
+    original.name !== name || original.title !== title || original.avatar !== current.avatar
+  const conflict = dirty && draft && draft.revision !== revision
+  const update = (next: typeof original) => {
+    edit(next)
+    mark(false)
+  }
+  async function commit() {
+    if (!dirty || saving || conflict) return
+    Keyboard.dismiss()
+    if (
+      await save(
+        { assistantName: name, assistantTitle: title, assistantIcon: current.avatar },
+        current.revision,
+      )
+    ) {
+      edit(undefined)
+      mark(true)
+    }
+  }
+  const field = (key: 'name' | 'title', label: string, max: number, placeholder: string) => (
+    <View style={{ gap: 7 }}>
+      <View style={s.row}>
+        <T bold style={{ flex: 1, fontSize: 14 }}>
+          {label}
+        </T>
+        <T style={[s.sub, { writingDirection: 'ltr' }]}>{fa(current[key].length + ' / ' + max)}</T>
+      </View>
+      <TextInput
+        ref={key === 'title' ? titleRef : undefined}
+        value={current[key]}
+        placeholder={placeholder}
+        placeholderTextColor={dim}
+        accessibilityLabel={label}
+        onChangeText={(value) => update({ ...current, [key]: value })}
+        maxLength={max}
+        editable={!saving}
+        autoCorrect={false}
+        autoCapitalize="none"
+        onFocus={() => selectField(key)}
+        onBlur={() => selectField('')}
+        style={[
+          ui.field,
+          {
+            borderColor: focus === key ? accent : edge,
+            backgroundColor: focus === key ? 'white' : muted,
+          },
+        ]}
+        returnKeyType={key === 'name' ? 'next' : 'done'}
+        onSubmitEditing={() => (key === 'name' ? titleRef.current?.focus() : void commit())}
+      />
+    </View>
+  )
+  return (
+    <Pane
+      title={tr('دستیار من')}
+      back={back}
+      busy={saving}
+      error={
+        conflict
+          ? tr('تنظیمات در دستگاه دیگری تغییر کرد. برای دیدن نسخهٔ تازه، «بارگذاری دوباره» را بزن.')
+          : error
+      }
+      notice={saved && !dirty ? tr('تغییرات دستیار ذخیره شد.') : undefined}
+    >
+      <View
+        style={[
+          s.row,
+          {
+            padding: 21,
+            borderRadius: 23,
+            backgroundColor: accent + '0C',
+            gap: 15,
+            overflow: 'hidden',
+          },
+        ]}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={tr('تکرار حرکت ') + companions[current.avatar]}
+          onPress={play}
+          style={{
+            width: 70,
+            height: 70,
+            borderRadius: 24,
+            backgroundColor: 'white',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Brand size={56} avatar={current.avatar} replay={replay} />
+        </Pressable>
+        <View style={{ flex: 1, gap: 3 }}>
+          <T bold style={{ fontSize: 21 }} numberOfLines={2}>
+            {name}
+          </T>
+          <T style={{ color: dim, fontSize: 14, lineHeight: 23 }} numberOfLines={3}>
+            {title}
+          </T>
+        </View>
+      </View>
+      <View style={{ gap: 9 }}>
+        <View style={s.row}>
+          <T bold style={{ flex: 1, fontSize: 14 }}>
+            {tr('آیکن دستیار')}
+          </T>
+          <T style={{ color: accent, fontSize: 13 }}>{companions[current.avatar]}</T>
+        </View>
+        <View style={{ gap: 6, width: '100%', maxWidth: 350, alignSelf: 'center' }}>
+          {[avatarIds.slice(0, 4), avatarIds.slice(4)].map((group) => (
+            <View key={group[0]} style={{ flexDirection: uiRow, justifyContent: 'space-between' }}>
+              {group.map((id) => {
+                const label = companions[id],
+                  color = accent + '0B',
+                  selected = current.avatar === id
+                return (
+                  <Pressable
+                    key={id}
+                    accessibilityRole="button"
+                    accessibilityLabel={tr('آیکن ') + label}
+                    accessibilityState={{ selected, disabled: saving }}
+                    disabled={saving}
+                    onPress={() => {
+                      Keyboard.dismiss()
+                      update({ ...current, avatar: id })
+                      play()
+                    }}
+                    style={({ pressed }) => ({
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '23%',
+                      aspectRatio: 1,
+                      maxWidth: 70,
+                      minHeight: 44,
+                      borderRadius: 22,
+                      backgroundColor: pressed ? color : 'white',
+                      borderWidth: 2,
+                      borderColor: selected ? accent : 'transparent',
+                    })}
+                  >
+                    <View
+                      style={{
+                        width: '91%',
+                        aspectRatio: 1,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRadius: 18,
+                        backgroundColor: selected ? accent + '14' : color,
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      <Brand size={id === 'timifi' ? 33 : 39} avatar={id} />
+                    </View>
+                    {selected && (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          bottom: -2,
+                          right: -2,
+                          borderRadius: 10,
+                          height: 19,
+                          width: 19,
+                          borderColor: 'white',
+                          borderWidth: 2,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: accent,
+                        }}
+                      >
+                        <Icon name="check" color="white" size={11} />
+                      </View>
+                    )}
+                  </Pressable>
+                )
+              })}
+            </View>
+          ))}
+        </View>
+      </View>
+      {field('name', tr('نام دستیار'), 32, tr('تیمیفی'))}
+      {field('title', tr('عنوان دستیار'), 64, tr('دستیار شخصی'))}
+      <View style={[s.row, { alignItems: 'flex-start' }]}>
+        <Icon name="chat" color={accent} size={18} />
+        <T style={[ui.hint, { flex: 1 }]}>
+          {tr('در چت هم می‌توانی بگویی «اسمت نوا باشه و عنوانت همیار روزانه».')}
+        </T>
+      </View>
+      {conflict ? (
+        <Btn label={tr('بارگذاری دوباره')} icon="retry" go={() => edit(undefined)} />
+      ) : (
+        <View style={[s.row, { flexWrap: 'wrap' }]}>
+          <Btn
+            label={tr('ذخیره تغییرات')}
+            icon="check"
+            primary
+            style={{ minHeight: 40 }}
+            disabled={saving || !dirty}
+            go={() => void commit()}
+          />
+          <Btn
+            label={tr('پیش‌فرض')}
+            icon="undo"
+            style={{ borderWidth: 0, backgroundColor: 'transparent', minHeight: 40 }}
+            disabled={
+              saving ||
+              (name === tr('تیمیفی') && title === tr('دستیار شخصی') && current.avatar === 'timifi')
+            }
+            go={() =>
+              update({ name: tr('تیمیفی'), title: tr('دستیار شخصی'), avatar: 'timifi', revision })
+            }
+          />
+        </View>
+      )}
+    </Pane>
+  )
+}
+export function Settings(props: Props) {
+  const { initial, close, logout, signOut, reviews, busy, decide, name, assistant, refresh } = props
+  const { width, height } = useWindowDimensions()
+  const { desktop, pad } = settingsLayout(width, height)
+  const insets = useSafeAreaInsets()
+  const [section, select] = useState<Section | 'home'>(
+    props.start || (initial ? 'connections' : 'home'),
+  )
+  const [entry, setEntry] = useState(initial)
+  const [connectionVisit, reopen] = useState(0)
+  const [confirm, leave] = useState(false)
+  const [access, secure] = useState(false)
+  const [guide, showGuide] = useState(false),
+    [handsFree, setHandsFree] = useState(() => phone.possible && phone.handsFree),
+    [handset, setHandset] = useState(() => phone.on)
+  const backRef = useRef<undefined | (() => void)>(undefined)
+  const [keyboard, setKeyboard] = useState(0)
+  useEffect(() => {
+    if (Platform.OS !== 'web') return
+    const viewport = window.visualViewport
+    function resize() {
+      setKeyboard(
+        viewport && viewport.scale === 1
+          ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+          : 0,
+      )
+    }
+    resize()
+    viewport?.addEventListener('resize', resize)
+    viewport?.addEventListener('scroll', resize)
+    return () => {
+      viewport?.removeEventListener('resize', resize)
+      viewport?.removeEventListener('scroll', resize)
+    }
+  }, [])
+  const page = section === 'home' && desktop ? 'identity' : section
+  const [fromAccount, from] = useState(false)
+  function go(k: Section | 'home') {
+    Keyboard.dismiss()
+    if (k === 'sessions') from(page === 'account' && !desktop)
+    secure(false)
+    if (page === 'connections' && k === 'connections') reopen((v) => v + 1)
+    setEntry(undefined)
+    select(k)
+    leave(false)
+  }
+  const back = desktop ? undefined : () => go('home')
+  const pending = () => go('pending')
+  const navigation = (
+    <Navigation
+      values={props.values}
+      current={page === 'home' ? 'identity' : page}
+      count={reviews.length}
+      open={go}
+      desktop={desktop}
+    />
+  )
+  function content() {
+    if (page === 'home') return <Pane title={tr('تنظیمات')}>{navigation}</Pane>
+    if (page === 'identity') return <AssistantProfile {...props} back={back} />
+    if (page === 'usage') return <Usage token={props.token} logout={logout} back={back} />
+    if (page === 'sessions')
+      return <Sessions {...props} back={fromAccount ? () => go('account') : back} />
+    if (page === 'connections')
+      return (
+        <Connections
+          key={connectionVisit}
+          token={props.token}
+          initial={entry || { page: 'list' }}
+          close={close}
+          logout={logout}
+          back={back}
+          pending={reviews.length}
+          review={pending}
+        />
+      )
+    if (page === 'pending')
+      return (
+        <Pane title={nav.pending.label} back={back}>
+          {!reviews.length ? (
+            <View style={{ paddingVertical: 40, alignItems: 'center', gap: 13 }}>
+              <Glyph name="shield" size={60} />
+              <T bold style={{ fontSize: 18 }}>
+                {tr('درخواستی منتظر تأیید نیست')}
+              </T>
+              <T style={[ui.hint, { textAlign: 'center', maxWidth: 325 }]}>
+                {tr(
+                  'وقتی دستیار برای اجرای ابزاری اجازه بخواهد، درخواستش هم اینجا و هم در گفتگو ظاهر می‌شود.',
+                )}
+              </T>
+              <Btn label={tr('بازگشت به گفتگو')} icon="chat" go={close} />
+            </View>
+          ) : (
+            reviews.map((j) => (
+              <Review key={j.id} job={j} context disabled={busy} decide={decide} />
+            ))
+          )}
+        </Pane>
+      )
+    if (page === 'account' && access)
+      return <Access token={props.token} back={() => secure(false)} logout={logout} />
+    if (page === 'account')
+      return (
+        <Pane title={nav.account.label} back={back}>
+          <Language />
+          <SourceLink />
+          <Surface>
+            <View style={[s.row, ui.panel]}>
+              <Glyph name="account" size={49} />
+              <View style={{ flex: 1 }}>
+                <T bold style={ui.title}>
+                  {name}
+                </T>
+                <T style={ui.hint}>{assistant}</T>
+              </View>
+            </View>
+          </Surface>
+          <View style={s.row}>
+            <Icon name="mic" />
+            <T style={[ui.title, { flex: 1 }]}>{tr('پیام صوتی')}</T>
+            <T style={ui.hint}>{props.voice ? tr('فعال') : tr('غیرفعال')}</T>
+          </View>
+          {assistReady && (
+            <Btn
+              label={tr('انتخاب به‌عنوان دستیار گوشی')}
+              icon="phone"
+              go={() => showGuide(true)}
+            />
+          )}
+          {guide && <AssistGuide close={() => showGuide(false)} />}
+          {phone.possible && props.handset && (
+            <View style={{ gap: 6 }}>
+              <T style={ui.title}>{tr('شنیدن و ارسال خودکار')}</T>
+              <Choice
+                label={tr('شنیدن و ارسال خودکار')}
+                labels={{ on: tr('روشن'), off: tr('خاموش') }}
+                value={handsFree ? 'on' : 'off'}
+                disabled={false}
+                change={(v) => {
+                  phone.handsFree = v === 'on'
+                  setHandsFree(phone.handsFree)
+                }}
+              />
+              <T style={ui.hint}>
+                {tr('با فراخوانی دستیار پیش‌فرض، ضبط شروع و پس از مکث پیام ارسال می‌شود.')}
+              </T>
+              <T style={ui.title}>{tr('کارهای گوشی')}</T>
+              <Choice
+                label={tr('کارهای گوشی')}
+                labels={{ on: tr('روشن'), off: tr('خاموش') }}
+                value={handset ? 'on' : 'off'}
+                disabled={false}
+                change={(v) => {
+                  phone.on = v === 'on'
+                  setHandset(phone.on)
+                }}
+              />
+              <T style={ui.hint}>
+                {tr(
+                  'دستیار می‌تواند مخاطب پیدا کند، برنامه باز کند، زنگ بگذارد و با تأیید تو تماس بگیرد یا\r\n                پیامک بفرستد. برای این کارها نام مخاطب و دو رقم آخر شماره به دستیار می‌رسد.',
+                )}
+              </T>
+            </View>
+          )}
+          <Btn label={tr('ورود و امنیت')} primary icon="fingerprint" go={() => secure(true)} />
+          <Btn label={tr('مدیریت نشست‌ها')} icon="monitor" go={() => go('sessions')} />
+          <Btn label={tr('به‌روزرسانی دسترسی‌ها')} icon="retry" go={refresh} />
+          {confirm ? (
+            <Notice
+              color={red}
+              icon="logout"
+              title={tr('از این دستگاه خارج می‌شی؟')}
+              body={tr('برای ورود دوباره از کلید ورود یا کد یک‌بارمصرف استفاده کن.')}
+              action={
+                <View style={s.row}>
+                  <Btn label={tr('خروج از حساب')} color={red} go={signOut} />
+                  <Btn label={tr('لغو')} go={() => leave(false)} />
+                </View>
+              }
+            />
+          ) : (
+            <Btn label={tr('خروج از حساب')} icon="logout" color={red} go={() => leave(true)} />
+          )}
+        </Pane>
+      )
+    return (
+      <Pane key={page} title={nav[page].label} back={back} busy={props.saving} error={props.error}>
+        <Preferences {...props} appearance={page === 'appearance'} />
+      </Pane>
+    )
+  }
+  return (
+    <Modal
+      transparent
+      animationType={desktop ? 'fade' : 'slide'}
+      onRequestClose={() => {
+        ;(backRef.current || close)()
+      }}
+    >
+      <KeyboardAvoidingView
+        behavior={
+          Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined
+        }
+        style={{
+          flex: 1,
+          direction: 'ltr',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#19193164',
+          paddingBottom: keyboard,
+        }}
+      >
+        {desktop && (
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            accessibilityLabel={tr('بستن')}
+            onPress={close}
+          />
+        )}
+        <Layout.Provider
+          value={{ desktop, pad, close, navigateBack: backRef, closeLabel: tr('بستن تنظیمات') }}
+        >
+          <View
+            style={{
+              width: desktop ? Math.min(975, width - (width < 940 ? 32 : 72)) : '100%',
+              height: desktop ? Math.min(736, height - (height < 620 ? 32 : 74)) : '100%',
+              maxHeight: '100%',
+              flexDirection: uiRow,
+              backgroundColor: 'white',
+              borderRadius: desktop ? 27 : 0,
+              overflow: 'hidden',
+              paddingTop: desktop ? 0 : insets.top,
+              paddingBottom: desktop ? 0 : insets.bottom,
+              paddingLeft: desktop ? 0 : insets.left,
+              paddingRight: desktop ? 0 : insets.right,
+            }}
+          >
+            {desktop && (
+              <View
+                style={{
+                  width: 255,
+                  paddingHorizontal: 15,
+                  paddingTop: 12,
+                  paddingBottom: 20,
+                  borderLeftWidth: 1,
+                  borderColor: edge,
+                  backgroundColor: '#FAFAFD',
+                }}
+              >
+                <ScrollView contentContainerStyle={{ paddingBottom: 15 }}>{navigation}</ScrollView>
+              </View>
+            )}
+            {content()}
+          </View>
+        </Layout.Provider>
+      </KeyboardAvoidingView>
+    </Modal>
+  )
+}

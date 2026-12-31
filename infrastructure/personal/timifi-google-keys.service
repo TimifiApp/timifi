@@ -1,0 +1,23 @@
+[Unit]
+Description=Refresh signed public Google identity keys for Timifi
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=timifi_fetch
+Group=timifi_fetch
+ExecStart=/usr/local/lib/timifi/google-fetch
+TimeoutStartSec=70
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/timifi-jwks
+MemoryMax=192M
+UMask=0077

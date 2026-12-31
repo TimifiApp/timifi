@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="fa-IR" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>تیمیفی | دستیار هوش مصنوعی متن‌باز برای گفتگو و پیگیری کارها</title>
+    <meta
+      name="description"
+      content="با دستیار هوش مصنوعی تیمیفی فارسی حرف بزن یا بنویس، ابزارهایت را وصل کن و پیگیری کارها را به او بسپار. برای سازمانت هم دستیار اختصاصی با برند خودت بساز."
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <script src="/language.js?v=5"></script>
+    <link rel="alternate" hreflang="fa" href="https://timifi.ir/?lang=fa" />
+    <link rel="alternate" hreflang="en" href="https://timifi.ir/en/" />
+    <link rel="alternate" hreflang="x-default" href="https://timifi.ir/" />
+    <link rel="canonical" href="https://timifi.ir/" />
+    <link rel="icon" href="/brand/personal.svg?v=3" type="image/svg+xml" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/font/va.woff2" />
+    <meta property="og:locale" content="fa_IR" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="تیمیفی" />
+    <meta property="og:url" content="https://timifi.ir/" />
+    <meta property="og:title" content="تیمیفی | دستیار هوش مصنوعی فارسی" />
+    <meta
+      property="og:description"
+      content="به فارسی بگو چه کاری داری. تیمیفی با ابزارهای متصل آن را انجام می‌دهد و نتیجه را در همان گفتگو به تو خبر می‌دهد."
+    />
+    <meta property="og:image" content="https://timifi.ir/brand/preview.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="تیمیفی، دستیار هوش مصنوعی فارسی برای کارهای روزمره" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="/home.css?v=5" />
+    <script defer src="/home.js?v=5"></script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://timifi.ir/#org",
+            "name": "تیمیفی",
+            "alternateName": "Timifi",
+            "url": "https://timifi.ir/",
+            "logo": "https://timifi.ir/brand/logo.png"
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://timifi.ir/#website",
+            "url": "https://timifi.ir/",
+            "name": "تیمیفی",
+            "alternateName": "Timifi",
+            "inLanguage": "fa-IR",
+            "publisher": { "@id": "https://timifi.ir/#org" }
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://timifi.ir/#assistant",
+            "name": "تیمیفی",
+            "applicationCategory": "ProductivityApplication",
+            "operatingSystem": "Web",
+            "url": "https://timifi.ir/personal/",
+            "inLanguage": "fa-IR",
+            "description": "دستیار هوش مصنوعی فارسی برای گفتگوی متنی و صوتی، اتصال به ابزارها و پیگیری کارها در پس‌زمینه.",
+            "publisher": { "@id": "https://timifi.ir/#org" }
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body id="top">
+    <a class="skip" href="#personal">رفتن به محتوای اصلی</a>
+    <svg class="defs" aria-hidden="true">
+      <defs>
+        <symbol id="arrow" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></symbol>
+        <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></symbol>
+        <symbol id="up" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7" /></symbol>
+        <symbol id="enter" viewBox="0 0 24 24">
+          <path d="M14 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8m1-13-5 5 5 5m-5-5h11" />
+        </symbol>
+        <symbol id="mic" viewBox="0 0 24 24">
+          <rect x="9" y="2.5" width="6" height="12" rx="3" />
+          <path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 19v3" />
+        </symbol>
+        <symbol id="done" viewBox="0 0 24 24"><path d="M5 12.5 10 17 19.5 7" stroke-width="2.5" /></symbol>
+        <symbol id="wave" viewBox="0 0 24 24">
+          <path d="M3 10v4M7.5 6v12M12 2v20M16.5 7v10M21 10v4" stroke-width="2.25" />
+        </symbol>
+        <symbol id="link" viewBox="0 0 24 24">
+          <path
+            d="M9.5 14.5a5 5 0 0 0 7.1 0l3.5-3.5A5 5 0 1 0 13 3.9l-1.9 1.9M14.5 9.5a5 5 0 0 0-7.1 0L3.9 13a5 5 0 1 0 7.1 7.1l1.9-1.9"
+          />
+        </symbol>
+        <symbol id="bell" viewBox="0 0 24 24">
+          <path
+            d="M18 8.5a6 6 0 0 0-12 0c0 6-2.5 6-2.5 8A1.5 1.5 0 0 0 5 18h14a1.5 1.5 0 0 0 1.5-1.5c0-2-2.5-2-2.5-8M10 21a3 3 0 0 0 4 0"
+          />
+        </symbol>
+        <symbol id="switch" viewBox="0 0 24 24">
+          <path d="M4 10a8 8 0 0 1 13.7-3.7L20 9m0 0h-5m5 0V4M20 14a8 8 0 0 1-13.7 3.7L4 15m0 0h5m-5 0v5" />
+        </symbol>
+        <symbol id="spark" viewBox="0 0 24 24">
+          <path
+            d="M12 0C14.4 8.4 15.6 9.6 24 12 15.6 14.4 14.4 15.6 12 24 9.6 15.6 8.4 14.4 0 12 8.4 9.6 9.6 8.4 12 0"
+            fill="currentColor"
+            stroke="none"
+          />
+        </symbol>
+      </defs>
+    </svg>
+    <header>
+      <div class="wrap nav">
+        <a class="brand" href="/" aria-label="تیمیفی، صفحهٔ اصلی"
+          ><img src="/brand/personal.svg?v=3" alt="" width="40" height="40" />تیمیفی</a
+        >
+        <button class="menu" aria-label="فهرست" aria-expanded="false" aria-controls="links">
+          <svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
+        </button>
+        <nav id="links" aria-label="منوی اصلی">
+          <a href="#features">امکانات</a><a href="#specialists">دستیارهای تخصصی</a
+          ><a href="#business">تیمیفی سازمانی</a><a href="#faq">پرسش‌های متداول</a>
+        </nav>
+        <a class="language" href="/en/?lang=en" lang="en" aria-label="Switch to English">EN</a>
+        <a class="btn login" href="/personal/"
+          >ورود به تیمیفی<svg><use href="#enter" /></svg
+        ></a>
+      </div>
+    </header>
+    <main>
+      <section id="personal" class="hero" aria-labelledby="intro">
+        <div class="wrap hero-in">
+          <div class="copy">
+            <div class="state">تیمیفی <span>فعال</span></div>
+            <h1 id="intro">دستیار هوش مصنوعی <br /><em>برای کارهای روزمره‌ات</em></h1>
+            <p>
+              فارسی یا انگلیسی حرف بزن یا بنویس. تیمیفی با کمک ابزارهای متصل، کارهایت را انجام می‌دهد و نتیجه را در همان
+              گفتگو می‌فرستد.
+            </p>
+            <div class="actions">
+              <a class="btn primary" href="/personal/"
+                >شروع گفتگو<svg><use href="#arrow" /></svg
+              ></a>
+              <button class="btn another" type="button" aria-controls="demo" hidden>
+                <svg><use href="#switch" /></svg>نمونهٔ بعدی
+              </button>
+            </div>
+            <a class="source" href="https://github.com/TimifiApp/timifi">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
+              <span>متن‌باز</span><b dir="ltr">GitHub ↗</b>
+            </a>
+          </div>
+          <div class="art">
+            <svg class="silk" viewBox="0 0 900 540" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="lilac">
+                  <stop stop-color="#9d8bf6" stop-opacity="0" />
+                  <stop offset=".24" stop-color="#9272ff" />
+                  <stop offset=".6" stop-color="#a293ff" />
+                  <stop offset=".84" stop-color="#c0a4ff" />
+                  <stop offset="1" stop-color="#dfd6ff" stop-opacity="0" />
+                </linearGradient>
+                <linearGradient id="sky">
+                  <stop stop-color="#e7baf8" stop-opacity="0" />
+                  <stop offset=".26" stop-color="#ae75ff" />
+                  <stop offset=".62" stop-color="#709eff" />
+                  <stop offset="1" stop-color="#bdd9ff" stop-opacity="0" />
+                </linearGradient>
+              </defs>
+              <g id="silk-a" stroke="url(#lilac)"></g>
+              <g id="silk-b" stroke="url(#sky)"></g>
+            </svg>
+            <svg class="star one" aria-hidden="true"><use href="#spark" /></svg
+            ><svg class="star two" aria-hidden="true"><use href="#spark" /></svg
+            ><svg class="star three" aria-hidden="true"><use href="#spark" /></svg>
+            <div class="sphere" aria-hidden="true">
+              <svg class="face" viewBox="0 0 64 64">
+                <defs>
+                  <linearGradient id="iris" x1="0" y1="0" x2="0.8" y2="1">
+                    <stop stop-color="#9765ff" />
+                    <stop offset=".58" stop-color="#6b46ea" />
+                    <stop offset="1" stop-color="#4e30cc" />
+                  </linearGradient>
+                </defs>
+                <path
+                  fill="url(#iris)"
+                  d="M23.2 4a5.5 5.5 0 0 1 5.4 6.5L27.6 16H42a5 5 0 0 1 0 10H25.8l-2 11.4C21.2 52.3 44.8 55 52.8 41.8a4.4 4.4 0 0 1 7.7 4.2C50.7 68.1 7.2 65.6 12.4 36.4L14.2 26H8a5 5 0 0 1 0-10h8l1.6-7.5A5.5 5.5 0 0 1 23.2 4Z M34.4 30a3.15 3.15 0 0 1 3.1 3.7l-.9 5a3.15 3.15 0 0 1-6.2-1.1l.9-5a3.15 3.15 0 0 1 3.1-2.6Z"
+                />
+                <path
+                  class="open-eye"
+                  d="M46.5 30a3.15 3.15 0 0 1 3.1 3.7l-.9 5a3.15 3.15 0 0 1-6.2-1.1l.9-5a3.15 3.15 0 0 1 3.1-2.6Z"
+                />
+                <path
+                  class="closed-eye"
+                  d="M42.3 36.3 Q45.9 32.4 49.6 36"
+                  stroke="currentColor"
+                  stroke-width="2.9"
+                  fill="none"
+                />
+                <path
+                  class="twinkle"
+                  d="M53.9 2.5Q54.9 0 55.8 2.5Q57.1 7.6 62.2 9.1Q64.8 10 62.2 10.9Q57.1 12.4 55.8 17.5Q54.9 20 53.9 17.5Q52.6 12.4 47.5 10.9Q44.9 10 47.5 9.1Q52.6 7.6 53.9 2.5Z"
+                />
+              </svg>
+            </div>
+            <div id="demo" aria-live="polite" aria-atomic="true">
+              <span class="sr">نمونهٔ گفتگو با تیمیفی</span>
+              <p class="speech question">
+                <svg aria-hidden="true"><use href="#wave" /></svg><span>گزارش آماده شد، خبرم کن.</span>
+              </p>
+              <p class="speech reply">
+                <i
+                  ><svg aria-hidden="true"><use href="#done" /></svg></i
+                ><span>گزارش فروش آماده‌ست.</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="wrap features" id="features" aria-labelledby="features-heading">
+        <h2 id="features-heading" class="sr">امکانات دستیار هوش مصنوعی فارسی تیمیفی</h2>
+        <article>
+          <div class="glyph">
+            <svg><use href="#mic" /></svg>
+          </div>
+          <div>
+            <h3>گفتگوی صوتی و متنی</h3>
+            <p>پیام صوتی بفرست یا تایپ کن. گفتگویی را که با گوشی شروع کردی، روی لپ‌تاپ ادامه بده.</p>
+          </div>
+        </article>
+        <article>
+          <div class="glyph">
+            <svg><use href="#link" /></svg>
+          </div>
+          <div>
+            <h3>اتصال به ابزارهای تو</h3>
+            <p>تقویم یا ابزار گزارش‌گیری‌ات را وصل کن و تعیین کن کدام کارها تأیید می‌خواهند.</p>
+          </div>
+        </article>
+        <article>
+          <div class="glyph">
+            <svg><use href="#bell" /></svg>
+          </div>
+          <div>
+            <h3>پیگیری در پس‌زمینه</h3>
+            <p>از تیمیفی بخواه وضعیت کار را بررسی کند. حتی اگر برنامه را ببندی، پیگیری ادامه پیدا می‌کند.</p>
+          </div>
+        </article>
+      </section>
+      <section class="professions" id="specialists" aria-labelledby="jobs">
+        <div class="wrap">
+          <div class="heading">
+            <h2 id="jobs">دستیارهای تخصصی تیمیفی</h2>
+            <span>به‌زودی</span>
+          </div>
+          <div class="products">
+            <article class="gold">
+              <img width="45" height="45" src="/brand/gold.svg?v=3" alt="" />
+              <h3>طلافروشی</h3>
+              <p>بررسی موجودی طلا و پیگیری سفارش‌ها</p>
+            </article>
+            <article class="account">
+              <img width="45" height="45" src="/brand/accounts.svg?v=3" alt="" />
+              <h3>حسابداری</h3>
+              <p>مرور فاکتورها و تهیهٔ گزارش مالی</p>
+            </article>
+            <article class="medical">
+              <img width="45" height="45" src="/brand/medical.svg?v=3" alt="" />
+              <h3>پزشکی</h3>
+              <p>مدیریت نوبت‌ها و برنامهٔ مطب</p>
+            </article>
+            <article class="legal">
+              <img width="45" height="45" src="/brand/legal.svg?v=3" alt="" />
+              <h3>حقوقی</h3>
+              <p>مرتب‌کردن پرونده‌ها و پیگیری مهلت‌ها</p>
+            </article>
+          </div>
+        </div>
+      </section>
+      <section id="business" class="wrap org" aria-labelledby="org-title">
+        <div class="org-text">
+          <span>تیمیفی سازمانی</span>
+          <h2 id="org-title">دستیار هوش مصنوعی با برند شما</h2>
+          <p>
+            دستیار اختصاصی سازمانتان را با نام، نشان و رنگ‌های خودتان سفارش دهید. دانش، ابزارها و دسترسی‌های
+            هر تیم را شما تعیین می‌کنید.
+          </p>
+        </div>
+        <button class="btn order" id="order" aria-haspopup="dialog">
+          درخواست نسخهٔ اختصاصی<svg><use href="#arrow" /></svg>
+        </button>
+      </section>
+      <section id="faq" class="wrap faq" aria-labelledby="faq-title">
+        <h2 id="faq-title">پرسش‌های متداول</h2>
+        <div>
+          <details>
+            <summary>چطور با تیمیفی شروع کنم؟</summary>
+            <p>
+              از <a href="/personal/">ورود به تیمیفی</a> وارد حساب شخصی‌ات شو و اولین پیام متنی یا صوتی را
+              بفرست. با اولین ورود گوگل، حساب شخصی‌ات ساخته می‌شود. دسترسی به مدل به حساب تو بستگی دارد.
+            </p>
+          </details>
+          <details>
+            <summary>تیمیفی چطور به برنامه‌های من وصل می‌شود؟</summary>
+            <p>
+              در تنظیمات، «اتصال‌های MCP» را باز کن. اگر سرویسی از این روش اتصال پشتیبانی کند، می‌توانی آن را
+              اضافه کنی و اجازهٔ هر ابزار را جداگانه یا گروهی تنظیم کنی. از خود تیمیفی هم می‌توانی برای
+              اضافه‌کردن سرویس کمک بگیری.
+            </p>
+          </details>
+          <details>
+            <summary>اگر برنامه را ببندم، پیگیری ادامه دارد؟</summary>
+            <p>
+              بله. وقتی ابزار بررسی وضعیت فعال است، در گفتگو بگو «وقتی آماده شد خبرم کن». پس از شروع پیگیری،
+              تیمیفی وضعیت را هر دقیقه تا ۲۴ ساعت بررسی می‌کند. نتیجه در همان گفتگو می‌آید. برای اعلان روی
+              دستگاه، زنگ بالای صفحه را باز کن و اعلان مرورگر را روشن کن.
+            </p>
+          </details>
+          <details>
+            <summary>برای استفاده روی گوشی باید اپ نصب کنم؟</summary>
+            <p>
+              نسخهٔ وب تیمیفی در مرورگر گوشی و کامپیوتر باز می‌شود. با همان حساب می‌توانی گفتگوهایت را روی هر
+              دو دستگاه ببینی و ادامه بدهی.
+            </p>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <a class="brand" href="/"><img width="28" height="28" src="/brand/timifi.svg?v=3" alt="" />تیمیفی</a
+        ><a href="https://github.com/TimifiApp/timifi" dir="ltr">GitHub ↗</a><span dir="ltr">© Timifi</span
+        ><a class="top" href="#top"
+          >بازگشت به بالا<svg><use href="#up" /></svg
+        ></a>
+      </div>
+    </footer>
+    <dialog id="request" aria-labelledby="form-title">
+      <div class="modal">
+        <button class="close" aria-label="بستن">
+          <svg><use href="#close" /></svg>
+        </button>
+        <div id="fields">
+          <h2 id="form-title">درخواست دستیار سازمانی</h2>
+          <p>مشخصاتتان را وارد کنید تا برای بررسی نیازهای سازمان با شما تماس بگیریم.</p>
+          <form id="lead">
+            <label
+              >نام و نام خانوادگی<input
+                name="name"
+                autocomplete="name"
+                required
+                minlength="2"
+                maxlength="80"
+                autofocus
+            /></label>
+            <label
+              >نام مجموعه<input
+                name="organization"
+                required
+                minlength="2"
+                maxlength="96"
+                autocomplete="organization"
+            /></label>
+            <label
+              >شمارهٔ همراه<input
+                name="phone"
+                type="tel"
+                dir="ltr"
+                placeholder="09•• ••• ••••"
+                required
+                maxlength="21"
+                autocomplete="tel"
+            /></label>
+            <label
+              >توضیحات (اختیاری)<textarea
+                name="note"
+                maxlength="600"
+                rows="2"
+                placeholder="دستیار چه کاری برای مجموعهٔ شما انجام دهد؟"
+              ></textarea>
+            </label>
+            <input name="website" class="trap" aria-hidden="true" tabindex="-1" autocomplete="off" />
+            <div id="error" role="alert"></div>
+            <button type="submit" class="btn primary">ثبت درخواست</button>
+          </form>
+        </div>
+        <div id="receipt" hidden role="status">
+          <div class="check">✓</div>
+          <h2>درخواست شما ثبت شد</h2>
+          <p>کد پیگیری <bdi></bdi></p>
+          <button class="btn login">بستن</button>
+        </div>
+      </div>
+    </dialog>
+  </body>
+</html>

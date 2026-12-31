@@ -1,0 +1,13 @@
+[Unit]
+Description=Owner-only Timifi chat socket
+[Socket]
+ListenStream=/run/timifi-codex.sock
+SocketUser=timifi_personal
+SocketGroup=timifi_personal
+SocketMode=0600
+Accept=yes
+# Admission slots only. The bridge serializes model access across processes.
+MaxConnections=8
+RemoveOnStop=yes
+[Install]
+WantedBy=sockets.target

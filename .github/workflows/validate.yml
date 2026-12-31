@@ -43,7 +43,7 @@ jobs:
           PGPASSWORD: ci-local-only
           PGPORT: ${{ job.services.postgres.ports[5432] }}
           PGHOST: 127.0.0.1
-      - run: npm ci --no-fund --no-audit && npm run check
+      - run: npm ci --no-fund --no-audit && npm run check && npm test
         working-directory: mobile
       - name: Verify Expo bundles
         working-directory: mobile

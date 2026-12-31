@@ -1,4 +1,28 @@
-import React, { useEffect, useRef, useState } from 'react'
+import { Language, SourceLink } from './Language'
+import { tr, uiRow, uiEnd } from './locale.ts'
+import { SeenReply } from './SeenReply'
+import { ConversationTitle } from './ConversationTitle'
+import { threadTitle } from './conversationIndex'
+import { WorkProgress } from './WorkProgress'
+import { Accent, Look, heading, colors, personal, primary, customer } from './identity'
+import { RichText, Copy, ReplyFrame } from './RichText'
+import { Chips } from './Attachments'
+import type { Upload } from './net'
+import { Composer } from './Composer'
+import { GoogleButton, type GoogleProof } from './GoogleButton'
+import { BrowserWindow } from './Browser'
+import { rtl } from './chatRules'
+import { languageOf } from './markdown'
+import { Settings, Preferences as Choices } from './Settings'
+import { WatchCenter } from './WatchCenter'
+import { activity, type WatchItem } from './activity'
+import { Conversations } from './Conversations'
+import { ActivityList } from './ActivityList'
+import { canUseKey, signInKey, type LoginResult } from './loginKey'
+import { useOutstanding, PendingButton } from './Review'
+import { reviewBlock } from './permissionRules'
+import type { Options, Preferences, McpPage, Shared, SharedSettings } from './net'
+import React, { useEffect, useRef, useState, useMemo } from 'react'
 import {
   ActivityIndicator,
   Animated,
@@ -16,7 +40,7 @@ import {
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
 import { useFonts, Vazirmatn_400Regular, Vazirmatn_700Bold } from '@expo-google-fonts/vazirmatn'
-import { T, Hero, Icon, Btn, Sheet, Backdrop, green, ink, dim, s, shadow, paper } from './kit'
+import { T, Hero, Icon, Btn, Notice, Sheet, Backdrop, green, ink, dim, edge, s, paper } from './kit'
 import {
   api,
   storage,
@@ -25,49 +49,75 @@ import {
   digits,
   fa,
   live,
+  serverNow,
   type Job,
   type User,
   type Turn,
 } from './net'
 import { Cards } from './Cards'
+import { onContinue } from './assist'
+import { phone } from './phone'
+import { PhoneTask } from './PhoneTask'
+import { away } from './background'
+import { Delivery } from './Delivery'
+import { keep } from './keep'
+import { body, deliver, pause, withParcels, type Parcel } from './outbox'
 import { Voice } from './Voice'
-const palette: Record<string, string> = {
-  stock: '#09735f',
-  sales: '#416bb5',
-  clients: '#95588a',
-  bag: '#b27621',
-}
-type Account = { token: string; user: User }
-type Dialog = 'voice' | 'history' | 'account' | ''
+// The last known conversations open at once, also without a connection.
+type Saved = { user: User; jobs: Job[] }
+type Account = { token: string; user: User; jobs?: Job[] }
+type Dialog =
+  'voice' | 'history' | 'account' | 'settings' | 'mcp' | 'pending' | 'watches' | 'browser' | ''
 const errorText = (e: unknown) =>
-  e instanceof NetworkError ? e.message : 'ارتباط با برنامه برقرار نشد. دوباره امتحان کن.'
+  e instanceof NetworkError ? e.message : tr('ارتباط با برنامه برقرار نشد. دوباره امتحان کن.')
 export default function App() {
   const [loaded, fontError] = useFonts({ Regular: Vazirmatn_400Regular, Bold: Vazirmatn_700Bold })
   const [auth, setAuth] = useState<Account | null>(null),
     [pin, setPin] = useState(''),
     [busy, setBusy] = useState(true),
+    [ready, open] = useState(false),
     [error, fail] = useState(''),
     [retry, again] = useState(false)
-  async function enter(auto: boolean) {
+  const [recovery, setRecovery] = useState(false)
+  const keyAvailable = personal && canUseKey()
+  const validCode = recovery
+    ? pin.length === 20
+    : pin.length === 8 || (personal && pin.length === 6)
+  async function enter(auto: boolean, passkey = false, google?: GoogleProof) {
+    if (!auto && (busy || (!passkey && !google && !validCode))) return
     setBusy(true)
     fail('')
     again(false)
     try {
       if (auto) {
         const token = await storage.get('.token')
-        if (token) setAuth({ token, user: await api<User>('me', token) })
+        const saved = token ? keep.read<Saved>('session') : null
+        if (token && saved) setAuth({ token, ...saved })
+        else if (token) setAuth({ token, user: await api<User>('me', token) })
       } else {
-        const result = await api<{ token: string; me: User }>('pair', '', { pin })
+        const result = google
+          ? await api<LoginResult>('login/google', '', google)
+          : passkey
+            ? await signInKey()
+            : pin.length === 8
+              ? await api<LoginResult>('pair', '', { pin })
+              : await api<LoginResult>('login/code', '', { code: pin })
         await storage.set('.token', result.token)
         setPin('')
+        setRecovery(false)
         setAuth({ token: result.token, user: result.me })
       }
     } catch (e) {
       if (e instanceof NetworkError && e.status === 401) await storage.del('.token')
       else again(auto)
-      fail(errorText(e))
+      fail(
+        passkey && !(e instanceof NetworkError)
+          ? tr('ورود با کلید کامل نشد. دوباره امتحان کن یا کد را وارد کن.')
+          : errorText(e),
+      )
     } finally {
       setBusy(false)
+      open(true)
     }
   }
   async function logout() {
@@ -76,10 +126,28 @@ export default function App() {
     fail('')
     await storage.del('.token')
     await storage.del('.pending')
+    keep.drop('session')
+    void away.stop().catch(() => {})
     if (previous) void api('logout', previous.token, {}).catch(() => {})
   }
   useEffect(() => {
     void enter(true)
+    if (
+      personal &&
+      Platform.OS === 'web' &&
+      location.pathname.startsWith('/personal/') &&
+      !document.querySelector('link[rel="manifest"]')
+    ) {
+      for (const [rel, file] of [
+        ['manifest', 'timifi.webmanifest'],
+        ['apple-touch-icon', 'timifi.png'],
+      ]) {
+        const link = document.createElement('link')
+        link.rel = rel
+        link.href = '/personal/' + file
+        document.head.appendChild(link)
+      }
+    }
   }, [])
   if (!loaded && !fontError) return null
   return (
@@ -88,6 +156,14 @@ export default function App() {
       <View style={{ flex: 1, direction: 'ltr', backgroundColor: paper }}>
         {auth ? (
           <Home session={auth} logout={logout} />
+        ) : !ready ? (
+          // A saved session is still being checked. The sign-in form would only flash.
+          <>
+            <Backdrop />
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+              <Hero size={56} />
+            </View>
+          </>
         ) : (
           <>
             <Backdrop />
@@ -104,29 +180,71 @@ export default function App() {
                   padding: 25,
                 }}
               >
-                <View style={{ width: '100%', maxWidth: 360, alignItems: 'center', gap: 16 }}>
-                  <Hero size={121} />
-                  <T bold style={{ fontSize: 26 }}>
-                    ورود به تی می فی
+                <View style={{ width: '100%', maxWidth: 340, alignItems: 'center', gap: 14 }}>
+                  <Hero size={60} />
+                  <T bold style={{ fontSize: 21 }}>
+                    {personal ? tr('تیمیفی') : tr('ورود به ') + (customer?.name || tr('تیمیفی'))}
                   </T>
-                  <T style={s.sub}>کد یک‌بارمصرف حساب را وارد کن.</T>
+                  <View style={{ flexDirection: uiRow, alignItems: 'center', gap: 16 }}>
+                    <Language compact />
+                    {!customer && <SourceLink />}
+                  </View>
+                  {personal && !busy && !recovery && (
+                    <GoogleButton complete={(proof) => enter(false, false, proof)} />
+                  )}
+                  {keyAvailable && !recovery && (
+                    <Btn
+                      primary
+                      label={tr('ورود با Passkey')}
+                      icon="fingerprint"
+                      style={{ width: '100%' }}
+                      disabled={busy}
+                      go={() => enter(false, true)}
+                    />
+                  )}
+                  <T style={[s.sub, { textAlign: 'center', lineHeight: 23 }]}>
+                    {!personal
+                      ? tr('کد یک‌بارمصرف حساب را وارد کن.')
+                      : recovery
+                        ? tr('یکی از کدهای بازیابی ذخیره‌شده را وارد کن.')
+                        : tr('کد ۶ رقمی Authenticator یا کد اتصال ۸ رقمی')}
+                  </T>
                   <TextInput
-                    accessibilityLabel="کد ورود"
-                    autoComplete="one-time-code"
-                    value={fa(pin)}
-                    maxLength={8}
-                    keyboardType="number-pad"
-                    onChangeText={(v) => setPin(digits(v).replace(/\D/g, ''))}
-                    placeholder="— — — — — — — —"
-                    placeholderTextColor="#7b9187"
+                    key={recovery ? 'recovery' : 'pin'}
+                    editable={!busy}
+                    accessibilityLabel={recovery ? tr('کد بازیابی') : tr('کد ورود')}
+                    autoComplete={recovery ? 'off' : 'one-time-code'}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    value={recovery ? pin : fa(pin)}
+                    maxLength={recovery ? 30 : 10}
+                    keyboardType={recovery ? 'default' : 'number-pad'}
+                    returnKeyType="go"
+                    onSubmitEditing={() => {
+                      if (!busy && validCode) void enter(false)
+                    }}
+                    onChangeText={(v) =>
+                      setPin(
+                        recovery
+                          ? digits(v)
+                              .toLowerCase()
+                              .replace(/[^a-f0-9]/g, '')
+                              .slice(0, 20)
+                          : digits(v).replace(/\D/g, '').slice(0, 8),
+                      )
+                    }
+                    placeholder={
+                      recovery ? tr('کد بازیابی') : personal ? '— — — — — —' : '— — — — — — — —'
+                    }
+                    placeholderTextColor={dim}
                     style={[
                       s.field,
                       {
                         width: '100%',
-                        fontSize: 22,
+                        fontSize: recovery ? 16 : 22,
                         backgroundColor: 'white',
                         textAlign: 'center',
-                        letterSpacing: 4,
+                        letterSpacing: recovery ? 1 : 4,
                         writingDirection: 'ltr',
                       },
                     ]}
@@ -135,15 +253,40 @@ export default function App() {
                     <ActivityIndicator color={green} />
                   ) : (
                     <Btn
-                      label="ورود"
-                      primary
+                      label={
+                        recovery
+                          ? tr('ورود با کد بازیابی')
+                          : keyAvailable
+                            ? tr('ورود با کد')
+                            : tr('ورود')
+                      }
+                      primary={!keyAvailable || recovery}
                       style={{ width: '100%' }}
-                      disabled={pin.length !== 8}
+                      disabled={!validCode}
                       go={() => enter(false)}
                     />
                   )}
-                  {!!error && <T style={{ color: '#934835' }}>{error}</T>}
-                  {retry && <Btn label="تلاش دوباره" icon="retry" go={() => enter(true)} />}
+                  {!!error && (
+                    <Notice
+                      text={error}
+                      {...(retry ? { action: tr('تلاش دوباره'), go: () => void enter(true) } : {})}
+                    />
+                  )}
+                  {personal && !busy && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        fail('')
+                        setPin('')
+                        setRecovery(!recovery)
+                      }}
+                      style={{ minHeight: 44, justifyContent: 'center' }}
+                    >
+                      <T style={{ color: green, fontSize: 14 }}>
+                        {recovery ? tr('بازگشت به ورود') : tr('استفاده از کد بازیابی')}
+                      </T>
+                    </Pressable>
+                  )}
                 </View>
               </ScrollView>
             </KeyboardAvoidingView>
@@ -157,63 +300,320 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const { token } = session
   const energy = useRef(new Animated.Value(0)).current
   const [me, user] = useState(session.user),
-    [room, setRoom] = useState(uuid),
-    [jobs, save] = useState<Job[]>([])
+    // An unsent message opens in its conversation, also when the app starts without a connection.
+    [room, setRoom] = useState(
+      () =>
+        (keep.read<Parcel[]>('outbox') || []).filter((p) => p.scope === session.user.scope).at(-1)
+          ?.room || uuid(),
+    ),
+    [jobs, save] = useState<Job[]>(session.jobs || [])
   const [text, type] = useState(''),
-    [dialog, show] = useState<Dialog>(''),
+    [dialog, show] = useState<Dialog>(
+      session.user.member && session.user.preferences?.revision === 0 ? 'settings' : '',
+    ),
     [voiceTitle, setVoiceTitle] = useState(''),
     [error, fail] = useState(''),
+    // A lost connection is a state of the screen, not the result of one request.
+    [offline, cut] = useState(false),
     [busy, working] = useState(false),
     [kbd, key] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [site, setSite] = useState<{ room: string; host: string } | null>(null)
+  const [requested, requestSite] = useState<string>()
+  const openWeb = () => {
+    launchWeb()
+  }
+  function launchWeb(url?: string) {
+    requestSite(url)
+    Keyboard.dismiss()
+    show('browser')
+  }
+  const [mcp, setMcp] = useState<McpPage>({ page: 'list' })
+  function connections(page: McpPage = { page: 'list' }) {
+    setSettingsError('')
+    Keyboard.dismiss()
+    setMcp(page)
+    show('mcp')
+  }
+  const [settingsError, setSettingsError] = useState('')
+  const prefs = me.preferences
+  useEffect(() => {
+    if (!prefs || dialog || !site || site.room !== room) return
+    let disposed = false
+    const timer = setInterval(async () => {
+      if (AppState.currentState !== 'active') return
+      try {
+        const result = await api<{ shared: boolean }>('browser', token, { op: 'info', room })
+        if (!disposed && !result.shared) setSite(null)
+      } catch {}
+    }, 60000)
+    return () => {
+      disposed = true
+      clearInterval(timer)
+    }
+  }, [!!prefs, room, site, dialog, token])
+  // An organization decides its look on the server. The app only shows it.
+  const { brand, settings: shared } = me
+  const options = prefs?.values || shared?.values
+  const assistantName =
+    (prefs?.values.assistantName === 'تیمیفی' ? tr('تیمیفی') : prefs?.values.assistantName) ||
+    (personal ? tr('تیمیفی') : brand?.name || customer?.name || me.name)
+  const green =
+    options && options.accent !== 'brand' ? colors[options.accent] : brand?.color || primary
+  const size = heading[options?.fontSize || 'medium']
+  const enter = options?.enterToSend ?? true
+  // Messages of another account on this device are never sent from this one.
+  const box = useRef<Parcel[]>([])
+  const loadBox = () =>
+    (keep.read<Parcel[]>('outbox') || []).filter((p) => p.scope === scope.current)
+  const [parcels, showParcels] = useState<Parcel[]>(
+    () =>
+      (box.current = (keep.read<Parcel[]>('outbox') || []).filter(
+        (p) => p.scope === session.user.scope,
+      )),
+  )
+  const [sending, setSending] = useState('')
+  function setBox(next: Parcel[]) {
+    // A message from the assistant panel may have joined the line on this device.
+    const known = new Set([...box.current, ...next].map((p) => p.id))
+    const joined = loadBox().filter((p) => !known.has(p.id))
+    box.current = [...joined, ...next]
+    showParcels(box.current)
+    return keep.write('outbox', box.current)
+  }
+  const savingLock = useRef(false)
+  const [uploads, setUploads] = useState<Record<string, Upload[]>>({})
+  const files = uploads[room] || []
+  const attach = (value: Upload[]) => setUploads((old) => ({ ...old, [room]: value }))
+  const drafts = useRef(new Map<string, string>())
+  function switchRoom(next: string) {
+    if (next !== room) {
+      if (text) drafts.current.set(room, text)
+      else drafts.current.delete(room)
+      pendingTarget.current =
+        jobs.find(
+          (j) =>
+            j.room === next &&
+            (j.unreadAt || watches.some((w) => w.id === j.id && !w.active && !w.seen)),
+        )?.id || null
+      setRoom(next)
+      type(drafts.current.get(next) || '')
+      void storage.del('.pending').catch(() => {})
+    }
+    fail('')
+    Keyboard.dismiss()
+    dismiss()
+  }
+  function mergePreferences(next: Preferences) {
+    user((prev) =>
+      (prev.preferences?.revision ?? -1) > next.revision ? prev : { ...prev, preferences: next },
+    )
+  }
+  async function syncPreferences() {
+    const info = await apiCall<User>('me')
+    if (active.current && info.preferences) mergePreferences(info.preferences)
+  }
+  async function apply(patch: Partial<Options>, revision = prefs?.revision) {
+    if (savingLock.current || revision === undefined) return false
+    savingLock.current = true
+    setSaving(true)
+    setSettingsError('')
+    try {
+      mergePreferences(await apiCall<Preferences>('preferences', { patch, revision }))
+      fail('')
+      return true
+    } catch (e) {
+      if (e instanceof NetworkError && e.status === 401) logout()
+      else {
+        setSettingsError(errorText(e))
+        if (!dialog) fail(errorText(e))
+        await syncPreferences().catch(() => {})
+      }
+      return false
+    } finally {
+      savingLock.current = false
+      setSaving(false)
+    }
+  }
+  async function applyShared(patch: Partial<Shared>) {
+    if (savingLock.current || !shared) return false
+    savingLock.current = true
+    setSaving(true)
+    setSettingsError('')
+    try {
+      const settings = await apiCall<SharedSettings>('preferences', {
+        patch,
+        revision: shared.revision,
+      })
+      if (active.current) user((prev) => ({ ...prev, settings }))
+      return true
+    } catch (e) {
+      if (e instanceof NetworkError && e.status === 401) logout()
+      else {
+        setSettingsError(errorText(e))
+        const info = await apiCall<User>('me').catch(() => null)
+        if (active.current && info) user(info)
+      }
+      return false
+    } finally {
+      savingLock.current = false
+      setSaving(false)
+    }
+  }
+  // Choosing to leave also drops what was not sent. An expired session keeps it for the next sign-in.
+  function signOut() {
+    box.current = loadBox()
+    setBox([])
+    logout()
+  }
+  function openSettings() {
+    Keyboard.dismiss()
+    setSettingsError('')
+    show('settings')
+  }
+  const inSettings = !!prefs && ['settings', 'mcp', 'account', 'pending'].includes(dialog)
+  const reviews = useOutstanding(jobs)
+  const [watches, report] = useState<WatchItem[]>([])
+  const viewWatch = useRef<((item: WatchItem) => Promise<void>) | null>(null)
+  const unread = watches.filter((w) => !w.active && !w.seen).length
+  useEffect(() => {
+    if (!inSettings) return
+    void refresh()
+    const id = setInterval(() => {
+      if (AppState.currentState === 'active' && !lock.current) void refresh()
+    }, 18000)
+    return () => clearInterval(id)
+  }, [inSettings])
   const lock = useRef(false),
     active = useRef(true),
     log = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const position = useRef({ height: 0, y: 0, view: 0 })
   const scope = useRef(me.scope)
-  const { width, height } = useWindowDimensions(),
+  const [collapsed, collapse] = useState(false)
+  const [archive, extend] = useState<{ list: Job[]; done: boolean }>({ list: [], done: false })
+  const history = useMemo(
+    () =>
+      withParcels(
+        archive.list.length
+          ? [...new Map([...archive.list, ...jobs].map((j) => [j.id, j])).values()].sort(
+              (a, b) => a.created - b.created,
+            )
+          : jobs,
+        parcels,
+        sending,
+      ),
+    [jobs, archive, parcels, sending],
+  )
+  const { width: viewportWidth, height } = useWindowDimensions(),
+    desktop = viewportWidth >= 980 && height >= 510,
+    docked = desktop && !collapsed && dialog !== 'history',
+    panelWidth = viewportWidth >= 1280 ? 286 : 256,
+    width = viewportWidth - (docked ? panelWidth : 0),
     wide = width >= 720 && height >= 630,
     small = height < 670 || width <= 350,
     landscape = height < 470
-  const items = jobs.filter((j) => j.room === room),
+  const items = history.filter((j) => j.room === room),
     front = !items.length && !busy
+  const [watchAck, changedWatch] = useState('')
+  const pendingTarget = useRef<string | null>(null)
+  const target = items.find((j) => j.id === pendingTarget.current)?.id || items.at(-1)?.id
+  function markRead(j: Job) {
+    if (j.output?.notification) {
+      report((list) => list.map((w) => (w.id === j.id ? { ...w, seen: true } : w)))
+      changedWatch(j.id)
+    } else {
+      const patch = (list: Job[]) =>
+        list.map((x) =>
+          x.id === j.id && x.unreadAt === j.unreadAt ? { ...x, unreadAt: undefined } : x,
+        )
+      save(patch)
+      extend((old) => ({ ...old, list: patch(old.list) }))
+    }
+  }
+  const otherReviews = reviews.filter((j) => j.id !== items.at(-1)?.id)
+  const voice = dialog === 'voice'
+  const overview = !!prefs && front && !voice && !kbd && !landscape
+  const ongoing = overview ? activity(jobs, reviews, watches, room) : []
+  useEffect(() => {
+    if (!front || !prefs) return
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active' && !lock.current) void refresh()
+    }, 30000)
+    return () => clearInterval(timer)
+  }, [front, !!prefs])
   const apiCall = <T,>(path: string, body?: unknown) => api<T>(path, token, body)
   const update = (j: Job) =>
-    save((old) => [...old.filter((x) => x.id !== j.id), j].sort((a, b) => a.created - b.created))
+    save((old) => {
+      const known = old.find((x) => x.id === j.id)
+      if (known && JSON.stringify(known) === JSON.stringify(j)) return old
+      return [...old.filter((x) => x.id !== j.id), j].sort((a, b) => a.created - b.created)
+    })
+  async function organize(id: string, folder: import('./net').Folder) {
+    const change = await apiCall<{ folder: import('./net').Folder }>('rooms/' + id + '/folder', {
+      folder,
+    })
+    const patch = (list: Job[]) => list.map((j) => (j.room === id ? { ...j, ...change } : j))
+    save(patch)
+    extend((prev) => ({ ...prev, list: patch(prev.list) }))
+  }
+  async function renameRoom(title: string) {
+    const change = await apiCall<{ roomTitle: string; titleManual: true }>(
+      'rooms/' + room + '/title',
+      {
+        title,
+      },
+    )
+    const patch = (list: Job[]) => list.map((j) => (j.room === room ? { ...j, ...change } : j))
+    save(patch)
+    extend((prev) => ({ ...prev, list: patch(prev.list) }))
+  }
   const dismiss = () => show('')
   async function problem(e: unknown) {
     if (e instanceof NetworkError && e.status === 401) {
       logout()
       return
     }
-    fail(errorText(e))
+    if (e instanceof NetworkError && !e.status) cut(true)
+    else fail(errorText(e))
   }
   async function refresh(initial = false) {
     if (lock.current) return
     try {
-      const info = await apiCall<User>('me')
-      const list = await apiCall<Job[]>('jobs')
+      const [info, list] = await Promise.all([apiCall<User>('me'), apiCall<Job[]>('jobs')])
       if (!active.current || lock.current) return
+      cut(false)
       if (info.scope !== scope.current) {
         scope.current = info.scope
+        report([])
+        drafts.current.clear()
+        setUploads({})
+        extend({ list: [], done: false })
         setRoom(uuid())
         type('')
         dismiss()
         await storage.del('.pending')
+        setBox(loadBox())
       }
-      user(info)
+      user((prev) =>
+        info.scope === prev.scope &&
+        (prev.preferences?.revision ?? 0) > (info.preferences?.revision ?? 0)
+          ? { ...info, preferences: prev.preferences }
+          : info,
+      )
       save(list.reverse())
-      fail('')
+      void flush()
       if (initial) {
         const id = await storage.get('.pending')
         const j = list.find((x) => x.id === id)
-        if (j) setRoom(j.room)
-        if (id && !j) {
+        const parcel = box.current.find((x) => x.id === id)
+        if (j || parcel) setRoom((j || parcel)!.room)
+        if (id && !j && !parcel) {
           try {
             const current = await apiCall<Job>('jobs/' + id)
             update(current)
             setRoom(current.room)
           } catch {
-            fail('ارسال قبلی پیدا نشد. پیش از تکرار، سوابق را بررسی کن.')
+            fail(tr('ارسال قبلی پیدا نشد. پیش از تکرار، سوابق را بررسی کن.'))
           }
         }
         await storage.del('.pending')
@@ -224,14 +624,49 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   }
   useEffect(() => {
     active.current = true
+    setBox(box.current)
     void refresh(true)
     const app = AppState.addEventListener('change', (a) => {
-      if (a === 'active') void refresh()
+      if (a === 'active') {
+        // The background task may have sent some of these.
+        setBox(loadBox())
+        void away.stop().catch(() => {})
+        void refresh()
+      } else if (a === 'background') leaving.current()
     })
+    const online = () => void refresh()
+    if (Platform.OS === 'web') window.addEventListener('online', online)
+    const visit = (next: string) => {
+      setRoom(next)
+      dismiss()
+      void refresh()
+    }
+    const opened = away.onOpen(visit)
+    // A browser alert about an answer opens its conversation.
+    const alert = (e: MessageEvent) => {
+      if (e.data?.topic === 'answer-open' && typeof e.data.room === 'string') visit(e.data.room)
+    }
+    const alerts = Platform.OS === 'web' && personal ? navigator.serviceWorker : undefined
+    alerts?.addEventListener('message', alert)
+    const linked = alerts && location.hash.match(/^#room=([a-f0-9-]{36})$/)?.[1]
+    if (linked) {
+      window.history.replaceState(null, '', location.pathname + location.search)
+      setRoom(linked)
+    }
+    const viewport = Platform.OS === 'web' ? window.visualViewport : null
+    const resize = () => {
+      if (viewport) key(window.innerHeight - viewport.height > 120 && viewport.scale === 1)
+    }
+    viewport?.addEventListener('resize', resize)
     const up = Keyboard.addListener('keyboardDidShow', () => key(true)),
       down = Keyboard.addListener('keyboardDidHide', () => key(false))
     return () => {
       active.current = false
+      clearTimeout(again.current)
+      opened()
+      alerts?.removeEventListener('message', alert)
+      if (Platform.OS === 'web') window.removeEventListener('online', online)
+      viewport?.removeEventListener('resize', resize)
       app.remove()
       up.remove()
       down.remove()
@@ -245,24 +680,27 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   useEffect(() => {
     if (!awaiting) return
     let stopped = false,
+      misses = 0,
       t: ReturnType<typeof setTimeout>
     async function poll() {
       try {
-        for (const id of awaiting.split(',')) {
-          const j = await apiCall<Job>('jobs/' + id)
-          if (!stopped) {
-            update(j)
-            fail('')
-          }
-        }
+        const list = await Promise.all(awaiting.split(',').map((id) => apiCall<Job>('jobs/' + id)))
+        if (stopped) return
+        if (list.some((j) => j.output?.openSettings || j.output?.settingsChange))
+          await syncPreferences()
+        if (stopped) return
+        list.forEach(update)
+        cut(false)
+        misses = 0
       } catch (e) {
         if (e instanceof NetworkError && e.status === 404) {
           await refresh()
           return
         }
+        misses++
         if (!stopped) await problem(e)
       }
-      if (!stopped) t = setTimeout(poll, 1250)
+      if (!stopped) t = setTimeout(poll, Math.min(8000, 1000 * 2 ** misses))
     }
     t = setTimeout(poll, 500)
     return () => {
@@ -273,462 +711,1013 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const bottom = () =>
     requestAnimationFrame(() => {
       const { height, y, view } = position.current
+      if (pendingTarget.current && target === pendingTarget.current) {
+        log.current?.scrollTo({ y: Math.max(0, y - 12), animated: false })
+        pendingTarget.current = null
+        return
+      }
       if (view > 0 && height > view - 14)
         log.current?.scrollTo({ y: Math.max(0, y - 10), animated: true })
       else log.current?.scrollToEnd({ animated: true })
     })
   useEffect(() => {
     if (items.length) bottom()
-  }, [room, items.length, items.at(-1)?.status, kbd])
-  const voice = dialog === 'voice'
-  const disabled = busy || items.some(live)
+  }, [
+    room,
+    items.length,
+    items.at(-1)?.status,
+    items.at(-1)?.progress?.at(-1)?.n,
+    items.at(-1)?.progress?.at(-1)?.result,
+    kbd,
+  ])
+  const remember = () => keep.write('session', { user: me, jobs: jobs.slice(-40) } satisfies Saved)
+  useEffect(() => {
+    const timer = setTimeout(remember, 700)
+    return () => clearTimeout(timer)
+  }, [me, jobs])
+  const leaving = useRef(() => {})
+  leaving.current = () => {
+    remember()
+    const ids = jobs.filter(live).map((j) => j.id)
+    if (ids.length || box.current.some((p) => !p.fault)) void away.start(ids).catch(() => {})
+  }
+  // Without a connection the last state is old, so it does not hold back the next message.
+  const disabled = busy || (!offline && items.some(live))
   function dictate() {
     if (disabled) return
     fail('')
     Keyboard.dismiss()
-    setVoiceTitle('میکروفون')
+    setVoiceTitle(tr('میکروفون'))
     show('voice')
   }
-  async function send(input: Turn) {
-    if (lock.current || disabled) return
+  // The assistant panel hands over its conversation.
+  const resume = useRef((_: string) => {})
+  resume.current = (next) => {
+    switchRoom(next)
+    setBox(loadBox())
+    void refresh()
+  }
+  useEffect(() => onContinue((next) => resume.current(next)), [])
+  // Typed text returns to the composer when it could not be sent. A form keeps its own answers.
+  async function send(input: Turn, media: Upload[] = [], typed = false): Promise<boolean> {
+    if (lock.current || disabled) return false
+    const last = items.at(-1)
+    if (
+      last &&
+      reviewBlock(last)?.browser &&
+      last.status === 'review' &&
+      (last.until || 0) > serverNow() &&
+      input.kind === 'text' &&
+      !media.length &&
+      /^(?:بله|آره|اره|باشه|تایید|تأیید|اوکی|ادامه بده|انجام بده|ok|yes)(?: دیگه)?[.!،\s]*$/i.test(
+        input.text.trim(),
+      )
+    ) {
+      // Free text must never approve a different action or create another request.
+      type('')
+      drafts.current.delete(room)
+      log.current?.scrollToEnd({ animated: true })
+      fail(tr('برای همین درخواست، «تأیید و ادامه» را بزن.'))
+      return false
+    }
+    if (
+      me.preferences &&
+      input.kind === 'text' &&
+      /\bBearer\s+(?!token\b)[!-~]{5,}|(?:authorization|x-api-key|access[_-]?token|api[_-]?key|client[_-]?secret|password|token)["']?\s*[:=]\s*["']?[!-~]{5,}|(?:sk-|nsin_|ghp_|github_pat_)[\w-]{12,}|https:\/\/[^\s/]+@|https:\/\/\S+\?[^\s#]*(?:token|auth|key|secret)=/i.test(
+        input.text,
+      )
+    ) {
+      type('')
+      drafts.current.delete(room)
+      fail(tr('پیام فرستاده نشد. کلید رو فقط در فرم اتصال وارد کن.'))
+      connections({ page: 'new' })
+      return false
+    }
     lock.current = true
     working(true)
     fail('')
-    Keyboard.dismiss()
-    const id = uuid(),
-      body = { id, room, input }
+    if (Platform.OS !== 'web') Keyboard.dismiss()
+    const id = uuid()
+    if (typed) type('')
+    if (media.length) attach([])
+    drafts.current.delete(room)
+    const kept = setBox([
+      ...box.current,
+      {
+        id,
+        room,
+        scope: scope.current,
+        input,
+        label:
+          input.kind === 'text'
+            ? input.text
+            : (me.shortcuts.find((x) => x.id === input.key)?.title || '') +
+              (input.kind === 'action' ? ' · ' + input.item : ''),
+        media,
+        created: serverNow(),
+        phone: phone.offer(me),
+      },
+    ])
+    setSending(id)
+    await storage.set('.pending', id).catch(() => {})
+    // A slow connection gives the screen back. The message stays in line and is still on its way.
+    await Promise.race([flush(), new Promise((ok) => setTimeout(ok, 3000))])
+    setSending('')
+    lock.current = false
+    working(false)
+    const refused = box.current.find((p) => p.id === id && p.fault)
+    if (refused) {
+      setBox(box.current.filter((p) => p.id !== id))
+      if (typed && input.kind === 'text') type((draft) => draft || input.text)
+      if (media.length) attach(media)
+      fail(refused.fault!)
+      return false
+    }
+    if (!kept && box.current.some((p) => p.id === id))
+      fail(tr('این پیام روی دستگاه ذخیره نشد. تا فرستاده شدنش برنامه را نبند.'))
+    return true
+  }
+  const again = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const misses = useRef(0)
+  const running = useRef<Promise<void> | null>(null)
+  function flush() {
+    clearTimeout(again.current)
+    again.current = undefined
+    return (running.current ??= (async () => {
+      const outcome = await deliver(
+        () => (active.current ? box.current : []),
+        (p) => apiCall<Job>('jobs', body(p)),
+        {
+          sent: (p, job) => {
+            misses.current = 0
+            cut(false)
+            // First the answer of the server, then the line: the message never disappears between them.
+            update(job)
+            setBox(box.current.filter((x) => x.id !== p.id))
+          },
+          refused: (p, fault) => {
+            cut(false)
+            setBox(box.current.map((x) => (x.id === p.id ? { ...x, fault } : x)))
+          },
+        },
+      )
+      if (!active.current) return
+      if (outcome === 'signin') return logout()
+      if (outcome === 'empty') return
+      if (outcome === 'offline') cut(true)
+      again.current = setTimeout(() => void flush(), pause(misses.current++))
+    })().finally(() => {
+      running.current = null
+      // A message can join in the moment the line was found empty.
+      if (active.current && !again.current && box.current.some((p) => !p.fault)) void flush()
+    }))
+  }
+  function takeBack(id: string, restore: boolean) {
+    const p = box.current.find((x) => x.id === id)
+    if (!p) return
+    setBox(box.current.filter((x) => x.id !== id))
+    if (!restore || p.input.kind !== 'text') return
+    const said = p.input.text
+    type((draft) => (draft ? draft + '\n' + said : said))
+    if (p.media.length && !files.length) attach(p.media)
+  }
+  async function stopWork(job: Job) {
+    if (lock.current || (!job.browsing && !job.usingTools && !job.answering)) return
+    lock.current = true
     try {
-      await storage.set('.pending', id)
-      let job: Job
-      try {
-        job = await apiCall<Job>('jobs', body)
-      } catch (e) {
-        if (!(e instanceof NetworkError) || e.status) throw e
-        job = await apiCall<Job>('jobs', body)
-      }
-      if (input.kind === 'text') type('')
-      update(job)
+      update(
+        await apiCall<Job>('jobs/' + job.id + (job.browsing ? '/stop-browser' : '/stop-tools'), {}),
+      )
     } catch (e) {
-      await problem(e)
+      if (!(e instanceof NetworkError && e.status === 409)) await problem(e)
     } finally {
       lock.current = false
-      working(false)
+      void refresh()
     }
   }
   async function decide(j: Job, approve: boolean) {
-    if (disabled || lock.current) return
+    if (
+      busy ||
+      lock.current ||
+      (!reviewBlock(j) && jobs.some((other) => other.room === j.room && live(other)))
+    )
+      return
+    if (inSettings) switchRoom(j.room)
     lock.current = true
     working(true)
     fail('')
     try {
       await storage.set('.pending', j.id)
-      update(await apiCall<Job>('jobs/' + j.id + '/decision', { approve, version: 1 }))
+      update(await apiCall<Job>('jobs/' + j.id + '/decision', { approve, version: j.version }))
     } catch (e) {
-      await problem(e)
       lock.current = false
-      await refresh()
+      if (!(e instanceof NetworkError && e.status === 401)) await refresh()
+      await problem(e)
     } finally {
       lock.current = false
       working(false)
     }
   }
-  const shortcuts = (
-    <View
-      style={[
-        s.row,
-        {
-          gap: small ? 5 : 9,
-          justifyContent: 'center',
-          flexWrap: 'wrap',
-          width: '100%',
-          maxWidth: 680,
-          alignSelf: 'center',
-        },
-      ]}
-    >
+  const shortcuts = !!me.shortcuts.length && (
+    <View style={[styles.chips, { maxWidth: front ? 520 : 680 }]}>
       {me.shortcuts.map((x) => (
         <Pressable
           key={x.id}
           accessibilityRole="button"
           accessibilityLabel={x.title}
+          accessibilityState={{ disabled }}
           disabled={disabled}
-          onPress={() => send({ kind: 'shortcut', key: x.id })}
+          hitSlop={front ? 0 : { top: 5, bottom: 5 }}
+          onPress={() => void send({ kind: 'shortcut', key: x.id })}
           style={({ pressed }) => [
-            front ? styles.tile : styles.tool,
-            front && shadow,
-            front && { minHeight: wide ? 106 : small ? 77 : 90, maxWidth: wide ? 118 : 106 },
-            !front && wide && { maxWidth: 125 },
+            s.row,
+            styles.chip,
+            front && styles.tile,
             { opacity: pressed || disabled ? 0.55 : 1 },
           ]}
         >
-          <Icon name={x.icon} size={front ? (wide ? 34 : 27) : 19} color={palette[x.icon] || green} />
-          <T
-            bold
-            style={{ fontSize: front ? (wide ? 15 : 13) : small ? 11 : 12, textAlign: 'center' }}
-            numberOfLines={2}
-          >
+          <Icon name={x.icon} size={front ? 18 : 16} color={green} />
+          <T bold numberOfLines={1} style={{ fontSize: front ? 13.5 : 12.5, flexShrink: 1 }}>
             {x.title}
           </T>
         </Pressable>
       ))}
     </View>
   )
-  const composer = voice ? (
-    <Voice
-      token={token}
-      active={me.voice}
-      draft={text}
-      title={setVoiceTitle}
-      energy={energy}
-      saveDraft={type}
-      close={dismiss}
-      disabled={disabled}
-      send={(v) => {
-        type(v)
-        dismiss()
-        void send({ kind: 'text', text: v.trim() })
-      }}
-    />
-  ) : (
-    <View style={[s.row, styles.composer, shadow]}>
-      <TextInput
-        accessibilityLabel="متن درخواست"
-        value={text}
-        placeholder="پیامت رو بنویس…"
-        placeholderTextColor="#718279"
-        onChangeText={type}
-        multiline
-        maxLength={3500}
-        style={styles.input}
-      />
-      {!!text.trim() && (
-        <Btn
-          round
-          icon="mic"
-          disabled={disabled}
-          label="ضبط صدا"
-          style={{ borderWidth: 0 }}
-          go={dictate}
-        />
-      )}
-      <Btn
-        round
-        primary
+  const composer =
+    me.member && !me.chat ? (
+      <View style={{ gap: 10, padding: 12, alignItems: 'center' }}>
+        <T style={[s.sub, { textAlign: 'center' }]}>
+          {tr('دستیار تو ساخته شده. مدل گفتگو هنوز برای این حساب فعال نشده است.')}
+        </T>
+        <Btn icon="sparkle" label={tr('شخصی‌سازی دستیار')} go={openSettings} />
+      </View>
+    ) : voice ? (
+      <Voice
+        enter={enter}
+        token={token}
+        active={me.voice}
+        draft={text}
+        title={setVoiceTitle}
+        energy={energy}
+        saveDraft={type}
+        close={dismiss}
         disabled={disabled}
-        style={{ height: 49, width: 49 }}
-        icon={text.trim() ? 'send' : 'mic'}
-        label={text.trim() ? 'ارسال' : 'پیام صوتی'}
-        go={() => (text.trim() ? send({ kind: 'text', text: text.trim() }) : dictate())}
+        send={(v) => {
+          type(v)
+          dismiss()
+          void send({ kind: 'text', text: v.trim() }, files, true)
+        }}
       />
-    </View>
+    ) : (
+      <Composer
+        key={room}
+        attach={
+          prefs
+            ? {
+                files,
+                change: (next) => {
+                  attach(next)
+                },
+                error: fail,
+                browser: openWeb,
+                disabled,
+                active: !dialog,
+              }
+            : undefined
+        }
+        value={text}
+        placeholder={brand?.placeholder}
+        change={type}
+        enter={enter}
+        disabled={disabled}
+        dictate={dictate}
+        send={() => {
+          if (text.trim() || files.length)
+            void send(
+              { kind: 'text', text: text.trim() || tr('این پیوست‌ها رو بررسی کن.') },
+              files,
+              !!text.trim(),
+            )
+        }}
+      />
+    )
+  async function earlier() {
+    const bound = archive.list.length ? archive.list.at(-1) : jobs.at(-80)
+    if (!bound) return
+    const current = scope.current
+    try {
+      const result = await apiCall<Job[]>(
+        'jobs?before=' + bound.created + '&cursor=' + encodeURIComponent(bound.id),
+      )
+      if (!active.current || current !== scope.current) return
+      extend((old) => ({ list: [...old.list, ...result], done: result.length < 80 }))
+    } catch (e) {
+      if (e instanceof NetworkError && e.status === 401) logout()
+      throw e
+    }
+  }
+  const conversations = (side: boolean) => (
+    <Conversations
+      key={me.scope}
+      organize={personal ? organize : undefined}
+      assistantName={assistantName}
+      account={() => {
+        Keyboard.dismiss()
+        show('account')
+      }}
+      docked={side}
+      size={panelWidth}
+      disabled={voice || busy}
+      open={switchRoom}
+      close={side ? () => collapse(true) : dismiss}
+      room={room}
+      jobs={history}
+      watches={watches}
+      reviews={reviews}
+      more={
+        prefs && !archive.done && (jobs.length >= 80 || archive.list.length) ? earlier : undefined
+      }
+    />
   )
   return (
-    <>
-      {front && <Backdrop />}
-      <SafeAreaView style={{ flex: 1 }}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={{ flex: 1 }}
-        >
-          <View
-            style={[
-              s.row,
-              styles.head,
-              { paddingHorizontal: wide ? 38 : 14, paddingVertical: small ? 8 : 13 },
-            ]}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="حساب من"
-              disabled={voice}
-              style={[s.row, { flex: 1 }]}
-              onPress={() => show('account')}
-            >
-              <View style={styles.mark}>
-                <Icon name="gem" size={25} color="#ffe2ab" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <T bold numberOfLines={1} style={{ fontSize: 16 }}>
-                  {me.store}
-                </T>
-                <T numberOfLines={1} style={{ color: dim, fontSize: 12 }}>
-                  {me.assistant}
-                </T>
-              </View>
-            </Pressable>
-            <Btn
-              round
-              disabled={voice}
-              label="درخواست‌های اخیر"
-              icon="history"
-              go={() => show('history')}
-            />
-            <Btn
-              round
-              label="گفتگوی تازه"
-              disabled={busy || voice}
-              icon="edit"
-              go={() => {
-                setRoom(uuid())
-                type('')
-                fail('')
-                Keyboard.dismiss()
-              }}
-            />
-          </View>
-          {wide && front && <View style={{ flex: 1 }} />}
-          {front ? (
+    <Look avatar={prefs?.values.assistantIcon || 'timifi'} logo={brand?.logo}>
+      <Accent.Provider value={green}>
+        {front && <Backdrop />}
+        <SafeAreaView style={{ flex: 1, flexDirection: uiRow }}>
+          {docked && conversations(true)}
+          <KeyboardAvoidingView behavior="padding" style={{ flex: 1, minWidth: 0 }}>
             <View
-              style={{
-                flex: wide ? undefined : 1,
-                justifyContent: 'center',
-                alignItems: 'center',
-                paddingHorizontal: 14,
-                marginBottom: wide ? 28 : 0,
-              }}
+              style={[
+                s.row,
+                styles.head,
+                {
+                  paddingHorizontal: wide ? 38 : width < 365 ? 7 : 14,
+                  paddingVertical: small ? 8 : 13,
+                  gap: width < 420 ? 4 : 9,
+                },
+              ]}
             >
-              {!landscape && !kbd && (
-                <>
-                  <View style={{ alignItems: 'center', justifyContent: 'center' }}>
-                    {voice && (
-                      <>
-                        <Animated.View
-                          style={[
-                            styles.halo,
-                            {
-                              width: '119%',
-                              height: '119%',
-                              transform: [
-                                {
-                                  scale: energy.interpolate({
-                                    inputRange: [0, 1],
-                                    outputRange: [1, 1.07],
-                                  }),
-                                },
-                              ],
-                            },
-                          ]}
-                        />
-                        <Animated.View
-                          style={[
-                            styles.halo,
-                            {
-                              width: '143%',
-                              height: '143%',
-                              backgroundColor: 'transparent',
-                              transform: [
-                                {
-                                  scale: energy.interpolate({
-                                    inputRange: [0, 1],
-                                    outputRange: [1, 1.11],
-                                  }),
-                                },
-                              ],
-                            },
-                          ]}
-                        />
-                      </>
-                    )}
-                    <Hero size={wide ? 178 : small ? 106 : 147} />
-                  </View>
-                  <T
-                    bold
-                    style={{
-                      fontSize: voice ? (small ? 21 : 24) : wide ? 36 : small ? 23 : 28,
-                      marginTop: voice ? (small ? 34 : 50) : small ? 6 : 16,
-                    }}
-                  >
-                    {voice ? voiceTitle : 'چطور کمکت کنم؟'}
+              {personal ? (
+                <ConversationTitle
+                  key={room}
+                  title={threadTitle(items)}
+                  editable={
+                    !voice &&
+                    items.some((j) => !['sending', 'waiting', 'refused'].includes(j.status))
+                  }
+                  rename={renameRoom}
+                />
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('حساب من')}
+                  disabled={voice}
+                  style={[s.row, { flex: 1, minWidth: 0 }]}
+                  onPress={() => {
+                    Keyboard.dismiss()
+                    show('account')
+                  }}
+                >
+                  <Hero size={29} />
+                  <T bold numberOfLines={1} style={{ fontSize: 16, flexShrink: 1 }}>
+                    {assistantName}
                   </T>
+                </Pressable>
+              )}
+              {prefs && (
+                <WatchCenter
+                  key={me.scope}
+                  token={token}
+                  open={dialog === 'watches'}
+                  disabled={busy || voice}
+                  report={report}
+                  viewRef={viewWatch}
+                  toggle={(v) => {
+                    Keyboard.dismiss()
+                    show(v ? 'watches' : '')
+                  }}
+                  reload={refresh}
+                  room={switchRoom}
+                  changed={
+                    (jobs.filter((j) => j.output?.tracking || j.output?.notification).at(-1)?.id ||
+                      '') + watchAck
+                  }
+                />
+              )}
+              {prefs && (
+                <Btn
+                  round
+                  label={tr('تنظیمات')}
+                  icon="settings"
+                  disabled={voice}
+                  go={openSettings}
+                  style={{ borderWidth: 0, backgroundColor: 'transparent' }}
+                />
+              )}
+              {!docked && (
+                <>
+                  <Btn
+                    round
+                    disabled={voice || busy}
+                    label={tr('گفتگوهای اخیر')}
+                    icon="panel"
+                    go={() => {
+                      Keyboard.dismiss()
+                      if (desktop) collapse(false)
+                      else show('history')
+                    }}
+                  />
+                  <Btn
+                    round
+                    label={tr('گفتگوی تازه')}
+                    disabled={busy || voice}
+                    icon="edit"
+                    go={() => switchRoom(uuid())}
+                  />
                 </>
               )}
             </View>
-          ) : (
-            <ScrollView
-              ref={log}
-              onLayout={(e) => {
-                position.current.view = e.nativeEvent.layout.height
-              }}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{
-                padding: 14,
-                gap: 22,
-                width: '100%',
-                maxWidth: 708,
-                alignSelf: 'center',
-              }}
-            >
-              {items.map((j) => (
-                <View
-                  key={j.id}
-                  onLayout={(e) => {
-                    if (j.id === items.at(-1)?.id) {
-                      const { height, y } = e.nativeEvent.layout
-                      position.current = { ...position.current, height, y }
-                      bottom()
-                    }
+            {prefs && !overview && !voice && unread > 0 && (
+              <View
+                style={{
+                  alignSelf: 'center',
+                  width: '100%',
+                  maxWidth: 780,
+                  paddingHorizontal: 14,
+                  paddingBottom: 7,
+                }}
+              >
+                <Btn
+                  icon="bell"
+                  label={fa(unread) + tr(' نتیجهٔ جدید · مشاهدهٔ پیگیری‌ها')}
+                  style={{ backgroundColor: green + '10', borderWidth: 0 }}
+                  go={() => {
+                    Keyboard.dismiss()
+                    show('watches')
                   }}
-                  style={{ gap: 12 }}
-                >
-                  <View style={styles.bubble}>
-                    <T style={{ color: 'white' }} selectable>
-                      {fa(j.input)}
+                />
+              </View>
+            )}
+            {prefs && !overview && !voice && otherReviews.length > 0 && (
+              <View
+                style={{
+                  alignSelf: 'center',
+                  width: '100%',
+                  maxWidth: 780,
+                  paddingHorizontal: 14,
+                  paddingBottom: 6,
+                }}
+              >
+                <PendingButton
+                  count={otherReviews.length}
+                  go={() => {
+                    Keyboard.dismiss()
+                    show('pending')
+                  }}
+                />
+              </View>
+            )}
+            {wide && front && <View style={{ flex: 1 }} />}
+            {front ? (
+              <View
+                style={{
+                  flex: wide ? undefined : 1,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  paddingHorizontal: 14,
+                  marginBottom: wide ? 28 : 0,
+                }}
+              >
+                {!landscape && !kbd && (
+                  <>
+                    <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+                      {voice && (
+                        <>
+                          <Animated.View
+                            style={[
+                              styles.halo,
+                              { borderColor: green + '1A', backgroundColor: green + '09' },
+                              {
+                                width: '119%',
+                                height: '119%',
+                                transform: [
+                                  {
+                                    scale: energy.interpolate({
+                                      inputRange: [0, 1],
+                                      outputRange: [1, 1.07],
+                                    }),
+                                  },
+                                ],
+                              },
+                            ]}
+                          />
+                          <Animated.View
+                            style={[
+                              styles.halo,
+                              { borderColor: green + '1A', backgroundColor: green + '09' },
+                              {
+                                width: '143%',
+                                height: '143%',
+                                backgroundColor: 'transparent',
+                                transform: [
+                                  {
+                                    scale: energy.interpolate({
+                                      inputRange: [0, 1],
+                                      outputRange: [1, 1.11],
+                                    }),
+                                  },
+                                ],
+                              },
+                            ]}
+                          />
+                        </>
+                      )}
+                      <Hero
+                        paused={!!dialog || voice}
+                        size={ongoing.length ? (small ? 36 : 42) : small ? 40 : wide ? 52 : 46}
+                      />
+                    </View>
+                    <T
+                      bold
+                      style={{
+                        fontSize: voice
+                          ? 18
+                          : (wide ? 26 : 21) - ((brand?.welcome?.length || 0) > 45 ? 4 : 0),
+                        maxWidth: 520,
+                        textAlign: 'center',
+                        marginTop: voice ? (small ? 28 : 38) : small ? 6 : 12,
+                      }}
+                    >
+                      {voice ? voiceTitle : brand?.welcome || tr('چطور کمکت کنم؟')}
                     </T>
-                  </View>
-                  <View style={s.row}>
-                    <Hero size={24} />
-                    {live(j) ? (
-                      <ActivityIndicator color={green} />
-                    ) : (
-                      <T bold selectable style={{ flex: 1, lineHeight: 26, fontSize: 15 }}>
-                        {j.output?.text}
+                    {personal && !docked && !voice && (
+                      <T numberOfLines={1} style={{ fontSize: 14, color: dim, marginTop: 4 }}>
+                        {assistantName}
                       </T>
                     )}
+                    {!!ongoing.length && (
+                      <ActivityList
+                        items={ongoing}
+                        compact={small || height < 740}
+                        open={(item) => {
+                          if (item.watch && viewWatch.current) void viewWatch.current(item.watch)
+                          else switchRoom(item.room)
+                        }}
+                      />
+                    )}
+                  </>
+                )}
+              </View>
+            ) : (
+              <ScrollView
+                ref={log}
+                onLayout={(e) => {
+                  position.current.view = e.nativeEvent.layout.height
+                }}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{
+                  padding: 14,
+                  gap: 26,
+                  width: '100%',
+                  maxWidth: 774,
+                  alignSelf: 'center',
+                }}
+              >
+                {items.map((j) => (
+                  <View
+                    key={j.id}
+                    onLayout={(e) => {
+                      if (
+                        j.id === target ||
+                        (!pendingTarget.current && j.id === items.at(-1)?.id)
+                      ) {
+                        const { height, y } = e.nativeEvent.layout
+                        position.current = { ...position.current, height, y }
+                        bottom()
+                      }
+                    }}
+                    style={{ gap: 12 }}
+                  >
+                    {j.output?.notification ? (
+                      <View style={[s.row, { paddingVertical: 10 }]}>
+                        <Icon name="bell" color={green} size={19} />
+                        <T bold style={{ flex: 1, color: green }}>
+                          {j.input}
+                        </T>
+                      </View>
+                    ) : (
+                      <View style={[styles.bubble, { backgroundColor: green + '12' }]}>
+                        {!!j.files?.length && <Chips files={j.files} />}
+                        {/^(?:\x60{3}|~~~)/m.test(j.input) || languageOf(j.input) === 'json' ? (
+                          <RichText body={j.input} size={size} />
+                        ) : (
+                          <T
+                            style={{
+                              color: ink,
+                              fontSize: size,
+                              lineHeight: Math.round(size * 1.82),
+                              textAlign: rtl(j.input) ? 'right' : 'left',
+                              writingDirection: rtl(j.input) ? 'rtl' : 'ltr',
+                              direction: rtl(j.input) ? 'rtl' : 'ltr',
+                            }}
+                            selectable
+                          >
+                            {j.input}
+                          </T>
+                        )}
+                      </View>
+                    )}
+                    {(!reviewBlock(j) || !!j.progress?.length) && (
+                      <SeenReply
+                        job={j}
+                        active={!!prefs && !dialog}
+                        watch={
+                          !!j.output?.notification &&
+                          watches.some((w) => w.id === j.id && !w.active && !w.seen)
+                        }
+                        token={token}
+                        log={log}
+                        seen={markRead}
+                      >
+                        <WorkProgress
+                          key={j.id + '-' + (live(j) ? 'live' : 'past')}
+                          job={j}
+                          live={live(j) || j.status === 'sending'}
+                          stop={() => void stopWork(j)}
+                        />
+                        <Delivery
+                          job={j}
+                          alerts={
+                            prefs &&
+                            Platform.OS === 'web' &&
+                            'Notification' in window &&
+                            Notification.permission === 'default'
+                              ? () => show('watches')
+                              : undefined
+                          }
+                          edit={() => takeBack(j.id, true)}
+                          remove={() => takeBack(j.id, false)}
+                        />
+                        {!!j.output?.text && !reviewBlock(j) && (
+                          <ReplyFrame>
+                            {j.status === 'failed' || j.status === 'expired' ? (
+                              <View
+                                testID="reply-error"
+                                accessibilityRole="alert"
+                                style={[
+                                  s.row,
+                                  {
+                                    alignSelf: uiEnd,
+                                    maxWidth: '100%',
+                                    gap: 9,
+                                    backgroundColor: '#FFF3F2',
+                                    borderRadius: 14,
+                                    borderColor: '#F6DAD7',
+                                    borderWidth: 1,
+                                    paddingVertical: 10,
+                                    paddingHorizontal: 13,
+                                    alignItems: 'flex-start',
+                                  },
+                                ]}
+                              >
+                                <View style={{ paddingTop: 2 }}>
+                                  <Icon name="alert" size={18} color="#BD4137" />
+                                </View>
+                                <View style={{ flexShrink: 1, gap: 2 }}>
+                                  <T
+                                    bold
+                                    style={{ fontSize: 14, lineHeight: 22, color: '#A9362F' }}
+                                  >
+                                    {j.status === 'expired'
+                                      ? tr('مهلت تأیید تمام شد')
+                                      : tr('خطا در انجام درخواست')}
+                                  </T>
+                                  <T
+                                    selectable
+                                    style={{
+                                      fontSize: Math.max(size - 1, 14),
+                                      color: '#743731',
+                                      lineHeight: 24,
+                                    }}
+                                  >
+                                    {['failed', 'cancelled', 'expired'].includes(j.status) ||
+                                    j.output.tracking ||
+                                    j.output.browserOpen
+                                      ? tr(j.output.text)
+                                      : j.output.text}
+                                  </T>
+                                </View>
+                              </View>
+                            ) : (
+                              <RichText
+                                body={
+                                  ['failed', 'cancelled', 'expired'].includes(j.status) ||
+                                  j.output.tracking ||
+                                  j.output.browserOpen
+                                    ? tr(j.output.text)
+                                    : j.output.text
+                                }
+                                size={size}
+                              />
+                            )}
+                            <View style={[s.row, { flexWrap: 'wrap', gap: 5 }]}>
+                              {prefs && j.output.tracking && (
+                                <Btn
+                                  label={tr('پیگیری‌ها و اعلان‌ها')}
+                                  icon="bell"
+                                  go={() => show('watches')}
+                                />
+                              )}
+                              {prefs &&
+                                j.output.browserOpen &&
+                                (j.output.browserTarget || j === items.at(-1)) && (
+                                  <Btn
+                                    icon="globe"
+                                    label={
+                                      j.output.browserTarget
+                                        ? tr('باز کردن ') + j.output.browserTarget.split('/')[2]
+                                        : tr('مرورگر من')
+                                    }
+                                    go={() => launchWeb(j.output?.browserTarget)}
+                                    style={{
+                                      minHeight: 40,
+                                      backgroundColor: green + '0D',
+                                      borderWidth: 0,
+                                    }}
+                                  />
+                                )}
+                              {prefs && j.output.mcpOpen && (
+                                <Btn
+                                  icon="plug"
+                                  label={
+                                    j.output.mcpOpen.page === 'new'
+                                      ? tr('افزودن اتصال')
+                                      : j.output.mcpOpen.page === 'edit'
+                                        ? tr('ویرایش اتصال')
+                                        : tr('اتصال‌های MCP')
+                                  }
+                                  go={() => connections(j.output?.mcpOpen)}
+                                  style={{
+                                    minHeight: 40,
+                                    backgroundColor: green + '0D',
+                                    borderWidth: 0,
+                                  }}
+                                />
+                              )}
+                              {prefs && j.output.openSettings && (
+                                <Btn
+                                  icon="settings"
+                                  label={tr('تنظیمات')}
+                                  go={openSettings}
+                                  style={{
+                                    minHeight: 38,
+                                    borderWidth: 0,
+                                    backgroundColor: green + '0D',
+                                  }}
+                                />
+                              )}
+                              {prefs && j.output.settingsChange?.revision === prefs.revision && (
+                                <Btn
+                                  icon="undo"
+                                  label={tr('برگردان')}
+                                  disabled={saving}
+                                  go={() => {
+                                    const change = j.output?.settingsChange
+                                    if (change) void apply(change.undo, change.revision)
+                                  }}
+                                  style={{ minHeight: 38, backgroundColor: 'transparent' }}
+                                />
+                              )}
+                              {(j.retry || (j.status === 'failed' && !!j.files?.length)) && (
+                                <Btn
+                                  icon="retry"
+                                  style={{
+                                    minHeight: 34,
+                                    paddingHorizontal: 9,
+                                    paddingVertical: 5,
+                                    borderWidth: 0,
+                                    backgroundColor: 'transparent',
+                                  }}
+                                  label={
+                                    j.files?.length
+                                      ? tr('پیوست را دوباره انتخاب کن')
+                                      : tr('تلاش دوباره')
+                                  }
+                                  disabled={disabled || voice}
+                                  go={() => (j.files?.length ? type(j.input) : void send(j.retry!))}
+                                />
+                              )}
+                              <Copy
+                                value={
+                                  ['failed', 'cancelled', 'expired'].includes(j.status) ||
+                                  j.output.tracking ||
+                                  j.output.browserOpen
+                                    ? tr(j.output.text)
+                                    : j.output.text
+                                }
+                                completedAt={j.completedAt}
+                                created={j.output.notification ? undefined : j.created}
+                              />
+                            </View>
+                          </ReplyFrame>
+                        )}
+                      </SeenReply>
+                    )}
+                    <PhoneTask job={j} token={token} update={update} />
+                    <Cards
+                      job={j}
+                      disabled={voice || (reviewBlock(j) ? busy : disabled)}
+                      send={send}
+                      decide={decide}
+                    />
                   </View>
-                  <Cards job={j} disabled={disabled || voice} send={send} decide={decide} />
-                </View>
-              ))}
-              {busy && <ActivityIndicator color={green} />}
-            </ScrollView>
-          )}
-          <View
-            style={{
-              alignItems: 'center',
-              paddingHorizontal: 14,
-              paddingBottom: landscape ? 5 : 15,
-              paddingTop: 6,
-              gap: front && !kbd && !landscape && !voice ? (wide ? 24 : small ? 20 : 38) : 6,
-            }}
-          >
-            {!!error && (
-              <Pressable onPress={() => refresh()} style={s.row}>
-                <Icon name="retry" size={18} />
-                <T style={[s.sub, { flexShrink: 1, color: '#964330' }]}>{error}</T>
-              </Pressable>
+                ))}
+              </ScrollView>
             )}
-            {!voice && !(wide && front) && !kbd && (!landscape || front) && shortcuts}
-            {composer}
-            {!voice && wide && front && shortcuts}
-          </View>
-          {wide && front && <View style={{ flex: 1 }} />}
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-      {dialog === 'account' && (
-        <Sheet title={me.store} close={dismiss}>
-          <T>{me.assistant}</T>
-          <T style={s.sub}>
-            {me.chat ? 'گفتگو فعال است' : 'فعلاً میان‌برها فعال‌اند'} ·{' '}
-            {me.voice ? 'گفتار فعال است' : 'گفتار غیرفعال است'}
-          </T>
-          <Btn
-            icon="retry"
-            label="به‌روزرسانی دسترسی"
-            go={() => {
+            <View
+              style={{
+                alignItems: 'center',
+                paddingHorizontal: 14,
+                paddingBottom: landscape ? 5 : 15,
+                paddingTop: 6,
+                gap: front && !kbd && !landscape && !voice ? (wide ? 22 : 16) : 7,
+              }}
+            >
+              {error ? (
+                <Notice text={error} disabled={disabled} close={() => fail('')} />
+              ) : (
+                offline && (
+                  <Notice
+                    tone="info"
+                    text={
+                      parcels.some((p) => !p.fault)
+                        ? fa(parcels.filter((p) => !p.fault).length) +
+                          tr(' پیام منتظر وصل شدن است.')
+                        : tr('ارتباط با سرور قطع است. می‌توانی پیامت را بنویسی.')
+                    }
+                    action={tr('تلاش دوباره')}
+                    go={() => void refresh()}
+                  />
+                )
+              )}
+              {!voice && !(wide && front) && !kbd && (!landscape || front) && shortcuts}
+              {!voice && site?.room === room && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('مدیریت مرورگر')}
+                  onPress={openWeb}
+                  style={[
+                    s.row,
+                    {
+                      backgroundColor: green + '0C',
+                      borderRadius: 18,
+                      paddingVertical: 6,
+                      paddingHorizontal: 13,
+                      maxWidth: '95%',
+                    },
+                  ]}
+                >
+                  <Icon name="globe" size={17} />
+                  <T numberOfLines={1} style={{ color: green, fontSize: 13, flexShrink: 1 }}>
+                    {site.host}
+                  </T>
+                  <Icon name="sliders" size={15} />
+                </Pressable>
+              )}
+              {composer}
+              {!voice && wide && front && shortcuts}
+            </View>
+            {wide && front && <View style={{ flex: 1 }} />}
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+        {dialog === 'browser' && prefs && (
+          <BrowserWindow
+            token={token}
+            room={room}
+            requested={requested}
+            waiting={items.at(-1)}
+            resumed={update}
+            days={prefs.values.browserDays || '7'}
+            close={dismiss}
+            status={(host) => setSite(host ? { room, host } : null)}
+          />
+        )}
+        {inSettings && prefs && (
+          <Settings
+            room={room}
+            revision={prefs.revision}
+            status={(host) => setSite(host ? { room, host } : null)}
+            token={token}
+            initial={dialog === 'mcp' ? mcp : undefined}
+            start={
+              dialog === 'account' || dialog === 'pending'
+                ? dialog
+                : dialog === 'settings' && me.member && prefs.revision === 0
+                  ? 'identity'
+                  : undefined
+            }
+            values={prefs.values}
+            save={apply}
+            error={settingsError}
+            saving={saving}
+            close={dismiss}
+            logout={logout}
+            signOut={signOut}
+            reviews={reviews}
+            busy={busy}
+            decide={decide}
+            name={me.name}
+            assistant={me.assistant}
+            voice={me.voice}
+            handset={!!me.phone}
+            refresh={() => {
               dismiss()
               void refresh()
             }}
           />
-          <Btn label="خروج از حساب" icon="logout" go={logout} />
-        </Sheet>
-      )}
-      {dialog === 'history' && (
-        <Sheet title="درخواست‌های اخیر" close={dismiss}>
-          {!jobs.length && <T style={s.sub}>هنوز درخواستی نداری.</T>}
-          {[...jobs].reverse().map((j) => (
-            <Pressable
-              accessibilityRole="button"
-              key={j.id}
-              onPress={() => {
-                setRoom(j.room)
-                dismiss()
-                type('')
-              }}
-              style={[s.row, s.sep]}
-            >
-              <View style={{ flex: 1 }}>
-                <T bold numberOfLines={1}>
-                  {fa(j.input)}
-                </T>
-                <T numberOfLines={1} style={s.sub}>
-                  {live(j) ? 'در حال انجام' : j.status === 'review' ? 'منتظر تأیید' : j.output?.text}
-                </T>
+        )}
+        {dialog === 'account' && !prefs && (
+          <Sheet title={assistantName} close={dismiss}>
+            <T>{me.name + ' · ' + me.assistant}</T>
+            <T style={s.sub}>
+              {me.chat ? tr('گفتگو فعال است') : tr('فعلاً میان‌برها فعال‌اند')} ·{' '}
+              {me.voice ? tr('گفتار فعال است') : tr('گفتار غیرفعال است')}
+            </T>
+            {!!shared?.allowed.length && (
+              <View style={{ gap: 18, paddingVertical: 8 }}>
+                <Choices
+                  values={shared.values}
+                  allowed={shared.allowed}
+                  brand={brand?.color || primary}
+                  save={applyShared}
+                  saving={saving}
+                />
+                {!!settingsError && (
+                  <Notice text={settingsError} close={() => setSettingsError('')} />
+                )}
               </View>
-              <T style={s.sub}>{new Date(j.created).toLocaleDateString('fa-IR')}</T>
-              <Icon name="back" size={18} />
-            </Pressable>
-          ))}
-        </Sheet>
-      )}
-    </>
+            )}
+            <Btn
+              icon="retry"
+              label={tr('به‌روزرسانی دسترسی')}
+              go={() => {
+                dismiss()
+                void refresh()
+              }}
+            />
+            <Btn label={tr('خروج از حساب')} icon="logout" go={signOut} />
+          </Sheet>
+        )}
+        {dialog === 'history' && conversations(false)}
+      </Accent.Provider>
+    </Look>
   )
 }
 const styles = StyleSheet.create({
-  head: { justifyContent: 'space-between', gap: 8 },
-  mark: {
-    width: 42,
-    height: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: green,
-    borderRadius: 15,
+  head: {
+    justifyContent: 'space-between',
+    gap: 6,
+    width: '100%',
+    maxWidth: 1320,
+    alignSelf: 'center',
   },
-  tile: {
-    flexGrow: 1,
-    flexBasis: '21%',
-    alignItems: 'center',
+  chips: {
+    flexDirection: uiRow,
+    flexWrap: 'wrap',
     justifyContent: 'center',
-    gap: 9,
-    padding: 6,
-    backgroundColor: '#ffffffde',
-    borderRadius: 21,
-    borderColor: 'white',
+    gap: 7,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  chip: {
+    gap: 5,
+    minHeight: 34,
+    paddingHorizontal: 10,
+    borderRadius: 17,
+    backgroundColor: 'white',
+    borderColor: edge,
     borderWidth: 1,
   },
-  tool: {
-    flexBasis: '21%',
+  tile: {
+    minHeight: 44,
+    borderRadius: 14,
     flexGrow: 1,
-    minHeight: 45,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    flexDirection: 'row-reverse',
+    flexBasis: '40%',
+    gap: 9,
+    paddingHorizontal: 14,
   },
   halo: {
     position: 'absolute',
     borderRadius: 200,
     borderWidth: 1,
-    borderColor: 'rgba(21,122,89,.10)',
-    backgroundColor: 'rgba(21,122,89,.035)',
-  },
-  composer: {
-    maxWidth: 680,
-    width: '100%',
-    padding: 7,
-    backgroundColor: 'white',
-    borderRadius: 33,
-    borderWidth: 1,
-    borderColor: '#e5efe8',
-    gap: 4,
-  },
-  input: {
-    flex: 1,
-    minHeight: 46,
-    maxHeight: 125,
-    textAlign: 'right',
-    fontSize: 16,
-    color: ink,
-    fontFamily: 'Regular',
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    ...Platform.select({ web: { height: 48, outlineColor: '#8abdad', borderRadius: 21 } }),
   },
   bubble: {
-    alignSelf: 'flex-start',
-    backgroundColor: green,
+    alignSelf: uiEnd,
     paddingHorizontal: 17,
-    paddingVertical: 11,
-    maxWidth: '90%',
+    paddingVertical: 10,
+    maxWidth: '89%',
     borderRadius: 21,
-    borderBottomLeftRadius: 5,
+    borderBottomRightRadius: 6,
   },
 })

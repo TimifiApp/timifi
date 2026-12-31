@@ -1,0 +1,34 @@
+[Unit]
+Description=Timifi HTTPS CONNECT gateway
+After=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=6
+
+[Service]
+User=timifi_egress
+Group=timifi_egress
+WorkingDirectory=/opt/timifi/browser-v1
+ExecStart=/opt/timifi/node/bin/node /opt/timifi/browser-v1/egress.mjs
+RuntimeDirectory=timifi-egress
+RuntimeDirectoryMode=0750
+MemoryMax=140M
+CPUQuota=30%
+TasksMax=32
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=
+UMask=0007
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LimitCORE=0
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

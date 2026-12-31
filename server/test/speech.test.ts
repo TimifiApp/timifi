@@ -7,11 +7,11 @@ import { available, offlineSpeech, shutdownSpeech, warmSpeech } from '../localSp
 test('local voice model can only be assigned to speech', () => {
   const config = settings.parse(JSON.parse(readFileSync('settings.example.json', 'utf8')))
   config.models.nava = { baseUrl: 'local:nava', model: 'nava-nano-q8' }
-  config.profiles.jeweler.speech = 'nava'
+  config.profiles.clinic.speech = 'nava'
   assert.equal(settings.safeParse(config).success, true)
-  config.profiles.jeweler.chat = 'nava'
+  config.profiles.clinic.chat = 'nava'
   assert.equal(settings.safeParse(config).success, false)
-  config.profiles.jeweler.chat = null
+  config.profiles.clinic.chat = null
   config.models.nava.key = 'TIMIFI_KEY_CHAT'
   assert.equal(settings.safeParse(config).success, false)
 })

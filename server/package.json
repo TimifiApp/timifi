@@ -1,6 +1,7 @@
 {
   "name": "timifi-api",
   "version": "0.1.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "private": true,
   "engines": {
@@ -15,16 +16,22 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "@simplewebauthn/server": "^13.3.3",
     "ajv": "^8.17.1",
     "fastify": "^5.6.0",
+    "ipaddr.js": "2.5.0",
+    "jose": "6.3.1",
+    "otplib": "^13.6.0",
     "pg": "^8.16.0",
     "qrcode": "^1.5.4",
+    "web-push": "^3.6.7",
     "zod": "^4.2.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^24.10.0",
     "@types/pg": "^8.15.0",
+    "@types/web-push": "^3.6.4",
     "prettier": "^3.10.3",
     "typescript": "~6.0.3"
   }
