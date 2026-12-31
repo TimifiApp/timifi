@@ -65,10 +65,20 @@ const nav = {
     hint: tr('لحن، زبان، سابقه و ارسال پیام'),
     icon: 'chat',
   },
+  android: {
+    label: isFa ? 'دستیار اندروید' : 'Android assistant',
+    hint: isFa ? 'فعال‌سازی، ضبط و خواندن پاسخ' : 'Setup, microphone and speech',
+    icon: 'phone',
+  },
+  about: {
+    label: isFa ? 'درباره' : 'About',
+    hint: isFa ? 'نسخه و به‌روزرسانی' : 'Version and updates',
+    icon: 'info',
+  },
   account: { label: tr('حساب من'), hint: tr('وضعیت حساب و خروج'), icon: 'account' },
 }
 type Section = keyof typeof nav
-const sections = Object.keys(nav) as Section[]
+const sections = (Object.keys(nav) as Section[]).filter((k) => k !== 'android' || assistReady)
 type Props = {
   room: string
   status: (host: string) => void
@@ -104,6 +114,8 @@ function menuColor(section: Section) {
     pending: '#B36A0C',
     appearance: '#CE4679',
     conversation: '#246AC9',
+    android: '#008C79',
+    about: '#63718B',
     account: '#0E806A',
   }[section]
 }
@@ -766,6 +778,92 @@ export function Settings(props: Props) {
   function content() {
     if (page === 'home') return <Pane title={tr('تنظیمات')}>{navigation}</Pane>
     if (page === 'identity') return <AssistantProfile {...props} back={back} />
+    if (page === 'android' && assistReady)
+      return (
+        <Pane title={nav.android.label} back={back}>
+          {assistReady && (
+            <Btn
+              primary
+              label={isFa ? 'تنظیم دستیار پیش‌فرض' : 'Set default assistant'}
+              icon="phone"
+              go={() => showGuide(true)}
+            />
+          )}
+          {phone.possible && props.voice && (
+            <View style={{ gap: 6 }}>
+              <T style={ui.title}>
+                {isFa ? 'خواندن پاسخ‌های صوتی' : 'Read replies to voice requests'}
+              </T>
+              <Choice
+                label={isFa ? 'خواندن پاسخ' : 'Read aloud'}
+                labels={{ on: tr('روشن'), off: tr('خاموش') }}
+                value={aloud ? 'on' : 'off'}
+                disabled={false}
+                change={(v) => {
+                  phone.readAloud = v === 'on'
+                  setAloud(phone.readAloud)
+                }}
+              />
+              <T style={ui.hint}>
+                {isFa
+                  ? 'فقط در پنل دستیار، با صدای آفلاین گوشی'
+                  : 'Only in the assistant panel, using an offline voice'}
+              </T>
+            </View>
+          )}
+          {guide && <AssistGuide close={() => showGuide(false)} />}
+          {phone.possible && props.voice && (
+            <View style={{ gap: 6 }}>
+              <T style={ui.title}>{isFa ? 'ضبط خودکار هنگام باز شدن' : 'Record on open'}</T>
+              <Choice
+                label={isFa ? 'ضبط خودکار هنگام باز شدن' : 'Record on open'}
+                labels={{ on: tr('روشن'), off: tr('خاموش') }}
+                value={handsFree ? 'on' : 'off'}
+                disabled={false}
+                change={(v) => {
+                  phone.handsFree = v === 'on'
+                  setHandsFree(phone.handsFree)
+                }}
+              />
+              <T style={ui.hint}>
+                {tr('با فراخوانی دستیار پیش‌فرض، ضبط شروع و پس از مکث پیام ارسال می‌شود.')}
+              </T>
+            </View>
+          )}
+          {phone.possible && props.handset && (
+            <View style={{ gap: 6 }}>
+              <T style={ui.title}>{tr('کارهای گوشی')}</T>
+              <Choice
+                label={tr('کارهای گوشی')}
+                labels={{ on: tr('روشن'), off: tr('خاموش') }}
+                value={handset ? 'on' : 'off'}
+                disabled={false}
+                change={(v) => {
+                  phone.on = v === 'on'
+                  setHandset(phone.on)
+                }}
+              />
+              <T style={ui.hint}>
+                {tr(
+                  'دستیار می‌تواند مخاطب پیدا کند، برنامه باز کند، زنگ بگذارد و با تأیید تو تماس بگیرد یا\r\n                پیامک بفرستد. برای این کارها نام مخاطب و دو رقم آخر شماره به دستیار می‌رسد.',
+                )}
+              </T>
+            </View>
+          )}
+          <T style={ui.hint}>
+            {isFa
+              ? 'با «تصویر صفحه» یک عکس به پیام پیوست کن. عکس فقط پس از زدن ارسال فرستاده می‌شود.'
+              : 'Use Share screen to attach a snapshot. It stays on your device until you tap Send.'}
+          </T>
+        </Pane>
+      )
+    if (page === 'about')
+      return (
+        <Pane title={nav.about.label} back={back}>
+          <UpdateRow />
+          <SourceLink />
+        </Pane>
+      )
     if (page === 'usage') return <Usage token={props.token} logout={logout} back={back} />
     if (page === 'sessions')
       return <Sessions {...props} back={fromAccount ? () => go('account') : back} />
@@ -811,8 +909,6 @@ export function Settings(props: Props) {
       return (
         <Pane title={nav.account.label} back={back}>
           <Language />
-          <SourceLink />
-          <UpdateRow />
           <Surface>
             <View style={[s.row, ui.panel]}>
               <Glyph name="account" size={49} />
@@ -829,70 +925,6 @@ export function Settings(props: Props) {
             <T style={[ui.title, { flex: 1 }]}>{tr('پیام صوتی')}</T>
             <T style={ui.hint}>{props.voice ? tr('فعال') : tr('غیرفعال')}</T>
           </View>
-          {assistReady && (
-            <Btn
-              label={tr('انتخاب به‌عنوان دستیار گوشی')}
-              icon="phone"
-              go={() => showGuide(true)}
-            />
-          )}
-          {phone.possible && props.voice && (
-            <View style={{ gap: 6 }}>
-              <T style={ui.title}>
-                {isFa ? 'خواندن پاسخ‌های صوتی' : 'Read replies to voice requests'}
-              </T>
-              <Choice
-                label={isFa ? 'خواندن پاسخ' : 'Read aloud'}
-                labels={{ on: tr('روشن'), off: tr('خاموش') }}
-                value={aloud ? 'on' : 'off'}
-                disabled={false}
-                change={(v) => {
-                  phone.readAloud = v === 'on'
-                  setAloud(phone.readAloud)
-                }}
-              />
-              <T style={ui.hint}>
-                {isFa
-                  ? 'فقط در پنل دستیار، با صدای آفلاین گوشی'
-                  : 'Only in the assistant panel, using an offline voice'}
-              </T>
-            </View>
-          )}
-          {guide && <AssistGuide close={() => showGuide(false)} />}
-          {phone.possible && props.handset && (
-            <View style={{ gap: 6 }}>
-              <T style={ui.title}>{tr('شنیدن و ارسال خودکار')}</T>
-              <Choice
-                label={tr('شنیدن و ارسال خودکار')}
-                labels={{ on: tr('روشن'), off: tr('خاموش') }}
-                value={handsFree ? 'on' : 'off'}
-                disabled={false}
-                change={(v) => {
-                  phone.handsFree = v === 'on'
-                  setHandsFree(phone.handsFree)
-                }}
-              />
-              <T style={ui.hint}>
-                {tr('با فراخوانی دستیار پیش‌فرض، ضبط شروع و پس از مکث پیام ارسال می‌شود.')}
-              </T>
-              <T style={ui.title}>{tr('کارهای گوشی')}</T>
-              <Choice
-                label={tr('کارهای گوشی')}
-                labels={{ on: tr('روشن'), off: tr('خاموش') }}
-                value={handset ? 'on' : 'off'}
-                disabled={false}
-                change={(v) => {
-                  phone.on = v === 'on'
-                  setHandset(phone.on)
-                }}
-              />
-              <T style={ui.hint}>
-                {tr(
-                  'دستیار می‌تواند مخاطب پیدا کند، برنامه باز کند، زنگ بگذارد و با تأیید تو تماس بگیرد یا\r\n                پیامک بفرستد. برای این کارها نام مخاطب و دو رقم آخر شماره به دستیار می‌رسد.',
-                )}
-              </T>
-            </View>
-          )}
           <Btn label={tr('ورود و امنیت')} primary icon="fingerprint" go={() => secure(true)} />
           <Btn label={tr('مدیریت نشست‌ها')} icon="monitor" go={() => go('sessions')} />
           <Btn label={tr('به‌روزرسانی دسترسی‌ها')} icon="retry" go={refresh} />
@@ -955,7 +987,7 @@ export function Settings(props: Props) {
                   ? { low: 'کم', medium: 'متوسط', high: 'زیاد' }
                   : { low: 'Low', medium: 'Medium', high: 'High' }
               }
-              value={props.values.effort ?? 'low'}
+              value={props.values.effort ?? 'medium'}
               disabled={props.saving}
               change={(effort) => void props.save({ effort })}
             />
@@ -987,7 +1019,7 @@ export function Settings(props: Props) {
           direction: 'ltr',
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: '#19193164',
+          ...theme.veil,
           paddingBottom: keyboard,
         }}
       >
@@ -1008,6 +1040,7 @@ export function Settings(props: Props) {
               maxHeight: '100%',
               flexDirection: uiRow,
               backgroundColor: theme.surface,
+              ...(desktop && theme.floating),
               borderRadius: desktop ? 27 : 0,
               overflow: 'hidden',
               paddingTop: desktop ? 0 : insets.top,

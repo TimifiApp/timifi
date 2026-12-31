@@ -64,6 +64,7 @@ test('the ChatGPT connector only works in the isolated owner profile', async (t)
   assert.equal(login.me.preferences.values.accent, 'iris')
   assert.deepEqual(login.me.modelChoices, ['gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.3-astra'])
   assert.equal(login.me.preferences.values.modelChoice, 'gpt-6.2-sol')
+  assert.equal(login.me.preferences.values.effort, 'medium')
   assert.equal((await post(0, { modelChoice: '--config' })).statusCode, 400)
   assert.equal((await post(0, { effort: 'max' })).statusCode, 400)
   assert.equal(
@@ -243,4 +244,62 @@ test('the ChatGPT connector only works in the isolated owner profile', async (t)
   await rows("UPDATE jobs SET status='done' WHERE id=?", id)
   await cleanFiles()
   await assert.rejects(loadParts(owner.name, id, digest), /EXPIRED/)
+  const { withinRequest, invocation } = await import('../inference.ts')
+  const { recordUsage, usageFor } = await import('../usage.ts')
+  const roomId = crypto.randomUUID(),
+    otherRoom = crypto.randomUUID()
+  const model = (room: string, payload?: any) =>
+    app.inject({
+      method: payload ? 'POST' : 'GET',
+      url: '/v1/rooms/' + room + '/model',
+      headers,
+      payload,
+    })
+  const choice = { modelChoice: 'gpt-6.1-terra', effort: 'low' }
+  assert.equal((await model(roomId, { choice, revision: 0 })).json().effective.source, 'room')
+  assert.equal((await model(roomId, { choice: null, revision: 0 })).statusCode, 409)
+  assert.equal((await model(otherRoom)).json().choice, null)
+  assert.equal(
+    (await model(otherRoom, { revision: 0, choice: { ...choice, effort: 'ultra' } })).statusCode,
+    400,
+  )
+  const postTurn = (job: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/v1/jobs',
+      headers,
+      payload: { id: job, room: roomId, input: { kind: 'text', text: 'hello' } },
+    })
+  const original = crypto.randomUUID(),
+    next = crypto.randomUUID()
+  assert.equal((await postTurn(original)).json().inference.modelChoice, choice.modelChoice)
+  assert.equal(
+    (await model(roomId, { revision: 1, choice: null })).json().effective.source,
+    'account',
+  )
+  assert.equal((await postTurn(original)).json().inference.effort, 'low')
+  assert.equal((await postTurn(next)).json().inference.effort, 'high')
+  const jobs = await rows('SELECT * FROM jobs WHERE id IN (?,?)', original, next)
+  await Promise.all(
+    jobs.map((job) =>
+      withinRequest(owner, job, async () => {
+        const settings = invocation.getStore()!.settings!
+        await recordUsage(
+          owner.name,
+          settings.modelChoice,
+          { input: 9, output: 3 },
+          Date.now(),
+          settings.effort,
+        )
+      }),
+    ),
+  )
+  const calls = (await usageFor(owner.name)).recent
+  const first = calls.find((r) => r.request === original)
+  assert.ok(first)
+  assert.deepEqual(
+    [first.model, first.effort, first.source, first.input],
+    ['gpt-6.1-terra', 'low', 'room', 9],
+  )
+  assert.equal(calls.find((r) => r.request === next)?.effort, 'high')
 })

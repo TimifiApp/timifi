@@ -1,5 +1,5 @@
 import { useTheme } from './theme'
-import { tr, uiEnd } from './locale.ts'
+import { isFa, tr, uiEnd } from './locale.ts'
 import React, { useContext, useEffect, useState } from 'react'
 import { AppState, View } from 'react-native'
 import { chooseAssistant } from './assist'
@@ -92,9 +92,9 @@ export function AssistGuide({ close }: { close: () => void }) {
         <>
           <Notice tone="ok" text={tr('تیمیفی دستیار این گوشی است.')} />
           <T style={{ fontSize: 14, lineHeight: 26 }}>
-            {tr(
-              'از گوشهٔ پایین صفحه به سمت وسط بکش، یا دکمهٔ پاور یا خانه را نگه دار. تیمیفی روی همان صفحه باز\r\n            می‌شود. برای صحبت، میکروفون را لمس کن.',
-            )}
+            {isFa
+              ? 'برای باز کردن تیمیفی، از گوشهٔ پایین صفحه به وسط بکش یا دکمهٔ پاور یا خانه را نگه دار. ضبط خودکار را از بخش دستیار اندروید می‌توانی تغییر بدهی.'
+              : 'Swipe from a bottom corner or hold Power or Home. You can change automatic recording in Android assistant settings.'}
           </T>
           <T style={[s.sub, { lineHeight: 23 }]}>
             {tr(
@@ -110,36 +110,63 @@ export function AssistGuide({ close }: { close: () => void }) {
         </>
       ) : (
         <>
-          <Step
-            n={1}
-            title={tr('دکمهٔ پایین را بزن. در صفحهٔ گوشی، گزینهٔ دستیار پیش‌فرض را باز کن.')}
-          >
-            <View style={frame}>
-              <View style={[s.row, { paddingHorizontal: 11, paddingVertical: 8 }]}>
-                <View style={{ flex: 1 }}>
-                  <T bold style={{ fontSize: 13 }}>
-                    {tr('برنامهٔ دستیار دیجیتال پیش‌فرض')}
-                  </T>
-                  <T style={{ fontSize: 12, color: dim }}>Default digital assistant app</T>
-                </View>
-                <Icon name="next" size={16} color={color} />
-              </View>
-            </View>
-          </Step>
-          <Step n={2} title={tr('از فهرست، تیمیفی را انتخاب کن.')}>
-            <View style={frame}>
-              <Line text="Google" />
-              <Line text={tr('تیمیفی')} brand on />
-            </View>
-          </Step>
-          <Step n={3} title={tr('پیام گوشی را تأیید کن و با دکمهٔ برگشت به اینجا بیا.')} />
+          <T style={{ fontSize: 15, lineHeight: 25 }}>
+            {isFa
+              ? 'انتخاب دستیار در تنظیمات اندروید انجام می‌شود.'
+              : 'Choose your default assistant in Android settings.'}
+          </T>
           <Btn
             primary
-            icon="phone"
-            label={tr('باز کردن تنظیمات گوشی')}
-            style={{ alignSelf: uiEnd }}
+            icon="expand"
+            label={isFa ? 'باز کردن تنظیمات اندروید' : 'Open Android settings'}
+            style={{ alignSelf: 'center', minHeight: 48, paddingHorizontal: 20 }}
             go={() => void chooseAssistant().then((ok) => miss(!ok))}
           />
+          <View
+            pointerEvents="none"
+            style={{
+              gap: 11,
+              borderWidth: 1,
+              borderColor: edge,
+              borderStyle: 'dashed',
+              borderRadius: 19,
+              padding: 13,
+            }}
+          >
+            <View style={s.row}>
+              <Icon name="info" size={16} color={dim} />
+              <T bold style={s.sub}>
+                {isFa ? 'نمونهٔ صفحه‌های اندروید · فقط راهنما' : 'Example screens · preview only'}
+              </T>
+            </View>
+            <Step
+              n={1}
+              title={
+                isFa
+                  ? 'در تنظیمات، دستیار پیش‌فرض را باز کن.'
+                  : 'In Settings, open Default assistant.'
+              }
+            >
+              <View style={frame}>
+                <View style={[s.row, { paddingHorizontal: 11, paddingVertical: 8 }]}>
+                  <View style={{ flex: 1 }}>
+                    <T bold style={{ fontSize: 13 }}>
+                      {tr('برنامهٔ دستیار دیجیتال پیش‌فرض')}
+                    </T>
+                    <T style={{ fontSize: 12, color: dim }}>Default digital assistant app</T>
+                  </View>
+                  <Icon name="next" size={16} color={color} />
+                </View>
+              </View>
+            </Step>
+            <Step n={2} title={tr('از فهرست، تیمیفی را انتخاب کن.')}>
+              <View style={frame}>
+                <Line text="Google" />
+                <Line text={tr('تیمیفی')} brand on />
+              </View>
+            </Step>
+            <Step n={3} title={tr('پیام گوشی را تأیید کن و با دکمهٔ برگشت به اینجا بیا.')} />
+          </View>
         </>
       )}
       {missing && (

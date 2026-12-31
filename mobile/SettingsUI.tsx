@@ -1,8 +1,9 @@
 import { Glass } from './Glass'
 import { useTheme } from './theme'
-import { tr } from './locale.ts'
+import { usePull } from './PullMotion'
+import { tr, isFa } from './locale.ts'
 import React, { useContext, useEffect, useRef } from 'react'
-import { View, Pressable, ScrollView, Platform, ActivityIndicator } from 'react-native'
+import { View, Pressable, ScrollView, Platform, ActivityIndicator, Animated } from 'react-native'
 import { T, Icon } from './kit'
 import { Accent } from './identity'
 
@@ -203,6 +204,7 @@ export function Pane({
   const color = useContext(Accent)
   const own = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const ref = scrollRef || own
+  const drag = usePull(desktop || busy ? undefined : back, isFa ? 'left' : 'right')
   useEffect(() => {
     navigateBack.current = back
     return () => {
@@ -216,9 +218,13 @@ export function Pane({
     return () => cancelAnimationFrame(frame)
   }, [])
   return (
-    <View style={{ flex: 1, minWidth: 0, backgroundColor: theme.surface }}>
+    <Animated.View
+      style={{ flex: 1, minWidth: 0, backgroundColor: theme.surface, transform: drag.transform }}
+    >
       <View
+        {...drag.handlers}
         style={[
+          drag.touch,
           s.row,
           {
             paddingHorizontal: pad,
@@ -289,6 +295,6 @@ export function Pane({
           {footer}
         </View>
       )}
-    </View>
+    </Animated.View>
   )
 }

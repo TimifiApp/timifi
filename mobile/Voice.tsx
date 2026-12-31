@@ -50,9 +50,10 @@ type Props = {
   energy: Animated.Value
   saveDraft: (v: string) => void
   close: () => void
-  send: (v: string) => void
+  send: (v: string, manual?: boolean) => void
   // Stops when the person stops talking and sends at once, for the assistant panel.
   handsFree?: boolean
+  holdForReview?: boolean
 }
 const preset = RecordingPresets.HIGH_QUALITY
 const options = {
@@ -165,6 +166,7 @@ export function Voice({
   energy,
   saveDraft,
   handsFree,
+  holdForReview,
 }: Props) {
   const theme = useTheme()
   const { s, dim } = theme
@@ -199,6 +201,8 @@ export function Voice({
     clip = useRef('')
   const request = useRef<AbortController | null>(null),
     foreground = useRef(true)
+  const review = useRef(holdForReview)
+  review.current = holdForReview
   const hear = useRef(listener())
   const elapsed = useRef(0),
     since = useRef(0),
@@ -268,7 +272,11 @@ export function Voice({
       }
       if (!foreground.current) return issue(tr('برای ضبط دوباره لمس کن.'))
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
-      if (!alive.current || !foreground.current) {
+      if (
+        !alive.current ||
+        !foreground.current ||
+        (handsFree && AppState.currentState === 'background')
+      ) {
         await resetAudio()
         return issue(tr('ضبط متوقف شد.'))
       }
@@ -301,7 +309,7 @@ export function Voice({
       const text = result.text?.trim()
       if (!text) throw new NetworkError(tr('صدایی نشنیدم. دوباره ضبط کن.'))
       const full = [draft.trimEnd(), text].filter(Boolean).join(' ')
-      if (handsFree && !disabled && full.length <= 3500) {
+      if (handsFree && !review.current && foreground.current && !disabled && full.length <= 3500) {
         drop()
         send(full)
         return
@@ -423,6 +431,10 @@ export function Voice({
     }, 85)
     return () => clearInterval(watch)
   }, [stage])
+  useEffect(() => {
+    if (holdForReview && (state.current === 'recording' || state.current === 'paused'))
+      void finish(false)
+  }, [holdForReview])
   async function play() {
     try {
       if (playback.playing) {
@@ -565,7 +577,7 @@ export function Voice({
                   disabled={disabled || over}
                   send={() => {
                     drop()
-                    send(value)
+                    send(value, true)
                   }}
                 />
                 <Btn
@@ -588,7 +600,7 @@ export function Voice({
                   style={styles.action}
                   go={() => {
                     drop()
-                    send(value)
+                    send(value, true)
                   }}
                 />
               </View>

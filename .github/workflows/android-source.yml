@@ -1,0 +1,41 @@
+name: Android source check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - mobile/modules/timifi-phone/android/**
+      - mobile/assistant.plugin.js
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_PUBLIC_PERSONAL: '1'
+      TIMIFI_ANDROID_SITE: '1'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Prepare Android sources
+        run: |
+          npm ci --include=dev --no-audit --no-fund
+          node expo.mjs prebuild --platform android --no-install
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+      - name: Compile sources only, without assembly or signing
+        run: |
+          cd android
+          bash gradlew :app:compileDebugKotlin --no-daemon --max-workers=2 --console=plain \
+            -PreactNativeArchitectures=x86_64 \
+            '-Dorg.gradle.jvmargs=-Xmx3584m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8'
+          test -z "$(find . -name '*.apk' -o -name '*.aab')"

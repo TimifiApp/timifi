@@ -1,5 +1,5 @@
 import { useTheme } from './theme'
-import { tr, uiLang } from './locale.ts'
+import { isFa, tr, uiLang } from './locale.ts'
 import React, { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { T, Btn } from './kit'
@@ -82,7 +82,7 @@ export function GoogleButton({ token = '', complete }: GoogleProps) {
       show('ready')
       id.renderButton(node, {
         type: 'standard',
-        text: 'continue_with',
+        text: token ? 'continue_with' : 'signin_with',
         shape: 'pill',
         theme: theme.dark ? 'filled_black' : 'outline',
         size: 'large',
@@ -128,5 +128,70 @@ export function GoogleButton({ token = '', complete }: GoogleProps) {
         />
       )}
     </View>
+  )
+}
+
+export function GoogleReturn({ returnKey }: { returnKey: string }) {
+  const { paper, ink } = useTheme()
+  const [back, set] = useState('')
+  const [error, fail] = useState(false)
+  return (
+    <main
+      style={{
+        minHeight: '100dvh',
+        background: paper,
+        color: ink,
+        display: 'grid',
+        placeItems: 'center',
+        padding: 20,
+      }}
+    >
+      <section style={{ width: '100%', maxWidth: 360, textAlign: 'center' }}>
+        <h1>Timifi</h1>
+        {back ? (
+          <a
+            style={{
+              display: 'inline-block',
+              background: '#6147d6',
+              color: 'white',
+              padding: '12px 24px',
+              borderRadius: 32,
+              textDecoration: 'none',
+            }}
+            href={back}
+          >
+            {isFa ? 'بازگشت به اپ تیمیفی' : 'Return to Timifi'}
+          </a>
+        ) : (
+          <>
+            <p>
+              {isFa
+                ? 'برای ورود به اپ روی همین گوشی، حسابت را انتخاب کن.'
+                : 'Choose an account for Timifi on this phone.'}
+            </p>
+            <GoogleButton
+              complete={async (proof) => {
+                fail(false)
+                try {
+                  const { handoff } = await api<{ handoff: string }>('login/google', '', {
+                    ...proof,
+                    returnKey,
+                  })
+                  if (!/^[a-f0-9]{60}$/.test(handoff)) throw Error()
+                  set('timifi://google/finish#' + returnKey + '.' + handoff)
+                } catch {
+                  fail(true)
+                }
+              }}
+            />
+            {error && (
+              <p role="alert">
+                {isFa ? 'ورود کامل نشد. دوباره امتحان کن.' : 'Sign-in failed. Try again.'}
+              </p>
+            )}
+          </>
+        )}
+      </section>
+    </main>
   )
 }

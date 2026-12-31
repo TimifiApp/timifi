@@ -6,6 +6,8 @@ import { api, NetworkError, serverNow, uuid, type Job, type User } from './net'
 import { phoneBlock, passiveRead, onlyOnce, type Outcome, type PhoneBlock } from './phoneRules'
 
 type Native = {
+  screenPhoto: () => Promise<{ data: string; preview: string } | null>
+  googleSignIn: (audience: string, nonce: string) => Promise<string | null>
   run: (tool: string, input: string, allowed: boolean) => Promise<string>
   who: (ref: string) => Promise<{ name?: string; number?: string; error?: string }>
   isAssistant: () => boolean
@@ -44,6 +46,8 @@ const once = onlyOnce(
 )
 export const phone = {
   possible: !!native,
+  screenPhoto: () => native!.screenPhoto(),
+  googleSignIn: (audience: string, nonce: string) => native!.googleSignIn(audience, nonce),
   get on() {
     return !!native && !own().off
   },
@@ -55,7 +59,7 @@ export const phone = {
   offer: (me: User) => (me.phone && phone.on ? { device: own().device, tools } : undefined),
   who: (ref: string) => native!.who(ref),
   get handsFree() {
-    return !!own().handsFree
+    return own().handsFree !== false
   },
   set handsFree(value: boolean) {
     keep.write('phone', { ...own(), handsFree: value })
@@ -70,7 +74,7 @@ export const phone = {
   stopAnswer: () => native?.stopAnswer(),
   installUpdate: (code: number, sha: string, bytes: number) =>
     native!.installUpdate(code, sha, bytes),
-  canListen: () => !!native && !!own().handsFree && native.isAssistant(),
+  canListen: () => !!native && own().handsFree !== false && native.isAssistant(),
   isAssistant: () => !!native?.isAssistant(),
   openApp: (room: string) => native?.openApp(room),
   closePanel: () => native?.closePanel(),

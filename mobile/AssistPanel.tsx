@@ -1,5 +1,5 @@
 import { useTheme, themed, ThemeRoot } from './theme'
-import { tr, uiEnd } from './locale.ts'
+import { tr, isFa, uiEnd } from './locale.ts'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AccessibilityInfo,
@@ -22,6 +22,7 @@ import { useFonts, Vazirmatn_400Regular, Vazirmatn_700Bold } from '@expo-google-
 import { Accent, Brand, Look, colors, heading, primary } from './identity'
 import { Btn, Icon, Notice, T } from './kit'
 import { Cards } from './Cards'
+import { Chips } from './Attachments'
 import { Composer } from './Composer'
 import { PhoneTask } from './PhoneTask'
 import { RichText } from './RichText'
@@ -93,11 +94,13 @@ function leave(room: string) {
 }
 function Frame({
   title,
+  capture,
   room,
   energy,
   children,
 }: {
   title: string
+  capture?: () => void
   room?: string
   energy?: Animated.Value
   children: React.ReactNode
@@ -111,20 +114,11 @@ function Frame({
   const closing = useRef(false)
   const drag = useRef(new Animated.Value(0)).current
   const [reduced, setReduced] = useState(false)
-  const [opaque, setOpaque] = useState(true)
   useEffect(() => {
     let mounted = true
     const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', (on) => {
       setReduced(on)
     })
-    const contrast = AccessibilityInfo.addEventListener('highTextContrastChanged', setOpaque)
-    void (AccessibilityInfo.isHighTextContrastEnabled?.() ?? Promise.resolve(false))
-      .then((on) => {
-        if (mounted) setOpaque(on)
-      })
-      .catch(() => {
-        if (mounted) setOpaque(false)
-      })
     void AccessibilityInfo.isReduceMotionEnabled()
       .catch(() => false)
       .then((on) => {
@@ -142,7 +136,6 @@ function Frame({
     return () => {
       mounted = false
       motion.remove()
-      contrast.remove()
     }
   }, [shown])
   const close = React.useCallback(() => {
@@ -199,7 +192,7 @@ function Frame({
           styles.panel,
           {
             marginBottom: Math.max(insets.bottom, 10),
-            backgroundColor: opaque ? theme.surface : theme.glass,
+            backgroundColor: theme.surface,
             opacity: shown,
             transform: [
               {
@@ -219,7 +212,7 @@ function Frame({
           end={{ x: 0.8, y: 1 }}
           style={StyleSheet.absoluteFill}
         />
-        <View {...swipe.panHandlers}>
+        <View {...swipe.panHandlers} style={{ paddingTop: 5 }}>
           <View style={styles.handle} />
           <View style={[s.row, styles.header]}>
             <Animated.View
@@ -242,6 +235,28 @@ function Frame({
             >
               {title}
             </T>
+            {capture && (
+              <Pressable
+                onPress={capture}
+                accessibilityRole="button"
+                accessibilityLabel={isFa ? 'پیوست تصویر صفحه' : 'Share screen snapshot'}
+                style={({ pressed }) => [
+                  s.row,
+                  {
+                    gap: 5,
+                    backgroundColor: pressed ? theme.edge : theme.muted,
+                    minHeight: 36,
+                    paddingHorizontal: 11,
+                    borderRadius: 20,
+                  },
+                ]}
+              >
+                <Icon name="monitor" color={accent} size={17} />
+                <T style={{ fontSize: 12, color: theme.ink }}>
+                  {isFa ? 'تصویر صفحه' : 'Share screen'}
+                </T>
+              </Pressable>
+            )}
             {room !== undefined && (
               <Btn
                 round
@@ -271,6 +286,9 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
   const theme = useTheme()
   const { dim, s } = theme
   const styles = useStyles()
+  const [photo, attach] = useState<import('./net').Upload>()
+  const [capturing, capture] = useState(false)
+  const sharing = useRef(false)
   const [quote, select] = useState<import('./net').Quote>()
   const [me, user] = useState(known),
     [room, setRoom] = useState(uuid),
@@ -310,6 +328,28 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
   const last = jobs.at(-1)
   const working = sending || jobs.some(live)
   const busy = working || !!waiting
+  async function screenshot() {
+    if (busy || sharing.current || lock.current || !me.chat) return
+    sharing.current = true
+    capture(true)
+    fail('')
+    Keyboard.dismiss()
+    phone.stopAnswer()
+    try {
+      const result = await phone.screenPhoto()
+      if (alive.current && result) attach({ ...result, kind: 'image', name: 'screen.jpg' })
+    } catch {
+      if (alive.current)
+        fail(
+          isFa
+            ? 'گرفتن تصویر ممکن نشد. بعضی برنامه‌ها تصویر را محدود می‌کنند.'
+            : 'Unable to capture. Some apps restrict screenshots.',
+        )
+    } finally {
+      sharing.current = false
+      if (alive.current) capture(false)
+    }
+  }
   const latest = useRef({ busy, jobs })
   latest.current = { busy, jobs }
   useEffect(() => {
@@ -321,7 +361,8 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
       },
     )
     const again = onAgain(() => {
-      if (latest.current.busy) return
+      if (latest.current.busy || sharing.current) return
+      attach(undefined)
       select(undefined)
       setRoom(uuid())
       save([])
@@ -363,6 +404,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
         refused: (p, reason) => {
           drop(p.id)
           if (!alive.current) return
+          if (p.media.length) attach(p.media[0])
           fail(reason)
           if (p.input.kind === 'text') type(p.input.text)
         },
@@ -374,8 +416,16 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     if (outcome === 'storage') fail(tr('ذخیرهٔ وضعیت ارسال ممکن نشد. فضای گوشی را بررسی کن.'))
     hold(outcome === 'empty' ? null : parcel)
   }
-  async function send(value: string, voice = false) {
-    const message = value.trim()
+  async function send(value: string, voice = false, includePhoto = false) {
+    if (sharing.current || (voice && photo && !includePhoto)) {
+      if (voice) {
+        type(value)
+        speak(false)
+      }
+      return
+    }
+    const image = includePhoto ? photo : undefined
+    const message = value.trim() || (image ? tr('این پیوست‌ها رو بررسی کن.') : '')
     if (!message || lock.current || latest.current.busy) return
     phone.stopAnswer()
     lock.current = true
@@ -395,12 +445,13 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
         ...(quote && { replyTo: { id: quote.id, role: quote.role } }),
       },
       label: message,
-      media: [],
+      media: image ? [image] : [],
       created: serverNow(),
       phone: phone.offer(me),
     }
     readId.current = voice ? parcel.id : ''
     if (keep.write('outbox', [...line(), parcel])) {
+      if (image) attach(undefined)
       select(undefined)
       await push(parcel)
     } else {
@@ -495,6 +546,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
             }
           >
             {j.quote && <QuoteLine quote={j.quote} />}
+            {!!j.files?.length && <Chips files={j.files} />}
             <T style={[styles.said, messageAlign(j.input)]}>{j.input}</T>
           </ReplySwipe>
           {live(j) && (
@@ -539,7 +591,12 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
   return (
     <Look avatar={prefs?.assistantIcon || 'timifi'}>
       <Accent.Provider value={accent}>
-        <Frame title={title} room={jobs.length || waiting ? room : ''} energy={energy}>
+        <Frame
+          title={title}
+          capture={me.chat && !busy && !photo && !capturing ? () => void screenshot() : undefined}
+          room={jobs.length || waiting ? room : ''}
+          energy={energy}
+        >
           {(!!jobs.length || busy) && (
             <ScrollView
               ref={log}
@@ -594,10 +651,30 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
           )}
           {!!error && <Notice text={error} close={() => fail('')} />}
           {quote && <QuoteLine quote={quote} clear={() => select(undefined)} />}
+          {capturing && <ActivityIndicator size="small" color={accent} />}
+          {photo && (
+            <View style={[s.row, { paddingHorizontal: 6 }]}>
+              <Chips files={[photo]} remove={() => attach(undefined)} />
+              <T style={[s.sub, { flex: 1 }]}>
+                {isFa ? 'پیش‌نمایش · منتظر ارسال تو' : 'Preview · not sent'}
+              </T>
+              {!speaking && !text.trim() && (
+                <Btn
+                  round
+                  primary
+                  icon="send"
+                  disabled={busy}
+                  label={isFa ? 'ارسال تصویر' : 'Send screenshot'}
+                  go={() => void send('', false, true)}
+                />
+              )}
+            </View>
+          )}
           {speaking ? (
             <Voice
               key={turn}
               handsFree
+              holdForReview={!!photo || capturing}
               enter={prefs?.enterToSend ?? true}
               token={token}
               active={me.voice}
@@ -607,7 +684,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
               saveDraft={type}
               close={() => speak(false)}
               disabled={busy}
-              send={(v) => void send(v, true)}
+              send={(v, manual) => void send(v, true, !!manual)}
             />
           ) : (
             <Composer
@@ -624,7 +701,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
                 readId.current = ''
                 speak(true)
               }}
-              send={() => void send(text)}
+              send={() => void send(text, false, true)}
             />
           )}
         </Frame>
@@ -649,28 +726,35 @@ const useStyles = themed((theme) =>
     panel: {
       alignSelf: 'center',
       width: '100%',
-      maxWidth: 540,
+      maxWidth: 490,
       flexShrink: 1,
       borderRadius: 32,
-      borderColor: theme.rim,
+      borderColor: theme.dark ? '#53535C' : '#DEDFE8',
       borderWidth: 1,
       paddingHorizontal: 10,
-      paddingBottom: 10,
-      gap: 6,
+      paddingBottom: 8,
+      gap: 3,
       overflow: 'hidden',
       shadowColor: '#242B40',
       elevation: 5,
     },
     handle: {
       alignSelf: 'center',
-      marginTop: 7,
+      marginTop: 1,
       marginBottom: 1,
       width: 32,
       height: 4,
       borderRadius: 2,
       backgroundColor: theme.dim + '55',
     },
-    header: { gap: 5, paddingHorizontal: 3 },
-    action: { width: 44, height: 44, minHeight: 44, borderRadius: 22 },
+    header: { gap: 4, paddingHorizontal: 2 },
+    action: {
+      width: 40,
+      height: 40,
+      minHeight: 40,
+      borderRadius: 20,
+      borderWidth: 0,
+      backgroundColor: theme.muted,
+    },
   }),
 )

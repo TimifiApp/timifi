@@ -3,6 +3,7 @@ import { previous } from './progress.ts'
 import { phoneOffer, phoneResult } from './phone.ts'
 import Fastify, { type FastifyRequest } from 'fastify'
 import { devices, noteDevice } from './devices.ts'
+import { roomChoice, changeRoom, roomEdit } from './inference.ts'
 import { usageFor } from './usage.ts'
 import { uploads, prepareFiles, FileIssue } from './attachments.ts'
 import { randomInt } from 'node:crypto'
@@ -103,6 +104,7 @@ function publicJob(ctx: Ctx, j: any) {
   return {
     id: j.id,
     room: j.room,
+    ...(j.inference ? { inference: JSON.parse(j.inference) } : {}),
     ...(progress?.length ? { progress } : {}),
     ...(j.roomTitle ? { roomTitle: j.roomTitle, titleManual: j.titleManual } : {}),
     ...(j.folder ? { folder: j.folder } : {}),
@@ -214,6 +216,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
           '/v1/login/code',
           '/v1/login/google/options',
           '/v1/login/google',
+          '/v1/login/google/app',
         ].includes(path))
     const key =
       req.ip +
@@ -472,8 +475,16 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
         throw e
       }
     }
+    const inference =
+      isPersonal(ctx) && availableModels(ctx).length
+        ? JSON.stringify((await roomChoice(ctx, b.room)).effective)
+        : null
     await rows(
-      "INSERT INTO jobs(id,account,generation,room,payload,created,changed,status) VALUES(?,?,?,?,?,?,?,'queued') ON CONFLICT(id) DO NOTHING",
+      'INSERT INTO jobs(id,account,generation,room,payload,created,changed,status' +
+        (inference ? ',inference' : '') +
+        ") VALUES(?,?,?,?,?,?,?,'queued'" +
+        (inference ? ',?' : '') +
+        ') ON CONFLICT(id) DO NOTHING',
       b.id,
       ctx.name,
       ctx.generation,
@@ -481,6 +492,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
       payload,
       now,
       now,
+      ...(inference ? [inference] : []),
     )
     const job = await one(
       'SELECT * FROM jobs WHERE id=? AND account=? AND generation=?',
@@ -505,6 +517,17 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     )
     if (!result) return r.code(409).send({ error: 'نتیجه تغییر کرده است.' })
     return { seen: true }
+  })
+  app.get('/v1/rooms/:id/model', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx) || !availableModels(ctx).length) return r.code(403).send()
+    return roomChoice(ctx, idOf(req.params))
+  })
+  app.post('/v1/rooms/:id/model', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx) || !availableModels(ctx).length) return r.code(403).send()
+    const result = await changeRoom(ctx, idOf(req.params), roomEdit.parse(req.body))
+    return result || r.code(409).send({ error: 'تنظیمات گفتگو تغییر کرده است.' })
   })
   app.post('/v1/rooms/:id/folder', async (req, r) => {
     const ctx = sessions.get(req)!

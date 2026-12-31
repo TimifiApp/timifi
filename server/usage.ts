@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { invocation } from './inference.ts'
 import { rows } from './db.ts'
 
 const count = z.int().min(0).max(1_000_000_000)
@@ -7,11 +8,20 @@ const measurement = z
   .object({ input: count, output: count, cached: count.default(0), reasoning: count.default(0) })
   .refine((x) => x.cached <= x.input && x.reasoning <= x.output)
 
-export async function recordUsage(account: string, model: string, usage: unknown, created = Date.now()) {
+export async function recordUsage(
+  account: string,
+  model: string,
+  usage: unknown,
+  created = Date.now(),
+  effort?: unknown,
+) {
+  const active = invocation.getStore()
+  const tagged = active?.account === account ? active : undefined
+  const level = z.enum(['low', 'medium', 'high']).safeParse(effort).data
   const u = measurement.safeParse(usage).data
   // A missing report is different from a turn consuming zero tokens.
   await rows(
-    'INSERT INTO personal_usage(id,account,created,model,input_tokens,output_tokens,cached_tokens,reasoning_tokens) VALUES(?,?,?,?,?,?,?,?)',
+    'INSERT INTO personal_usage(id,account,created,model,input_tokens,output_tokens,cached_tokens,reasoning_tokens,effort,request_id,room,choice_source,choice_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
     randomUUID(),
     account,
     created,
@@ -20,6 +30,11 @@ export async function recordUsage(account: string, model: string, usage: unknown
     u?.output ?? null,
     u?.cached ?? null,
     u?.reasoning ?? null,
+    level ?? null,
+    tagged?.request ?? null,
+    tagged?.room ?? null,
+    tagged?.settings?.source ?? null,
+    tagged?.settings ? String(tagged.settings.revision) : null,
   )
 }
 const day = 86400000
@@ -33,7 +48,14 @@ type Counts = {
   cached: number
   reasoning: number
 }
-const empty = (): Counts => ({ calls: 0, measured: 0, input: 0, output: 0, cached: 0, reasoning: 0 })
+const empty = (): Counts => ({
+  calls: 0,
+  measured: 0,
+  input: 0,
+  output: 0,
+  cached: 0,
+  reasoning: 0,
+})
 function add(target: Counts, item: Counts) {
   target.calls += item.calls
   target.measured += item.measured
@@ -80,7 +102,11 @@ export async function usageFor(account: string, now = Date.now()) {
   const firstWeek = startOfWeek(firstDay)
   const weekly = series(firstWeek, 7 * day, 1 + (startOfWeek(today) - firstWeek) / (7 * day))
   const monthly = []
-  for (let date = startOfMonth(today); date >= startOfMonth(firstDay); date = startOfMonth(date - day))
+  for (
+    let date = startOfMonth(today);
+    date >= startOfMonth(firstDay);
+    date = startOfMonth(date - day)
+  )
     monthly.push({ date, ...empty() })
   monthly.reverse()
   let month = monthly.length - 1
@@ -105,5 +131,36 @@ export async function usageFor(account: string, now = Date.now()) {
     if (!entries.has(k)) entries.set(k, { date, model: row.group_model, ...empty() })
     add(entries.get(k)!, item)
   }
-  return { since, lifetime, today, now, entries: [...entries.values()], hourly, daily, weekly, monthly }
+  const calls = await rows(
+    `SELECT u.id,u.request_id,u.created,u.model,u.effort,u.choice_source,u.input_tokens,u.output_tokens,u.cached_tokens,u.reasoning_tokens,
+    (SELECT t.title FROM personal_rooms t JOIN jobs j ON j.room=t.room AND j.account=t.account AND j.generation=t.generation WHERE j.id=u.request_id AND j.account=u.account LIMIT 1) AS title
+    FROM personal_usage u WHERE u.account=? AND u.created<=? ORDER BY u.created DESC,u.id DESC LIMIT 50`,
+    account,
+    now,
+  )
+  const recent = calls.map((r) => ({
+    id: r.id,
+    request: r.request_id,
+    date: Number(r.created),
+    title: r.title,
+    model: r.model,
+    effort: r.effort,
+    source: r.choice_source,
+    input: r.input_tokens === null ? null : Number(r.input_tokens),
+    output: r.output_tokens === null ? null : Number(r.output_tokens),
+    cached: r.cached_tokens === null ? null : Number(r.cached_tokens),
+    reasoning: r.reasoning_tokens === null ? null : Number(r.reasoning_tokens),
+  }))
+  return {
+    recent,
+    since,
+    lifetime,
+    today,
+    now,
+    entries: [...entries.values()],
+    hourly,
+    daily,
+    weekly,
+    monthly,
+  }
 }

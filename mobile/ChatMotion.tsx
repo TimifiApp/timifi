@@ -1,6 +1,6 @@
+import { useReduced } from './PullMotion'
 import React, { useContext, useEffect, useRef, useState } from 'react'
 import {
-  AccessibilityInfo,
   Animated,
   BackHandler,
   Keyboard,
@@ -24,23 +24,6 @@ const web = Platform.OS === 'web'
 const edge = -1
 const ease = { stiffness: 310, damping: 32, mass: 0.92, useNativeDriver: !web }
 const Motion = React.createContext(false)
-function useReduced() {
-  const [reduced, change] = useState(false)
-  useEffect(() => {
-    if (web) {
-      const pref = window.matchMedia('(prefers-reduced-motion: reduce)')
-      const sync = () => change(pref.matches)
-      sync()
-      pref.addEventListener?.('change', sync)
-      return () => pref.removeEventListener?.('change', sync)
-    }
-    void AccessibilityInfo.isReduceMotionEnabled().then(change)
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', change)
-    return () => sub.remove()
-  }, [])
-  return reduced
-}
-
 type DrawerProps = {
   open: boolean
   enabled: boolean
@@ -356,9 +339,23 @@ export function AnswerBubble({ body, children }: { body: string; children: React
 export function QuoteLine({ quote, clear }: { quote: Quote; clear?: () => void }) {
   const theme = useTheme()
   const accent = useContext(Accent)
+  const reduced = useContext(Motion)
+  const scale = useRef(new Animated.Value(1)).current
+  useEffect(() => {
+    if (!clear || reduced) {
+      scale.setValue(1)
+      return
+    }
+    scale.setValue(0)
+    const enter = Animated.timing(scale, { toValue: 1, duration: 155, useNativeDriver: !web })
+    enter.start()
+    return () => enter.stop()
+  }, [quote.id, quote.role, reduced, !!clear])
   return (
-    <View
+    <Animated.View
       style={{
+        opacity: scale,
+        transform: [{ translateY: scale.interpolate({ inputRange: [0, 1], outputRange: [5, 0] }) }],
         flexDirection: uiRow,
         alignItems: 'center',
         gap: 8,
@@ -390,6 +387,6 @@ export function QuoteLine({ quote, clear }: { quote: Quote; clear?: () => void }
           <Icon name="close" size={16} color={theme.dim} />
         </Pressable>
       )}
-    </View>
+    </Animated.View>
   )
 }

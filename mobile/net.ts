@@ -86,6 +86,7 @@ export type Upload = {
 export type FileLabel = Omit<Upload, 'data'> & { size: number }
 export type Folder = 'main' | 'pinned' | 'archive'
 export type Job = {
+  inference?: { modelChoice: string; effort: string; source: 'account' | 'room'; revision: number }
   quote?: Quote
   unreadAt?: number
   folder?: Folder

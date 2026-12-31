@@ -56,6 +56,24 @@ function palette(dark: boolean) {
     borderTopColor: dark ? '#FFFFFF2C' : '#DDE2ED',
     boxShadow: dark ? 'inset 0 1px 1px #FFFFFF08' : 'inset 0 1px 1px #FFFFFFEE',
   }
+  const veil = {
+    backgroundColor: dark ? 'rgba(3,4,10,0.76)' : 'rgba(18,22,42,0.41)',
+    ...(web && { backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }),
+  }
+  const floating = {
+    borderColor: dark ? '#515159' : '#D6D8E3',
+    borderWidth: 1,
+    backgroundColor: surface,
+    ...(web
+      ? { boxShadow: dark ? '0 20px 64px #00000088' : '0 16px 52px #15193235' }
+      : {
+          shadowColor: '#000',
+          shadowOffset: { width: 0, height: 9 },
+          shadowOpacity: 0.25,
+          shadowRadius: 20,
+          elevation: 14,
+        }),
+  }
   const s = StyleSheet.create({
     row: { flexDirection: uiRow, alignItems: 'center', gap: 9 },
     btn: {
@@ -104,6 +122,7 @@ function palette(dark: boolean) {
     sub: { color: dim, fontSize: 13 },
     sep: { borderBottomWidth: 1, borderColor: edge, paddingVertical: 9 },
     sheet: {
+      ...floating,
       maxWidth: 590,
       alignSelf: 'center',
       width: '100%',
@@ -152,6 +171,8 @@ function palette(dark: boolean) {
     warning,
     onAccent,
     glass,
+    veil,
+    floating,
     rim,
     inset,
     fine,

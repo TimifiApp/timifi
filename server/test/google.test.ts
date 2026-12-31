@@ -8,10 +8,13 @@ process.env.TIMIFI_DATA = mkdtempSync(join(tmpdir(), 'timifi-google-'))
 for (const k of ['DATABASE_URL', 'TIMIFI_DB', 'TIMIFI_CONFIG', 'NODE_ENV', 'TIMIFI_BROWSER'])
   delete process.env[k]
 const { save, context } = await import('../config.ts')
-const { init, rows, closeDb } = await import('../db.ts')
+const { init, rows, closeDb, hash } = await import('../db.ts')
 const { api, pairCode } = await import('../api.ts')
 import { SignJWT, generateKeyPair } from 'jose'
 import { randomUUID } from 'node:crypto'
+test.after(async () => {
+  await closeDb()
+})
 const origin = 'https://timifi.ir'
 const clientId = '123456-timifi.apps.googleusercontent.com'
 const { publicKey, privateKey } = await generateKeyPair('RS256')
@@ -44,7 +47,6 @@ test('Google signup, repeat login, isolation and explicit owner link', async (t)
   const app = api(async () => publicKey)
   t.after(async () => {
     await app.close()
-    await closeDb()
   })
   const call = (path: string, payload?: Record<string, unknown>, auth = '') =>
     app.inject({
@@ -67,6 +69,21 @@ test('Google signup, repeat login, isolation and explicit owner link', async (t)
   const a = login.json()
   assert.equal(a.me.member, true)
   assert.equal(a.me.chat, false)
+  const verifier = 'a'.repeat(64)
+  const returned = (
+    await call('login/google', { ...(await proof('new-user')), returnKey: hash(verifier) })
+  ).json()
+  assert.equal(returned.token, undefined)
+  assert.match(returned.handoff, /^[a-f0-9]{60}$/)
+  assert.equal(
+    (await call('login/google/app', { ...returned, verifier: 'b'.repeat(64) })).statusCode,
+    403,
+  )
+  assert.equal(
+    (await call('login/google/app', { ...returned, verifier })).json().me.scope,
+    a.me.scope,
+  )
+  assert.equal((await call('login/google/app', { ...returned, verifier })).statusCode, 403)
   assert.notEqual(a.me.scope, context('owner').scope)
   assert.equal((await call('login/google', first)).statusCode, 403)
   assert.equal((await call('access/setup', {}, a.token)).statusCode, 403)
@@ -95,7 +112,7 @@ test('Google signup, repeat login, isolation and explicit owner link', async (t)
   const again = (await call('login/google', await proof('new-user'))).json()
   assert.equal(again.me.scope, a.me.scope)
   assert.equal(again.me.preferences.values.assistantTitle, 'همیار روزانه')
-  assert.equal((await call('sessions', undefined, a.token)).json().items.length, 2)
+  assert.equal((await call('sessions', undefined, a.token)).json().items.length, 3)
   assert.equal((await call('sessions', undefined, b.token)).json().items.length, 1)
   const registration = (await call('access/options', {}, b.token)).json()
   assert.ok(registration.options.user.id)
@@ -115,6 +132,43 @@ test('Google signup, repeat login, isolation and explicit owner link', async (t)
   assert.equal((await call('login/google', await proof('mine'))).json().me.scope, owner.me.scope)
   assert.equal((await call('access/google/remove', {}, owner.token)).statusCode, 200)
   assert.equal((await rows('SELECT account FROM personal_google')).length, 2)
+})
+test('Android nonces are scoped, single-use and restricted to the configured app', async (t) => {
+  const app = api(async () => publicKey)
+  t.after(async () => {
+    await app.close()
+  })
+  await init()
+  process.env.TIMIFI_GOOGLE_CLIENT_ID = clientId
+  const call = (path: string, payload: Record<string, unknown>) =>
+    app.inject({
+      method: 'POST',
+      remoteAddress: '127.0.0.2',
+      url: '/v1/' + path,
+      headers: { origin },
+      payload,
+    })
+  const android = '123456-android.apps.googleusercontent.com'
+  const native = (path: string, data: Record<string, unknown> = {}) =>
+    app.inject({
+      method: 'POST',
+      url: '/v1/login/google' + path,
+      payload: { platform: 'android', ...data },
+    })
+  delete process.env.TIMIFI_GOOGLE_ANDROID_ID
+  assert.equal((await native('/options')).statusCode, 403)
+  process.env.TIMIFI_GOOGLE_ANDROID_ID = android
+  assert.equal((await call('login/google/options', { platform: 'android' })).statusCode, 403)
+  for (const azp of [android, clientId, 'wrong']) {
+    const { challenge } = (await native('/options')).json()
+    const credential = await identity('new-user', challenge, { azp })
+    const data = { credential, challenge }
+    assert.equal((await call('login/google', data)).statusCode, 403)
+    const result = await native('', data)
+    assert.equal(result.statusCode, azp === 'wrong' ? 403 : 200)
+    assert.equal((await native('', data)).statusCode, 403)
+  }
+  delete process.env.TIMIFI_GOOGLE_ANDROID_ID
 })
 test('Google requires correct audience, issuer, nonce, freshness and verified email', async (t) => {
   process.env.TIMIFI_GOOGLE_CLIENT_ID = clientId

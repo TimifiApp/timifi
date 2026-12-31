@@ -2,9 +2,10 @@ import { UpdateCheck } from './SiteUpdate'
 import { ThreadDrawer, ReplySwipe, QuoteLine, AnswerBubble, complexText } from './ChatMotion'
 import { MaterialRoot } from './Glass'
 import { useTheme, themed, ThemeRoot } from './theme'
-import { AppearanceChoice, Language, SourceLink } from './Language'
+import { AppearanceChoice, Language } from './Language'
 import { tr, uiRow, uiEnd, uiStart } from './locale.ts'
 import { SeenReply } from './SeenReply'
+import { RoomModel } from './RoomModel'
 import { ConversationTitle } from './ConversationTitle'
 import { threadTitle } from './conversationIndex'
 import { WorkProgress } from './WorkProgress'
@@ -13,7 +14,7 @@ import { RichText, Copy, ReplyFrame } from './RichText'
 import { Chips } from './Attachments'
 import type { Upload } from './net'
 import { Composer } from './Composer'
-import { GoogleButton, type GoogleProof } from './GoogleButton'
+import { GoogleButton, GoogleReturn, type GoogleProof } from './GoogleButton'
 import { BrowserWindow } from './Browser'
 import { messageAlign } from './chatRules'
 import { languageOf } from './markdown'
@@ -71,15 +72,7 @@ import { Voice } from './Voice'
 type Saved = { user: User; jobs: Job[] }
 type Account = { token: string; user: User; jobs?: Job[] }
 type Dialog =
-  | 'voice'
-  | 'history'
-  | 'account'
-  | 'settings'
-  | 'mcp'
-  | 'pending'
-  | 'watches'
-  | 'browser'
-  | ''
+  'voice' | 'history' | 'account' | 'settings' | 'mcp' | 'pending' | 'watches' | 'browser' | ''
 const errorText = (e: unknown) =>
   e instanceof NetworkError ? e.message : tr('ارتباط با برنامه برقرار نشد. دوباره امتحان کن.')
 export default function App() {
@@ -87,7 +80,11 @@ export default function App() {
     <ThemeRoot>
       <MaterialRoot>
         <UpdateCheck />
-        <Application />
+        {personal && Platform.OS === 'web' && /^#app-google=[a-f0-9]{64}$/.test(location.hash) ? (
+          <GoogleReturn returnKey={location.hash.slice(12)} />
+        ) : (
+          <Application />
+        )}
       </MaterialRoot>
     </ThemeRoot>
   )
@@ -120,7 +117,11 @@ function Application() {
         else if (token) setAuth({ token, user: await api<User>('me', token) })
       } else {
         const result = google
-          ? await api<LoginResult>('login/google', '', google)
+          ? await api<LoginResult>(
+              'handoff' in google ? 'login/google/app' : 'login/google',
+              '',
+              google,
+            )
           : passkey
             ? await signInKey()
             : pin.length === 8
@@ -223,7 +224,6 @@ function Application() {
                   >
                     <AppearanceChoice compact />
                     <Language compact />
-                    {!customer && <SourceLink />}
                   </View>
                   {personal && !busy && !recovery && (
                     <GoogleButton complete={(proof) => enter(false, false, proof)} />
@@ -1140,6 +1140,17 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                     editable={
                       !voice &&
                       items.some((j) => !['sending', 'waiting', 'refused'].includes(j.status))
+                    }
+                    model={
+                      me.modelChoices?.length && !voice ? (
+                        <RoomModel
+                          key={room}
+                          room={room}
+                          models={me.modelChoices}
+                          token={token}
+                          revision={prefs?.revision ?? 0}
+                        />
+                      ) : undefined
                     }
                     rename={renameRoom}
                   />

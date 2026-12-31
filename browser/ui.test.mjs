@@ -72,7 +72,23 @@ for (const width of [390, 1240]) {
         0, 0, 0, 0, 0, 0, 33, 70, 286, 440, 250, 171, 189, 431, 312, 164, 516, 334, 0, 0, 0, 0, 0,
         0,
       ]
+      const models = new Map()
       const usage = {
+        recent: [
+          {
+            id: 'recent',
+            request: 'demo',
+            title: 'نمونهٔ گزارش مصرف',
+            date: today + 3600000,
+            model: 'gpt-6.2-sol',
+            effort: 'medium',
+            source: 'room',
+            input: 136,
+            output: 42,
+            cached: 20,
+            reasoning: 3,
+          },
+        ],
         today,
         now: today + 17.7 * 3600000,
         since: today - 6 * 86400000,
@@ -194,6 +210,26 @@ for (const width of [390, 1240]) {
           delete j.unreadAt
           events.push('seen')
           return r.fulfill({ json: { seen: true } })
+        }
+        if (path === 'v1/login/google' && r.request().postDataJSON().returnKey === 'b'.repeat(64))
+          return r.fulfill({ json: { handoff: 'a'.repeat(60) } })
+        if (path.startsWith('v1/rooms/') && path.endsWith('/model')) {
+          const value = models.get(path) ?? { choice: null, revision: 0 }
+          if (r.request().method() === 'POST') {
+            const { choice, revision } = r.request().postDataJSON()
+            assert.equal(revision, value.revision)
+            Object.assign(value, { choice, revision: revision + 1 })
+            models.set(path, value)
+          }
+          return r.fulfill({
+            json: {
+              ...value,
+              base: {
+                modelChoice: me.preferences.values.modelChoice ?? 'gpt-6.2-sol',
+                effort: me.preferences.values.effort ?? 'medium',
+              },
+            },
+          })
         }
         if (path === 'v1/preferences') {
           const p = r.request().postDataJSON()
@@ -409,7 +445,25 @@ for (const width of [390, 1240]) {
       try {
         await page.goto('https://ui.invalid/personal/')
         const pin = page.getByLabel('کد ورود', { exact: true })
+        const swipe = async (from, to, y, dy = 0) => {
+          const session = await ctx.newCDPSession(page)
+          const touch = (type, x) =>
+            session.send('Input.dispatchTouchEvent', {
+              type,
+              touchPoints:
+                type === 'touchEnd' ? [] : [{ x: dy ? from : x, y: dy ? y + x - from : y }],
+            })
+          try {
+            await touch('touchStart', from)
+            for (let i = 1; i <= 9; i++) await touch('touchMove', from + ((to - from) * i) / 9)
+            await touch('touchEnd', to)
+          } finally {
+            await session.detach()
+          }
+        }
         await pin.waitFor()
+        await page.getByText('Test Google').waitFor()
+        assert.equal(await page.getByText(/کد منبع در گیت‌هاب|Source on GitHub/).count(), 0)
         assert.equal(
           await page.locator('html').evaluate((el) => el.style.colorScheme),
           process.env.TIMIFI_TEST_DARK ? 'dark' : 'light',
@@ -476,6 +530,8 @@ for (const width of [390, 1240]) {
         await page.getByRole('button', { name: 'مصرف · Usage', exact: true }).click()
         await page.getByText('۱۱٬۷۹۴', { exact: true }).first().waitFor()
         await shot('usage')
+        await page.getByText('نمونهٔ گزارش مصرف').click()
+        await shot('calls')
         await choose('امروز')
         await page.getByText('ساعتی', { exact: true }).waitFor()
         await shot('hourly')
@@ -501,6 +557,16 @@ for (const width of [390, 1240]) {
         await page.getByText('مدت نگهداری برای ذخیره‌های بعدی تغییر کرد.').waitFor()
         assert.equal(me.preferences.values.browserDays, '1')
         await shot('sites')
+        if (width < 850) await page.getByLabel('برگشت', { exact: true }).click()
+        await page.getByRole('button', { name: 'درباره', exact: true }).click()
+        await page.getByText('بررسی به‌روزرسانی', { exact: true }).click()
+        await page.getByText('آخرین نسخه را داری.').waitFor()
+        await shot('about')
+        if (width < 850) {
+          const b = await page.getByText('درباره', { exact: true }).last().boundingBox()
+          await swipe(245, 85, b.y + b.height / 2)
+          await page.getByRole('button', { name: 'درباره', exact: true }).waitFor()
+        }
         await page.getByLabel('بستن تنظیمات', { exact: true }).click()
         await page.getByLabel('متن پیام', { exact: true }).waitFor()
         const ready = page.getByRole('button', { name: /شیراز، نتیجهٔ جدید/ })
@@ -514,22 +580,32 @@ for (const width of [390, 1240]) {
         await page.getByRole('button', { name: 'گفتگوی تازه', exact: true }).click()
         await ready.waitFor({ state: 'hidden' })
         await shot('chat')
-        const history = () => page.getByRole('button', { name: 'گفتگوهای اخیر', exact: true })
-        const swipe = async (from, to, y) => {
-          const session = await ctx.newCDPSession(page)
-          const touch = (type, x) =>
-            session.send('Input.dispatchTouchEvent', {
-              type,
-              touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
-            })
-          try {
-            await touch('touchStart', from)
-            for (let i = 1; i <= 9; i++) await touch('touchMove', from + ((to - from) * i) / 9)
-            await touch('touchEnd', to)
-          } finally {
-            await session.detach()
-          }
+        const openChoice = () => page.getByLabel('مدل این گفتگو', { exact: true }).click()
+        const chooseModel = (name) => page.getByRole('radio', { name, exact: true })
+        const saveChoice = async () => {
+          const btn = page.getByLabel('ذخیره مدل گفتگو', { exact: true })
+          await btn.click()
+          await btn.waitFor({ state: 'hidden' })
         }
+        await openChoice()
+        await chooseModel('Terra 6.1').click()
+        await chooseModel('تلاش گفتگو، زیاد').click()
+        await saveChoice()
+        await openChoice()
+        await chooseModel('Terra 6.1').waitFor()
+        for (const name of ['Terra 6.1', 'تلاش گفتگو، زیاد'])
+          assert.equal(await chooseModel(name).getAttribute('aria-checked'), 'true')
+        await shot('choice')
+        await chooseModel('پیش‌فرض حساب').click()
+        await saveChoice()
+        if (width < 580) {
+          await openChoice()
+          await chooseModel('پیش‌فرض حساب').waitFor()
+          const b = await page.getByText('مدل این گفتگو', { exact: true }).last().boundingBox()
+          await swipe(150, 275, b.y + b.height / 2, 125)
+          await chooseModel('پیش‌فرض حساب').waitFor({ state: 'hidden' })
+        }
+        const history = () => page.getByRole('button', { name: 'گفتگوهای اخیر', exact: true })
         if (width < 980) {
           await swipe(22, width - 45, 290)
           await page.getByLabel('بستن فهرست', { exact: true }).waitFor({ timeout: 3500 })
@@ -854,6 +930,14 @@ for (const width of [390, 1240]) {
         await other.getByText('Test Google').click()
         await other.getByLabel('نام دستیار', { exact: true }).waitFor()
         await other.getByLabel('عنوان دستیار', { exact: true }).waitFor()
+        await other.goto('https://ui.invalid/personal/?app#app-google=' + 'b'.repeat(64))
+        await other.getByText('Test Google').click()
+        const back = other.getByRole('link', { name: 'بازگشت به اپ تیمیفی' })
+        await back.waitFor()
+        assert.equal(
+          await back.getAttribute('href'),
+          'timifi://google/finish#' + 'b'.repeat(64) + '.' + 'a'.repeat(60),
+        )
         await other.close()
         assert.deepEqual(errors, [])
       } catch (e) {

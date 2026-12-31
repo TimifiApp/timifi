@@ -1,9 +1,11 @@
+import { usePull } from './PullMotion'
 import { Glass } from './Glass'
 import { useTheme } from './theme'
 import { tr, uiDir, uiAlign } from './locale.ts'
 import React from 'react'
 import {
   Pressable,
+  Animated,
   StyleSheet,
   Text,
   View,
@@ -229,15 +231,16 @@ export function Sheet({
   children: React.ReactNode
   centered?: boolean
 }) {
-  const { s } = useTheme()
+  const { s, veil } = useTheme()
   const insets = useSafeAreaInsets()
+  const drag = usePull(centered ? undefined : close, 'down')
   return (
-    <Modal transparent animationType="fade" onRequestClose={close}>
+    <Modal transparent animationType={drag.reduced ? 'none' : 'fade'} onRequestClose={close}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{
           flex: 1,
-          backgroundColor: '#15163746',
+          ...veil,
           justifyContent: centered ? 'center' : 'flex-end',
           direction: 'ltr',
         }}
@@ -247,23 +250,39 @@ export function Sheet({
           style={StyleSheet.absoluteFill}
           onPress={close}
         />
-        <View
+        <Animated.View
           style={[
             s.sheet,
+            { transform: drag.transform },
             centered && { borderRadius: 22, maxWidth: 460 },
             { paddingBottom: Math.max(insets.bottom, 18) },
           ]}
         >
-          <View style={[s.row, { justifyContent: 'space-between', marginBottom: 12 }]}>
-            <T bold style={{ fontSize: 17 }}>
-              {title}
-            </T>
-            <Btn round icon="close" label={tr('بستن')} go={close} />
+          <View {...drag.handlers} style={drag.touch}>
+            {!centered && (
+              <View
+                style={{
+                  alignSelf: 'center',
+                  width: 34,
+                  height: 4,
+                  borderRadius: 2,
+                  marginTop: -9,
+                  marginBottom: 6,
+                  backgroundColor: '#88889865',
+                }}
+              />
+            )}
+            <View style={[s.row, { justifyContent: 'space-between', marginBottom: 12 }]}>
+              <T bold style={{ fontSize: 17 }}>
+                {title}
+              </T>
+              <Btn round icon="close" label={tr('بستن')} go={close} />
+            </View>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12 }}>
             {children}
           </ScrollView>
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   )

@@ -473,7 +473,7 @@ export function BrowserWindow({
           justifyContent: 'center',
           paddingTop: wide ? 0 : insets.top,
           paddingBottom: keyboard + (wide ? 0 : insets.bottom),
-          backgroundColor: wide ? '#13162D64' : theme.surface,
+          ...(wide ? theme.veil : { backgroundColor: theme.surface }),
         }}
       >
         <Pressable
@@ -487,6 +487,7 @@ export function BrowserWindow({
             height: shellH,
             maxHeight: '100%',
             backgroundColor: theme.surface,
+            ...(wide && theme.floating),
             borderRadius: wide ? 20 : 0,
             overflow: 'hidden',
           }}

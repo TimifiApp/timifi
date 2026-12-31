@@ -11,6 +11,8 @@ const {
 const fs = require('node:fs')
 const path = require('node:path')
 const permissions = [
+  'android.permission.FOREGROUND_SERVICE',
+  'android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION',
   'android.permission.READ_CONTACTS',
   'android.permission.READ_CALENDAR',
   'android.permission.READ_CALL_LOG',
@@ -54,7 +56,8 @@ class AssistActivity : ReactActivity() {
   // The panel belongs to one moment. A clock app that only passes by does not close it.
   override fun onStop() {
     super.onStop()
-    if (!isChangingConfigurations) handler.postDelayed(close, 1500)
+    // The system screen-sharing picker may cover the panel while consent is pending.
+    if (!isChangingConfigurations && window.attributes.alpha != 0f) handler.postDelayed(close, 1500)
   }
 
   override fun onDestroy() {
@@ -105,6 +108,17 @@ module.exports = (config) => {
   config = withAndroidManifest(config, (c) => {
     const { manifest } = c.modResults
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(c.modResults)
+    const capture = 'ir.timifi.phone.ScreenPhoto'
+    app.service = [
+      ...(app.service || []).filter((s) => s.$['android:name'] !== capture),
+      {
+        $: {
+          'android:name': capture,
+          'android:exported': 'false',
+          'android:foregroundServiceType': 'mediaProjection',
+        },
+      },
+    ]
     app.activity = (app.activity || []).filter((a) => a.$['android:name'] !== '.AssistActivity')
     app.activity.push({
       $: {

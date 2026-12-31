@@ -10,7 +10,9 @@ export function ConversationTitle({
   title,
   editable,
   rename,
+  model,
 }: {
+  model?: React.ReactNode
   title: string
   editable: boolean
   rename: (title: string) => Promise<void>
@@ -40,48 +42,51 @@ export function ConversationTitle({
     }
   }
   return (
-    <View style={{ flex: 1, minWidth: 0 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={tr('ویرایش عنوان گفتگو')}
-        disabled={!editable}
-        onPress={() => {
-          Keyboard.dismiss()
-          fail(false)
-          edit(title.slice(0, 72))
-        }}
-        {...(Platform.OS === 'web' ? { title } : {})}
-        style={(v) => [
-          s.row,
-          {
-            minHeight: 44,
-            alignSelf: narrow ? 'flex-start' : uiEnd,
-            maxWidth: '100%',
-            gap: narrow ? 5 : 7,
-            borderRadius: 22,
-            borderWidth: 1,
-            borderColor: theme.edge,
-            paddingHorizontal: narrow ? 10 : 13,
-            backgroundColor:
-              v.pressed || (v as { hovered?: boolean }).hovered ? accent + '0C' : 'transparent',
-          },
-        ]}
-      >
-        <Glass radius={21} />
-        {width >= 350 && (
-          <View pointerEvents="none" style={{ zIndex: 1 }}>
-            <Hero size={21} />
-          </View>
-        )}
-        <T
-          bold
-          numberOfLines={1}
-          style={{ flexShrink: 1, fontSize: narrow ? 15 : 16, lineHeight: narrow ? 21 : 26 }}
+    <View style={{ flex: 1, minWidth: 0, alignItems: narrow ? 'flex-start' : uiEnd }}>
+      <View style={[s.row, { maxWidth: '100%', gap: 1 }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={tr('ویرایش عنوان گفتگو')}
+          disabled={!editable}
+          onPress={() => {
+            Keyboard.dismiss()
+            fail(false)
+            edit(title.slice(0, 72))
+          }}
+          {...(Platform.OS === 'web' ? { title } : {})}
+          style={(v) => [
+            s.row,
+            {
+              minHeight: 44,
+              flexShrink: 1,
+              maxWidth: '100%',
+              gap: narrow ? 5 : 7,
+              borderRadius: 22,
+              borderWidth: 1,
+              borderColor: theme.edge,
+              paddingHorizontal: narrow ? 10 : 13,
+              backgroundColor:
+                v.pressed || (v as { hovered?: boolean }).hovered ? accent + '0C' : 'transparent',
+            },
+          ]}
         >
-          {title}
-        </T>
-        {editable && !narrow && <Icon name="pencil" size={14} color={dim} />}
-      </Pressable>
+          <Glass radius={21} />
+          {width >= 350 && !(model && width < 430) && (
+            <View pointerEvents="none" style={{ zIndex: 1 }}>
+              <Hero size={21} />
+            </View>
+          )}
+          <T
+            bold
+            numberOfLines={1}
+            style={{ flexShrink: 1, fontSize: narrow ? 15 : 16, lineHeight: narrow ? 21 : 26 }}
+          >
+            {title}
+          </T>
+          {editable && !narrow && <Icon name="pencil" size={14} color={dim} />}
+        </Pressable>
+        {model}
+      </View>
       {draft !== null && (
         <Sheet centered={!narrow} title={tr('عنوان گفتگو')} close={close}>
           <View style={[s.row, { gap: 8 }]}>

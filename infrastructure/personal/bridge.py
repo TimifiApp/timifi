@@ -16,7 +16,7 @@ HOME = '/var/lib/timifi-codex'
 CLI = '/opt/timifi/codex/bin/codex'
 ENV = dict(HOME=HOME, CODEX_HOME=HOME+'/.codex', LANG='C.UTF-8',
            PATH='/opt/timifi/node/bin:/usr/local/bin:/usr/bin:/bin')
-OPTIONS = ["exec","--model","gpt-6.2-sol","--ephemeral","--ignore-user-config","--ignore-rules","--skip-git-repo-check","--sandbox","read-only","--web-search","disabled","--no-subagents","--no-read-memories","--disable","shell_tool","--disable","unified_exec","--disable","shell_snapshot","--disable","apps","--disable","plugins","--disable","view_image","--disable","image_generation","--color","never","--effort","low"]
+OPTIONS = ["exec","--model","gpt-6.2-sol","--ephemeral","--ignore-user-config","--ignore-rules","--skip-git-repo-check","--sandbox","read-only","--web-search","disabled","--no-subagents","--no-read-memories","--disable","shell_tool","--disable","unified_exec","--disable","shell_snapshot","--disable","apps","--disable","plugins","--disable","view_image","--disable","image_generation","--color","never","--effort","medium"]
 LABELS = {'assistantName': 'تیمیفی', 'assistantTitle': 'دستیار شخصی'}
 FIELDS = {
     'assistantIcon': ['timifi', 'robot', 'orbit', 'spark', 'pixel', 'echo', 'nova', 'pilot'],

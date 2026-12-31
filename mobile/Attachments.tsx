@@ -341,7 +341,9 @@ export function AttachMenu({
           <View
             style={{
               flex: 1,
-              backgroundColor: mobile ? '#19213A45' : 'transparent',
+              ...(mobile
+                ? theme.veil
+                : { backgroundColor: theme.dark ? '#03040A70' : '#12162A20' }),
               direction: 'ltr',
             }}
           >
@@ -355,9 +357,7 @@ export function AttachMenu({
                 shadow,
                 {
                   position: 'absolute',
-                  backgroundColor: theme.surface,
-                  borderColor: edge,
-                  borderWidth: 1,
+                  ...theme.floating,
                   borderRadius: 23,
                   padding: 10,
                   maxHeight: height - 16,

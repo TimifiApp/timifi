@@ -1,5 +1,5 @@
 import { useTheme } from './theme'
-import { tr, uiLocale, uiAlign } from './locale.ts'
+import { tr, uiLocale, uiAlign, isFa } from './locale.ts'
 import React, { useState, useEffect, useContext } from 'react'
 import { View, Pressable, ActivityIndicator, Platform } from 'react-native'
 import { Accent } from './identity'
@@ -15,7 +15,21 @@ type Counts = {
   reasoning: number
 }
 type Bin = Counts & { date: number }
+type Call = {
+  id: string
+  request: string | null
+  title: string | null
+  date: number
+  model: string
+  effort: 'low' | 'medium' | 'high' | null
+  source: string | null
+  input: number | null
+  output: number | null
+  cached: number | null
+  reasoning: number | null
+}
 type Report = {
+  recent?: Call[]
   now: number
   hourly: Bin[]
   daily: Bin[]
@@ -343,6 +357,108 @@ function Chart({
     </View>
   )
 }
+function RecentCalls({ items }: { items: Call[] }) {
+  const { s, ui, dim } = useTheme()
+  const [detail, open] = useState('')
+  const [limit, more] = useState(5)
+  const levels = isFa
+    ? { low: 'کم', medium: 'متوسط', high: 'زیاد' }
+    : { low: 'Low', medium: 'Medium', high: 'High' }
+  if (!items.length) return null
+  return (
+    <View style={{ gap: 9 }}>
+      <T bold style={ui.title}>
+        {isFa ? 'آخرین فراخوانی‌ها' : 'Recent calls'}
+      </T>
+      <Surface>
+        {items.slice(0, limit).map((item) => {
+          const selected = detail === item.id
+          const time = new Date(item.date).toLocaleString(uiLocale, {
+            timeZone: 'Asia/Tehran',
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })
+          const effort = item.effort
+            ? levels[item.effort]
+            : isFa
+              ? 'تلاش ثبت نشده'
+              : 'Effort unknown'
+          const total =
+            item.input === null || item.output === null ? '—' : format(item.input + item.output)
+          return (
+            <Pressable
+              key={item.id}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: selected }}
+              onPress={() => open(selected ? '' : item.id)}
+              style={{ paddingVertical: 11, paddingHorizontal: 14, gap: 4 }}
+            >
+              <View style={s.row}>
+                <T style={{ flex: 1, fontSize: 13, writingDirection: 'ltr', textAlign: uiAlign }}>
+                  {item.model}
+                </T>
+                <T style={{ fontSize: 12, color: dim }}>{effort}</T>
+                <T bold style={{ fontSize: 13 }}>
+                  {total}
+                </T>
+              </View>
+              <View style={s.row}>
+                <T numberOfLines={1} style={[ui.hint, { flex: 1 }]}>
+                  {item.title || item.request?.slice(0, 8) || '—'}
+                </T>
+                <T style={ui.hint}>{time}</T>
+              </View>
+              {selected && (
+                <>
+                  <T style={ui.hint}>
+                    {item.input === null
+                      ? isFa
+                        ? 'تعداد توکن گزارش نشد.'
+                        : 'Tokens unavailable.'
+                      : [
+                          isFa ? 'ورودی' : 'Input',
+                          format(item.input),
+                          isFa ? '· خروجی' : '· Output',
+                          format(item.output ?? 0),
+                          isFa ? '· کش' : '· Cached',
+                          format(item.cached ?? 0),
+                          isFa ? '· استدلال' : '· Reasoning',
+                          format(item.reasoning ?? 0),
+                        ].join(' ')}
+                  </T>
+                  {!!item.source && (
+                    <T style={ui.hint}>
+                      {item.source === 'room'
+                        ? isFa
+                          ? 'انتخاب گفتگو'
+                          : 'Chat override'
+                        : isFa
+                          ? 'پیش‌فرض حساب'
+                          : 'Account default'}{' '}
+                      · {item.request?.slice(0, 8)}
+                    </T>
+                  )}
+                </>
+              )}
+            </Pressable>
+          )
+        })}
+      </Surface>
+      {limit < items.length && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => more((n) => n + 10)}
+          style={{ alignSelf: 'center', padding: 10 }}
+        >
+          <T style={ui.hint}>{isFa ? 'نمایش بیشتر' : 'Show more'}</T>
+        </Pressable>
+      )}
+    </View>
+  )
+}
 export function Usage({
   token,
   back,
@@ -457,6 +573,10 @@ export function Usage({
           })}
         </View>
       )}
+      <RecentCalls
+        key={period}
+        items={(report.recent ?? []).filter((item) => period === 'all' || item.date >= first)}
+      />
       <T style={ui.hint}>{tr('زمان تهران · کش و استدلال در جمع دوباره حساب نمی‌شوند.')}</T>
       {report.since !== null && (
         <T style={ui.hint}>
