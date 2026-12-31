@@ -18,6 +18,8 @@ import android.os.SystemClock
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import android.util.Base64
 import android.view.WindowManager
 import expo.modules.kotlin.Promise
@@ -42,6 +44,13 @@ class ScreenPhoto : Service() {
   companion object {
     private val main = Handler(Looper.getMainLooper())
     private var pending: Pending? = null
+
+    // The panel is fully transparent while the picture is taken, and Android may never give
+    // window focus to an invisible window. The activity state says the same without that.
+    private fun shown(host: Activity?, state: Lifecycle.State = Lifecycle.State.STARTED) =
+      host != null && !host.isFinishing && !host.isDestroyed &&
+        (host as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(state) == true
+
     private fun finish(p: Pending, photo: Map<String, String>? = null, error: Boolean = false, code: String = "SCREEN") {
       if (pending !== p) return
       pending = null
@@ -62,7 +71,7 @@ class ScreenPhoto : Service() {
     fun ask(host: Activity?, promise: Promise) {
       main.post {
         if (host == null || host.javaClass.simpleName != "AssistActivity" ||
-          host.isFinishing || host.isDestroyed || !host.hasWindowFocus() || pending != null) {
+          !shown(host, Lifecycle.State.RESUMED) || pending != null) {
           promise.reject("SCREEN_FOCUS", "Panel unavailable", null)
           return@post
         }
@@ -94,18 +103,18 @@ class ScreenPhoto : Service() {
         return
       }
       p.granted = true
-      val deadline = SystemClock.uptimeMillis() + 4000
-      // The result often arrives before window focus. Never capture behind
-      // another activity, and do not silently discard a slow transition.
+      val granted = SystemClock.uptimeMillis()
+      // The result often arrives before the panel is back. Wait for it, and after a moment
+      // accept a panel that is on the screen but still in transition. Never capture without it.
       fun start() {
         if (pending !== p) return
         val host = p.owner.get()
         val now = SystemClock.uptimeMillis()
-        if (host == null || host.isFinishing || host.isDestroyed || now >= deadline) {
+        if (host == null || host.isFinishing || host.isDestroyed || now >= granted + 4000) {
           finish(p, error = true, code = "SCREEN_FOCUS")
           return
         }
-        if (!host.hasWindowFocus()) {
+        if (!shown(host, if (now < granted + 1500) Lifecycle.State.RESUMED else Lifecycle.State.STARTED)) {
           main.postAtTime({ start() }, p, now + 100)
           return
         }
@@ -170,7 +179,7 @@ class ScreenPhoto : Service() {
         .setContentText(label).setOngoing(true).build()
       if (Build.VERSION.SDK_INT >= 29) startForeground(28413, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
       else startForeground(28413, notice)
-      check(p.owner.get()?.hasWindowFocus() == true && pending === p)
+      check(shown(p.owner.get()) && pending === p)
       val data = requireNotNull(intent.getParcelableExtra<Intent>("permission"))
       val screen = requireNotNull(getSystemService(MediaProjectionManager::class.java)
         .getMediaProjection(Activity.RESULT_OK, data))
@@ -191,7 +200,7 @@ class ScreenPhoto : Service() {
       input.setOnImageAvailableListener({ source ->
         if (reader !== source) return@setOnImageAvailableListener
         try {
-          check(p.owner.get()?.hasWindowFocus() == true && pending === p)
+          check(shown(p.owner.get()) && pending === p)
           val picture = source.acquireLatestImage()?.use { frame ->
             val plane = frame.planes[0]
             check(plane.pixelStride == 4)
