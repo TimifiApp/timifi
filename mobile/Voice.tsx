@@ -108,6 +108,9 @@ function Wave({
       {...(Platform.OS === 'web' && seek
         ? {
             tabIndex: 0,
+            'aria-valuemin': 0,
+            'aria-valuemax': 100,
+            'aria-valuenow': Math.round(100 * (scrub ?? progress)),
             onKeyDown: (
               e: Parameters<NonNullable<React.ComponentProps<typeof View>['onKeyDown']>>[0],
             ) => {

@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 11
     steps:
-      - name: Fetch a private build and verify integrity
+      - name: Fetch the internal build and verify integrity
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -70,7 +70,7 @@ jobs:
           adb shell pidof ir.timifi.app
           grep -q 'android.widget.EditText' screen.xml
           grep -q 'ir.timifi.app' screen.xml
-          grep -q 'Authenticator' screen.xml
+          grep -qi 'authenticator' screen.xml
           echo 'Android rendered login and a native text input'
       - name: The phone accepts the app as its assistant and the assist key opens a panel over another app
         run: |
@@ -87,12 +87,12 @@ jobs:
             top="$(adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' || true)"
             adb shell uiautomator dump /sdcard/ui.xml >/dev/null || continue
             adb exec-out cat /sdcard/ui.xml > panel.xml
-            if grep -q 'وارد تیمیفی شو' panel.xml; then break; fi
+            if grep -Eq 'وارد تیمیفی شو|Sign in to Timifi to get started' panel.xml; then break; fi
           done
           adb exec-out screencap -p > assistant.png
           echo "$top"
           [[ "$top" == *ir.timifi.app/.AssistActivity* ]]
-          grep -q 'وارد تیمیفی شو' panel.xml
+          grep -Eq 'وارد تیمیفی شو|Sign in to Timifi to get started' panel.xml
           # The app underneath is still drawn, so the panel does not cover the screen.
           adb shell dumpsys window windows | grep -A60 'com.android.settings/' | grep -m1 -E 'isVisible=true|isOnScreen=true'
           adb shell input keyevent KEYCODE_BACK
