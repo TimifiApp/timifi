@@ -66,6 +66,30 @@
     input {
       direction: ltr;
     }
+    input[dir='rtl'] {
+      direction: rtl;
+    }
+    input[type='color'] {
+      width: 58px;
+      height: 42px;
+      padding: 4px;
+    }
+    textarea.short {
+      font: inherit;
+      direction: rtl;
+      min-height: 96px;
+    }
+    fieldset {
+      border: 1px solid #edf0eb;
+      border-radius: 12px;
+      margin: 14px 0;
+      padding: 8px 14px 14px;
+    }
+    #orgLogo {
+      height: 42px;
+      max-width: 120px;
+      object-fit: contain;
+    }
     button {
       cursor: pointer;
       color: white;
@@ -155,16 +179,58 @@
         <img id="qr" hidden alt="اتصال Expo Go" /><br /><bdi id="address"></bdi>
       </div>
     </section>
+    <section>
+      <h2>سازمان</h2>
+      <p>
+        نام، ظاهر و اجازه‌ها از همین‌جا به اپ می‌رسند و به نسخهٔ تازهٔ اپ نیاز ندارند. کاربر فقط
+        گزینه‌هایی را می‌بیند که اینجا باز کنی.
+      </p>
+      <div class="row">
+        <label>سازمان<select id="org"></select></label
+        ><label>شناسه<input id="orgId" placeholder="clinic" /></label
+        ><label>نام<input dir="rtl" id="orgName" maxlength="60" /></label
+        ><label>رنگ<input type="color" id="orgColor" /></label
+        ><label>لوگو (PNG تا ۴۵ کیلوبایت)<input type="file" id="orgFile" accept="image/png" /></label
+        ><img id="orgLogo" alt="لوگو" hidden /><button id="orgLogoOff" class="alt" hidden>حذف لوگو</button>
+      </div>
+      <div class="row">
+        <label class="grow">متن خوش‌آمد<input dir="rtl" style="width: 100%" id="orgWelcome" maxlength="120" /></label
+        ><label class="grow"
+          >راهنمای کادر پیام<input dir="rtl" style="width: 100%" id="orgHint" maxlength="80"
+        /></label>
+      </div>
+      <fieldset>
+        <legend>انتخاب سازمان، و گزینه‌هایی که کاربر اجازهٔ تغییرشان را دارد</legend>
+        <div class="row" id="orgChoices"></div>
+      </fieldset>
+      <label><input type="checkbox" id="orgWeb" /> جست‌وجوی اینترنت و خواندن صفحه‌های عمومی</label>
+      <p id="orgWebState"></p>
+      <button id="orgApply">درج یا ویرایش سازمان</button>
+    </section>
+    <section>
+      <h2>دستیار</h2>
+      <p>
+        نقش، لحن و قاعده‌های کار را به زبان ساده بنویس. میان‌برها، فهرست‌ها و فرم‌ها در تنظیمات کامل و
+        بخش <bdi>shortcuts</bdi> همین پروفایل‌اند.
+      </p>
+      <div class="row">
+        <label>پروفایل<select id="guide"></select></label
+        ><label>شناسه<input id="guideId" placeholder="reception" /></label
+        ><label>عنوان<input dir="rtl" id="guideLabel" /></label>
+      </div>
+      <textarea class="short" id="guideText" aria-label="دستورالعمل دستیار"></textarea>
+      <button id="guideApply">درج یا ویرایش دستیار</button>
+    </section>
     <details>
       <summary>ویرایش حساب انتخابی یا ساخت حساب</summary>
       <p>
-        برای هر کاربر یک شناسهٔ مجزا بساز. اتصال‌های هر فروشگاه باید کلید و مجوز مخصوص همان فروشگاه را
+        برای هر کاربر یک شناسهٔ مجزا بساز. اتصال‌های هر سازمان باید کلید و مجوز مخصوص همان سازمان را
         داشته باشند.
       </p>
       <div class="row">
         <label>شناسهٔ حساب<input id="login" placeholder="seller_2" /></label
-        ><label>شناسهٔ فروشگاه<input id="tenant" placeholder="timifi" /></label>
-        <label>نام نمایشی<input dir="rtl" style="direction: rtl" id="store" /></label>
+        ><label>سازمان<select id="tenant"></select></label>
+        <label>نام کاربر<input dir="rtl" id="person" /></label>
         <label>دستیار<select id="assistant"></select></label><label>نقش<select id="role"></select></label
         ><label>اشتراک<select id="plan"></select></label>
         <label><input id="enabled" type="checkbox" /> فعال</label
@@ -199,12 +265,12 @@
     <section>
       <h2>اتصال MCP</h2>
       <p>
-        فقط سرویس مورد اعتماد با دسترسی محدود به همین فروشگاه. نوع عملیات و قرارداد را بررسی کن. ابزار
+        فقط سرویس مورد اعتماد با دسترسی محدود به همین سازمان. نوع عملیات و قرارداد را بررسی کن. ابزار
         جدید به صورت پیش‌فرض بسته است.
       </p>
       <div class="row">
         <label>نام اتصال<input id="conn" placeholder="repairs" /></label
-        ><label>شناسهٔ فروشگاه<input id="shop" value="timifi" /></label
+        ><label>سازمان<select id="owner"></select></label
         ><label>Streamable HTTP<input id="endpoint" placeholder="https://service.example/mcp" /></label
         ><label>متغیر کلید<input id="mkey" placeholder="TIMIFI_KEY_MCP" /></label
         ><button id="inspect">کشف ابزارها</button>
@@ -214,6 +280,26 @@
         برای ابزارهای اختصاصی، در بخش پایین قابلیت مربوط را در نقش و طرح اشتراک هم فعال کن. ثبت اتصال به
         پروفایل انتخابی بالا اعمال می‌شود.
       </p>
+    </section>
+    <section>
+      <h2>سرویس جست‌وجوی اینترنت</h2>
+      <p>
+        بین سازمان‌ها مشترک است و فقط برای سازمانی کار می‌کند که در فرم بالا روشن شده باشد. متن جست‌وجو
+        برای همین سرویس فرستاده می‌شود. نام متغیر کلید را بنویس، نه خود کلید.
+      </p>
+      <div class="row">
+        <label
+          >سرویس<select id="wkind">
+            <option value="">غیرفعال</option>
+            <option value="searxng">SearXNG</option>
+            <option value="brave">Brave</option>
+            <option value="tavily">Tavily</option>
+          </select></label
+        ><label>نشانی (فقط SearXNG)<input id="wurl" placeholder="https://search.example" /></label
+        ><label>متغیر کلید<input id="wkey" placeholder="TIMIFI_KEY_SEARCH" /></label
+        ><label><input id="wbrowser" type="checkbox" /> مرورگر برای صفحه‌های پویا</label
+        ><button id="webApply">اعمال</button>
+      </div>
     </section>
     <details>
       <summary>حساب‌ها، نقش‌ها، اشتراک‌ها و تنظیمات کامل</summary>
@@ -271,21 +357,165 @@
         ['role', Object.keys(s.roles)],
         ['profile', Object.keys(s.profiles)],
         ['existing', ['', ...Object.keys(s.models)]],
+        ['tenant', Object.keys(s.organizations)],
+        ['owner', Object.keys(s.organizations)],
+        ['org', ['', ...Object.keys(s.organizations)]],
+        ['guide', ['', ...Object.keys(s.profiles)]],
       ]) {
         const prev = v(id)
-        el(id).replaceChildren(...keys.map((i) => new Option(i || 'غیرفعال', i)))
+        el(id).replaceChildren(...keys.map((i) => new Option(i || (id === 'existing' ? 'غیرفعال' : 'تازه'), i)))
         if (keys.includes(prev)) el(id).value = prev
       }
+      if (!started) {
+        el('org').selectedIndex = Math.min(1, el('org').options.length - 1)
+        el('guide').selectedIndex = Math.min(1, el('guide').options.length - 1)
+        started = true
+      }
+      loadOrganization()
+      loadGuide()
+      el('wkind').value = s.web?.search?.kind || ''
+      el('wurl').value = s.web?.search?.url || ''
+      el('wkey').value = s.web?.search?.key || ''
+      el('wbrowser').checked = !!s.web?.browser
       loadAccount()
       statusInfo()
     }
+    let started = false,
+      logo
+    const word = /^[a-z][a-z0-9_]{0,29}$/
+    const choices = {
+      accent: ['رنگ', { brand: 'رنگ سازمان', iris: 'بنفش', blue: 'آبی', jade: 'یشمی', rose: 'صورتی', graphite: 'ذغالی' }],
+      fontSize: ['اندازهٔ نوشته', { medium: 'معمولی', small: 'کوچک', large: 'بزرگ' }],
+      tone: ['لحن', { friendly: 'صمیمی', formal: 'رسمی' }],
+      replyStyle: ['طول پاسخ', { balanced: 'متعادل', concise: 'کوتاه', detailed: 'مفصل' }],
+      language: ['زبان پاسخ', { auto: 'خودکار', fa: 'فارسی', en: 'انگلیسی' }],
+      context: ['سابقهٔ گفتگو', { true: 'استفاده شود', false: 'استفاده نشود' }],
+      enterToSend: ['ارسال با Enter', { true: 'روشن', false: 'خاموش' }],
+    }
+    for (const [key, [title, options]] of Object.entries(choices)) {
+      const box = document.createElement('div'),
+        name = document.createElement('label'),
+        select = document.createElement('select'),
+        open = document.createElement('label'),
+        check = document.createElement('input')
+      select.id = 'pick_' + key
+      select.append(...Object.entries(options).map(([v, t]) => new Option(t, v)))
+      name.append(title, document.createElement('br'), select)
+      check.type = 'checkbox'
+      check.id = 'open_' + key
+      open.append(check, ' کاربر عوض کند')
+      box.append(name, open)
+      el('orgChoices').append(box)
+    }
+    function showLogo(data) {
+      logo = data
+      el('orgLogo').hidden = el('orgLogoOff').hidden = !data
+      if (data) el('orgLogo').src = data
+      el('orgFile').value = ''
+    }
+    function loadOrganization() {
+      const s = config(),
+        o = s.organizations[v('org')] || {}
+      el('orgId').value = v('org')
+      el('orgId').disabled = !!v('org')
+      el('orgName').value = o.name || ''
+      el('orgColor').value = o.color || '#335c81'
+      el('orgWelcome').value = o.welcome || ''
+      el('orgHint').value = o.placeholder || ''
+      el('orgWeb').checked = !!o.web
+      el('orgWebState').textContent = s.web ? '' : 'سرویس جست‌وجو هنوز تنظیم نشده است. بخش پایین را ببین.'
+      for (const [key, [, options]] of Object.entries(choices)) {
+        el('pick_' + key).value = String(o.defaults?.[key] ?? Object.keys(options)[0])
+        el('open_' + key).checked = !!o.personalize?.includes(key)
+      }
+      showLogo(o.logo)
+    }
+    el('org').onchange = loadOrganization
+    el('orgLogoOff').onclick = () => showLogo()
+    el('orgFile').onchange = () => {
+      const file = el('orgFile').files[0]
+      if (!file) return
+      if (file.type !== 'image/png' || file.size > 46000) {
+        el('orgFile').value = ''
+        return say('یک PNG کوچک‌تر از ۴۵ کیلوبایت انتخاب کن.')
+      }
+      const reader = new FileReader()
+      reader.onload = () => showLogo(reader.result)
+      reader.readAsDataURL(file)
+    }
+    click('orgApply', () => {
+      const s = config(),
+        id = v('org') || v('orgId')
+      if (!word.test(id) || !v('orgName')) throw Error('شناسهٔ انگلیسی و نام سازمان لازم است.')
+      if (!v('org') && s.organizations[id]) throw Error('این شناسه قبلاً استفاده شده است.')
+      const keys = Object.keys(choices)
+      s.organizations[id] = {
+        name: v('orgName'),
+        color: v('orgColor'),
+        logo,
+        welcome: v('orgWelcome') || undefined,
+        placeholder: v('orgHint') || undefined,
+        web: el('orgWeb').checked,
+        // Only what differs from the product is stored.
+        defaults: Object.fromEntries(
+          keys
+            .filter((k) => v('pick_' + k) !== Object.keys(choices[k][1])[0])
+            .map((k) => [k, ['true', 'false'].includes(v('pick_' + k)) ? v('pick_' + k) === 'true' : v('pick_' + k)]),
+        ),
+        personalize: keys.filter((k) => el('open_' + k).checked),
+      }
+      pending(s)
+      el('org').value = id
+      loadOrganization()
+    })
+    function loadGuide() {
+      const p = config().profiles[v('guide')] || {}
+      el('guideId').value = v('guide')
+      el('guideId').disabled = !!v('guide')
+      el('guideLabel').value = p.label || ''
+      el('guideText').value = p.instruction || ''
+    }
+    el('guide').onchange = loadGuide
+    click('guideApply', () => {
+      const s = config(),
+        id = v('guide') || v('guideId')
+      if (!word.test(id) || !v('guideLabel')) throw Error('شناسهٔ انگلیسی و عنوان دستیار لازم است.')
+      if (!v('guide') && s.profiles[id]) throw Error('این شناسه قبلاً استفاده شده است.')
+      s.profiles[id] = {
+        chat: null,
+        speech: null,
+        servers: [],
+        shortcuts: [],
+        ...s.profiles[id],
+        label: v('guideLabel'),
+        instruction: v('guideText'),
+      }
+      pending(s)
+      el('guide').value = id
+      loadGuide()
+    })
+    click('webApply', () => {
+      const s = config(),
+        kind = v('wkind'),
+        browser = el('wbrowser').checked
+      if (kind === 'searxng' && !v('wurl')) throw Error('نشانی SearXNG لازم است.')
+      if (kind && kind !== 'searxng' && !v('wkey')) throw Error('نام متغیر کلید لازم است.')
+      s.web = kind || browser ? { browser } : undefined
+      if (kind)
+        s.web.search = {
+          kind,
+          url: (kind === 'searxng' && v('wurl')) || undefined,
+          key: v('wkey') || undefined,
+        }
+      pending(s)
+    })
     function loadAccount() {
       const c = config(),
         a = c.accounts[v('account')]
       if (!a) return
       el('login').value = v('account')
-      el('tenant').value = a.shop
-      el('store').value = a.store
+      el('tenant').value = a.organization
+      el('person').value = a.name
       el('role').value = a.role
       el('assistant').value = a.profile
       el('plan').value = a.plan
@@ -298,7 +528,7 @@
       el('current').textContent = p
         ? 'گفتگو · ' + (p.chat || 'غیرفعال') + '     |     گفتار · ' + (p.speech || 'غیرفعال')
         : ''
-      el('who').textContent = a ? [a.store, a.profile, a.role, a.plan].join(' · ') : ''
+      el('who').textContent = a ? [s.organizations[a.organization].name, a.name, a.profile, a.role, a.plan].join(' · ') : ''
     }
     el('profile').onchange = statusInfo
     el('account').onchange = () => {
@@ -310,14 +540,14 @@
     click('userApply', () => {
       const s = config(),
         id = v('login')
-      if (!/^[a-z][a-z0-9_]{0,29}$/.test(id) || !v('tenant') || !v('store'))
-        throw Error('شناسهٔ انگلیسی حساب، شناسهٔ فروشگاه و نام نمایشی را وارد کن.')
-      if (s.accounts[id] && s.accounts[id].shop !== v('tenant'))
-        throw Error('برای فروشگاه دیگر یک شناسهٔ حساب تازه بساز.')
+      if (!/^[a-z][a-z0-9_]{0,29}$/.test(id) || !v('tenant') || !v('person'))
+        throw Error('شناسهٔ انگلیسی حساب، سازمان و نام کاربر را وارد کن.')
+      if (s.accounts[id] && s.accounts[id].organization !== v('tenant'))
+        throw Error('برای سازمان دیگر یک شناسهٔ حساب تازه بساز.')
       if (s.accounts[id] && id !== v('account')) throw Error('برای ویرایش ابتدا آن حساب را انتخاب کن.')
       s.accounts[id] = {
-        shop: v('tenant'),
-        store: v('store'),
+        organization: v('tenant'),
+        name: v('person'),
         profile: v('assistant'),
         plan: v('plan'),
         role: v('role'),
@@ -360,8 +590,8 @@
     })
     click('inspect', async () => {
       const name = v('conn'),
-        link = { url: v('endpoint'), shop: v('shop'), key: v('mkey') || undefined, tools: {} }
-      if (!/^[a-z][a-z0-9_]{0,29}$/.test(name) || name === 'sample')
+        link = { url: v('endpoint'), organization: v('owner'), key: v('mkey') || undefined, tools: {} }
+      if (!/^[a-z][a-z0-9_]{0,29}$/.test(name) || /^sample(_|$)/.test(name))
         throw Error('یک نام انگلیسی جدید انتخاب کن.')
       const area = el('toolList')
       area.replaceChildren()

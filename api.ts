@@ -1,4 +1,10 @@
-import Fastify from 'fastify'
+import { withTitles, rename, fileRoom } from './rooms.ts'
+import { previous } from './progress.ts'
+import { phoneOffer, phoneResult } from './phone.ts'
+import Fastify, { type FastifyRequest } from 'fastify'
+import { devices, noteDevice } from './devices.ts'
+import { usageFor } from './usage.ts'
+import { uploads, prepareFiles, FileIssue } from './attachments.ts'
 import { randomInt } from 'node:crypto'
 import { z } from 'zod'
 import { init, hash, one, rows, token } from './db.ts'
@@ -6,10 +12,37 @@ import { context, load, type Ctx } from './config.ts'
 import { input, label, transcribe } from './agent.ts'
 import { admin } from './admin.ts'
 import { warmSpeech, shutdownSpeech } from './localSpeech.ts'
-const turn = z.object({ id: z.uuid(), room: z.uuid(), input })
+import { isPersonal } from './personal.ts'
+import { browser, manual, enabled, explanation, requestedSites, startReading } from './browser.ts'
+import { personalLogin } from './login.ts'
+import { listWatches, editWatch, personalHistory } from './watches.ts'
+import { pushPublicKey, setPush } from './push.ts'
+import { editLink, registry, visible, problem, hasCredential } from './personalLinks.ts'
+import {
+  settingsFor,
+  update,
+  change,
+  organizationSettings,
+  changeOrganizationSettings,
+} from './preferences.ts'
+import { actionOf } from './views.ts'
+async function meFor(ctx: Ctx) {
+  if (isPersonal(ctx)) return { ...ctx.me, phone: true, preferences: await settingsFor(ctx.name) }
+  if (!ctx.organization) return ctx.me
+  const { own, ...settings } = await organizationSettings(ctx)
+  return { ...ctx.me, settings }
+}
+const turn = z.object({
+  id: z.uuid(),
+  room: z.uuid(),
+  input,
+  attachments: uploads.optional(),
+  phone: phoneOffer.optional(),
+})
 const idOf = (o: unknown) => z.object({ id: z.uuid() }).parse(o).id
 const ttl = 86400000 * 7
 export async function pairCode(name: string) {
+  if (process.env.TIMIFI_ENV === 'personal' && name !== 'owner') throw Error('DENIED')
   context(name)
   const pin = String(randomInt(10000000, 100000000))
   const expires = Date.now() + 600000
@@ -17,21 +50,117 @@ export async function pairCode(name: string) {
   await rows('INSERT INTO codes(digest,account,expires) VALUES(?,?,?)', hash(pin), name, expires)
   return { pin, expires }
 }
+function decisionVersion(j: any) {
+  if (j.status !== 'review' || !j.pending) return 1
+  const key = JSON.parse(j.pending).key
+  return key?.startsWith('web.') ||
+    key === 'mcp.call' ||
+    key === 'mcp.watch' ||
+    key === 'mcp.search' ||
+    key === 'phone.run'
+    ? Number(j.until_at)
+    : 1
+}
+// Nothing has been handed to a tool or a page yet, only the model is answering.
+const thinking = (j: any) => (j.status === 'running' || j.status === 'queued') && !j.pending
+function runningTool(j: any, kind = 'web.resume') {
+  return (
+    (j.status === 'running' || j.status === 'queued') &&
+    j.pending &&
+    JSON.parse(j.pending).key === kind
+  )
+}
+async function singleJob(ctx: Ctx, j: any) {
+  return publicJob(ctx, isPersonal(ctx) ? (await withTitles(ctx, [j]))[0] : j)
+}
 function publicJob(ctx: Ctx, j: any) {
+  const { phone, ...payload } = JSON.parse(j.payload)
+  const stored = JSON.parse(j.output || 'null')
+  const progress = stored?.progress
+  if (stored) delete stored.progress
+  const output = ['running', 'writing', 'approved', 'queued'].includes(j.status) ? null : stored
+  // Old receipts advertised every integration as an unfinished task.
+  if (output) delete output.watchable
+  for (const b of output?.blocks ?? []) if (b.type === 'mcpReceipt') delete b.evidence
+  // Upgrade old browser buttons at read time without changing the stored conversation.
+  if (
+    enabled(ctx) &&
+    j.status === 'done' &&
+    output?.browserOpen &&
+    !output.browserTarget &&
+    payload.kind === 'text'
+  ) {
+    const sites = requestedSites(payload.text)
+    if (sites.length === 1) output.browserTarget = sites[0]
+  }
   return {
     id: j.id,
     room: j.room,
+    ...(progress?.length ? { progress } : {}),
+    ...(j.roomTitle ? { roomTitle: j.roomTitle, titleManual: j.titleManual } : {}),
+    ...(j.folder ? { folder: j.folder } : {}),
+    ...(Number(j.unread) === 1 && ['done', 'failed'].includes(j.status)
+      ? { unreadAt: Number(j.changed) }
+      : {}),
     status: j.status,
+    ...(runningTool(j) ? { browsing: true } : {}),
+    ...(runningTool(j, 'mcp.resume') ? { usingTools: true } : {}),
+    ...(thinking(j) ? { answering: true } : {}),
+    // Not offered when a change may already have happened.
+    ...(j.status === 'failed' && output?.retry !== false && !payload.files
+      ? { retry: payload }
+      : {}),
     created: Number(j.created),
-    input: label(ctx, JSON.parse(j.payload)),
-    output: ['running', 'writing', 'approved', 'queued'].includes(j.status)
-      ? null
-      : JSON.parse(j.output || 'null'),
+    ...(['done', 'failed', 'expired', 'cancelled'].includes(j.status)
+      ? { completedAt: Number(j.changed) }
+      : {}),
+    input: label(ctx, payload),
+    ...(payload.files ? { files: payload.files } : {}),
+    output,
     until: Number(j.until_at) || null,
-    version: 1,
+    version: decisionVersion(j),
   }
 }
-export function api() {
+// Sharing a page can restart only the last explicit read request in this room.
+// The grant is private to the new share. A previous write is never replayed.
+export async function continueShared(
+  ctx: Ctx,
+  room: string,
+  id: string,
+  page: { id: string; grant?: string; origin: string },
+) {
+  if (!enabled(ctx) || !page.grant || !page.origin) return
+  const last = await one(
+    'SELECT id,status,output FROM jobs WHERE account=? AND generation=? AND room=? ORDER BY created DESC,id DESC LIMIT 1',
+    ctx.name,
+    ctx.generation,
+    room,
+  )
+  if (last?.id !== id || last.status !== 'done' || !last.output) return
+  const output = JSON.parse(last.output)
+  if (
+    !output?.browserWait ||
+    (output.browserTarget && new URL(output.browserTarget).origin !== page.origin)
+  )
+    return
+  const pending = JSON.stringify({ key: 'web.resume', args: { trail: startReading(page) } })
+  const j = await one(
+    "UPDATE jobs SET status='queued',unread=0,pending=?,changed=?,until_at=NULL,output=? WHERE account=? AND generation=? AND room=? AND id=? AND status='done' AND output=? AND id=(SELECT id FROM jobs WHERE account=? AND generation=? AND room=? ORDER BY created DESC,id DESC LIMIT 1) RETURNING *",
+    pending,
+    Date.now(),
+    JSON.stringify({ progress: previous(last.output) }),
+    ctx.name,
+    ctx.generation,
+    room,
+    id,
+    last.output,
+    ctx.name,
+    ctx.generation,
+    room,
+  )
+  return j ? singleJob(ctx, j) : undefined
+}
+export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
   const app = Fastify({
     logger: false,
     bodyLimit: 100000,
@@ -54,10 +183,13 @@ export function api() {
   app.addHook('onRequest', async (req, r) => {
     r.header('cache-control', 'no-store')
     const path = req.url.split('?')[0]
-    // Only the development web app is allowed to use browser CORS.
+    // The isolated personal service is mounted under both first-party hosts.
     const origin = req.headers.origin
     if (origin) {
-      const allowed = ['http://localhost:8081', 'http://127.0.0.1:8081', process.env.WEB_ORIGIN]
+      const allowed = [process.env.WEB_ORIGIN]
+      if (process.env.NODE_ENV !== 'production')
+        allowed.push('http://localhost:8081', 'http://127.0.0.1:8081')
+      if (process.env.TIMIFI_ENV === 'personal') allowed.push('https://timifi.ir')
       if (!allowed.includes(origin)) return r.code(403).send()
       r.header('Access-Control-Allow-Origin', origin)
         .header('Access-Control-Allow-Headers', 'Authorization, Content-Type')
@@ -65,8 +197,25 @@ export function api() {
     }
     if (req.method === 'OPTIONS') return r.code(204).send()
     if (path === '/health') return
-    const isLogin = path === '/v1/pair'
-    const key = req.ip + (isLogin ? '/login' : '')
+    const isLogin =
+      path === '/v1/pair' ||
+      (process.env.TIMIFI_ENV === 'personal' &&
+        [
+          '/v1/login/options',
+          '/v1/login/passkey',
+          '/v1/login/code',
+          '/v1/login/google/options',
+          '/v1/login/google',
+        ].includes(path))
+    const key =
+      req.ip +
+      (isLogin
+        ? path.startsWith('/v1/login/google')
+          ? path
+          : path === '/v1/login/options' || path === '/v1/login/passkey'
+            ? '/passkey'
+            : '/login'
+        : '')
     const time = Date.now()
     if (limits.size > 5000) for (const [k, v] of limits) if (v.at < time) limits.delete(k)
     const rate = limits.get(key)
@@ -77,10 +226,19 @@ export function api() {
     const secret = req.headers.authorization?.match(/^Bearer ([a-f0-9]{60})$/)?.[1]
     const row =
       secret &&
-      (await one('SELECT account FROM sessions WHERE digest=? AND expires>?', hash(secret), time))
+      (await one(
+        process.env.TIMIFI_ENV === 'personal'
+          ? 'SELECT s.account,d.seen FROM sessions s LEFT JOIN personal_devices d ON d.digest=s.digest WHERE s.digest=? AND s.expires>?'
+          : 'SELECT account FROM sessions WHERE digest=? AND expires>?',
+        hash(secret),
+        time,
+      ))
     if (row) {
       try {
-        sessions.set(req, context(row.account))
+        const ctx = context(row.account)
+        sessions.set(req, ctx)
+        if (isPersonal(ctx) && (!row.seen || Number(row.seen) < time - 60000))
+          await noteDevice(req, hash(secret!), time).catch(() => {})
         return
       } catch {}
     }
@@ -90,6 +248,32 @@ export function api() {
     await one('SELECT 1 AS ready')
     return { ok: true }
   })
+  async function issue(ctx: Ctx, req: FastifyRequest) {
+    const secret = token()
+    await rows(
+      'INSERT INTO sessions(digest,account,expires) VALUES(?,?,?)',
+      hash(secret),
+      ctx.name,
+      Date.now() + ttl,
+    )
+    if (isPersonal(ctx)) {
+      await noteDevice(req, hash(secret), Date.now())
+      await rows(
+        'DELETE FROM personal_devices WHERE digest IN (SELECT digest FROM sessions WHERE account=? AND expires<=?)',
+        ctx.name,
+        Date.now(),
+      )
+    }
+    return { token: secret, me: await meFor(ctx) }
+  }
+  if (process.env.TIMIFI_ENV === 'personal') personalLogin(app, sessions, issue, ttl, googleKeys)
+  if (process.env.TIMIFI_ENV === 'personal') devices(app, sessions, ttl)
+  if (process.env.TIMIFI_ENV === 'personal')
+    app.get('/v1/usage', async (req, r) => {
+      const ctx = sessions.get(req)!
+      if (!isPersonal(ctx)) return r.code(403).send()
+      return usageFor(ctx.name)
+    })
   app.post('/v1/pair', async (req, r) => {
     const { pin } = z.object({ pin: z.string().regex(/^\d{8}$/) }).parse(req.body)
     const row = await one(
@@ -98,32 +282,116 @@ export function api() {
       Date.now(),
     )
     if (!row) return r.code(401).send({ error: 'کد نادرست یا منقضی است.' })
-    const ctx = context(row.account),
-      secret = token()
-    await rows(
-      'INSERT INTO sessions(digest,account,expires) VALUES(?,?,?)',
-      hash(secret),
-      ctx.name,
-      Date.now() + ttl,
-    )
-    return { token: secret, me: ctx.me }
+    return issue(context(row.account), req)
+  })
+  app.post('/v1/browser', { bodyLimit: 9000 }, async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!enabled(ctx)) return r.code(403).send({ error: 'مرورگر برای این حساب فعال نیست.' })
+    const data = manual.parse(req.body)
+    try {
+      const command =
+        data.op === 'share' && data.remember
+          ? { ...data, days: Number((await settingsFor(ctx.name)).values.browserDays) }
+          : data
+      const result = await browser(ctx, command, hash(req.headers.authorization!.slice(7)))
+      if (data.op !== 'share') return result
+      const { grant, ...info } = result
+      if (!data.resumeJob) return info
+      const resumed = await continueShared(ctx, data.room, data.resumeJob, result)
+      return { ...info, resumed }
+    } catch (e) {
+      return r.code(409).send({ error: explanation(e) })
+    }
   })
   app.post('/v1/logout', async (req) => {
+    const ctx = sessions.get(req)!
+    if (enabled(ctx))
+      void browser(ctx, { op: 'logout' }, hash(req.headers.authorization!.slice(7))).catch(() => {})
+    if (isPersonal(sessions.get(req)!))
+      await setPush(sessions.get(req)!, hash(req.headers.authorization!.slice(7)), { sub: null })
     await rows('DELETE FROM sessions WHERE digest=?', hash(req.headers.authorization!.slice(7)))
     return { ok: true }
   })
   app.addHook('onClose', async () => shutdownSpeech())
+  app.get('/v1/watches', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    return {
+      items: await listWatches(ctx),
+      key: pushPublicKey(),
+      subscribed: !!(await one(
+        'SELECT id FROM push_devices WHERE session=?',
+        hash(req.headers.authorization!.slice(7)),
+      )),
+    }
+  })
+  app.post('/v1/watches', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    const { id, action } = z
+      .strictObject({ id: z.uuid(), action: z.enum(['cancel', 'seen']) })
+      .parse(req.body)
+    await editWatch(ctx, id, action)
+    return { ok: true }
+  })
+  app.post('/v1/push', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    await setPush(ctx, hash(req.headers.authorization!.slice(7)), req.body)
+    return { ok: true }
+  })
   app.get('/v1/me', (req) => {
     const ctx = sessions.get(req)!
     if (ctx.speech?.baseUrl === 'local:nava') warmSpeech()
-    return ctx.me
+    return meFor(ctx)
+  })
+  app.post('/v1/preferences', async (req, r) => {
+    const ctx = sessions.get(req)!
+    let saved
+    if (isPersonal(ctx)) saved = await change(ctx.name, update.parse(req.body))
+    else
+      try {
+        if (!ctx.organization) throw Error('DENIED')
+        saved = await changeOrganizationSettings(ctx, req.body)
+      } catch (e) {
+        if (!(e instanceof Error) || e.message !== 'DENIED') throw e
+        return r.code(403).send({ error: 'سازمانت تغییر این گزینه را باز نکرده است.' })
+      }
+    if (!saved) return r.code(409).send({ error: 'تنظیمات تغییر کرده. دوباره انتخاب کن.' })
+    return saved
+  })
+  app.get('/v1/mcp', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    return visible(await registry(ctx))
+  })
+  // A complete selection can contain up to 150 ASCII tool names of 128 characters.
+  app.post('/v1/mcp', { bodyLimit: 24000 }, async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    try {
+      return await editLink(ctx, req.body)
+    } catch (e) {
+      if (e instanceof z.ZodError)
+        return r.code(400).send({
+          error:
+            (req.body as { action?: string } | null)?.action === 'bulk'
+              ? 'فهرست ابزارها یا دسترسی انتخاب‌شده معتبر نیست.'
+              : 'نام، آدرس یا کلید اتصال معتبر نیست.',
+        })
+      return r
+        .code(e instanceof Error && e.message === 'MCP_CONFLICT' ? 409 : 422)
+        .send({ error: problem(e) })
+    }
   })
   app.post('/v1/transcribe', { bodyLimit: 8000000 }, async (req, r) => {
     const ctx = sessions.get(req)!
     if (!ctx.speech) return r.code(403).send({ error: 'گفتار برای این حساب فعال نیست.' })
     if (!Buffer.isBuffer(req.body) || !req.body.length) return r.code(400).send()
     try {
-      return { text: await transcribe(ctx.speech, req.body, req.headers['content-type']!.split(';')[0]) }
+      return {
+        text: await transcribe(ctx.speech, req.body, req.headers['content-type']!.split(';')[0]),
+      }
     } catch (err) {
       const reason = err instanceof Error ? err.message : ''
       if (reason === 'NO_SPEECH') return r.code(422).send({ error: 'صدایی نشنیدم. دوباره ضبط کن.' })
@@ -134,17 +402,42 @@ export function api() {
       return r.code(502).send({ error: 'صدا تبدیل نشد. دوباره تلاش کن.' })
     }
   })
-  app.post('/v1/jobs', async (req, r) => {
+  app.post('/v1/jobs', { bodyLimit: 6000000 }, async (req, r) => {
     const ctx = sessions.get(req)!,
       b = turn.parse(req.body),
       i = b.input
+    if (ctx.member && !ctx.chat)
+      return r.code(403).send({ error: 'مدل گفتگو هنوز برای این حساب فعال نشده است.' })
+    if (isPersonal(ctx) && i.kind === 'text' && hasCredential(i.text))
+      return r
+        .code(400)
+        .send({ error: 'کلید را در پیام ننویس. از تنظیمات، اتصال‌های MCP را باز کن.' })
     if (
       (i.kind === 'shortcut' && !ctx.shortcuts.some((x) => x.id === i.key)) ||
-      (i.kind === 'order' && !ctx.caps.includes('order'))
+      (i.kind === 'action' && !actionOf(ctx, i.key))
     )
       return r.code(403).send({ error: 'این گزینه فعال نیست.' })
-    const now = Date.now(),
-      payload = JSON.stringify(i)
+    const now = Date.now()
+    const phone = isPersonal(ctx) && b.phone ? { phone: b.phone } : {}
+    let payload = JSON.stringify({ ...i, ...phone })
+    if (b.attachments) {
+      if (!isPersonal(ctx) || i.kind !== 'text' || !ctx.chat) return r.code(403).send()
+      try {
+        const { files, body, digest } = await prepareFiles(b.attachments)
+        payload = JSON.stringify({ ...i, files, digest, ...phone })
+        await rows(
+          'INSERT INTO personal_files(account,job,digest,body,created) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING',
+          ctx.name,
+          b.id,
+          digest,
+          body,
+          now,
+        )
+      } catch (e) {
+        if (e instanceof FileIssue) return r.code(422).send({ error: e.message })
+        throw e
+      }
+    }
     await rows(
       "INSERT INTO jobs(id,account,generation,room,payload,created,changed,status) VALUES(?,?,?,?,?,?,?,'queued') ON CONFLICT(id) DO NOTHING",
       b.id,
@@ -163,10 +456,67 @@ export function api() {
     )
     if (!job || job.payload !== payload || job.room !== b.room)
       return r.code(409).send({ error: 'شناسه یا دسترسی تغییر کرده است.' })
-    return publicJob(ctx, job)
+    return singleJob(ctx, job)
+  })
+  app.post('/v1/jobs/:id/seen', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    const { unreadAt } = z.strictObject({ unreadAt: z.int().positive() }).parse(req.body)
+    const result = await one(
+      "UPDATE jobs SET unread=0 WHERE id=? AND account=? AND generation=? AND changed=? AND status IN ('done','failed') RETURNING id",
+      idOf(req.params),
+      ctx.name,
+      ctx.generation,
+      unreadAt,
+    )
+    if (!result) return r.code(409).send({ error: 'نتیجه تغییر کرده است.' })
+    return { seen: true }
+  })
+  app.post('/v1/rooms/:id/folder', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    const { folder } = z
+      .strictObject({ folder: z.enum(['main', 'archive', 'pinned']) })
+      .parse(req.body)
+    const result = await fileRoom(ctx, idOf(req.params), folder)
+    if (!result) return r.code(404).send({ error: 'گفتگو پیدا نشد.' })
+    return result
+  })
+  app.post('/v1/rooms/:id/title', async (req, r) => {
+    const ctx = sessions.get(req)!
+    if (!isPersonal(ctx)) return r.code(403).send()
+    const { title } = z
+      .strictObject({
+        title: z
+          .string()
+          .trim()
+          .min(1)
+          .max(72)
+          .regex(/^[^\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+$/),
+      })
+      .parse(req.body)
+    const item = await rename(ctx, idOf(req.params), title)
+    if (!item) return r.code(404).send({ error: 'گفتگو پیدا نشد.' })
+    return { roomTitle: item.title, titleManual: true }
   })
   app.get('/v1/jobs', async (req) => {
     const ctx = sessions.get(req)!
+    if (isPersonal(ctx) && 'before' in (req.query as object)) {
+      const { before, cursor } = z
+        .object({ before: z.coerce.number().int().positive(), cursor: z.string().min(1).max(100) })
+        .parse(req.query)
+      const older = await rows(
+        'SELECT * FROM jobs WHERE account=? AND generation=? AND (created<? OR (created=? AND id<?)) ORDER BY created DESC,id DESC LIMIT 80',
+        ctx.name,
+        ctx.generation,
+        before,
+        before,
+        cursor,
+      )
+      return (await withTitles(ctx, older)).map((j) => publicJob(ctx, j))
+    }
+    if (isPersonal(ctx))
+      return (await withTitles(ctx, await personalHistory(ctx))).map((j) => publicJob(ctx, j))
     return (
       await rows(
         'SELECT * FROM jobs WHERE account=? AND generation=? ORDER BY created DESC LIMIT 80',
@@ -184,29 +534,120 @@ export function api() {
       idOf(req.params),
     )
     if (!j) return r.code(404).send({ error: 'درخواست پیدا نشد یا دسترسی تغییر کرده است.' })
-    return publicJob(ctx, j)
+    return singleJob(ctx, j)
+  })
+  for (const web of [true, false])
+    app.post('/v1/jobs/:id/' + (web ? 'stop-browser' : 'stop-tools'), async (req, r) => {
+      const ctx = sessions.get(req)!,
+        id = idOf(req.params)
+      if (web && !isPersonal(ctx)) return r.code(403).send()
+      const prior = await one(
+        'SELECT status,pending,output FROM jobs WHERE account=? AND generation=? AND id=?',
+        ctx.name,
+        ctx.generation,
+        id,
+      )
+      const early = !web && !!prior && thinking(prior)
+      if (!prior || !(early || runningTool(prior, web ? 'web.resume' : 'mcp.resume')))
+        return r.code(409).send({ error: 'بررسی در حال اجرا نیست.' })
+      const job = await one(
+        "UPDATE jobs SET status='cancelled',changed=?,output=?,pending=NULL,until_at=NULL WHERE id=? AND account=? AND generation=? AND status IN ('queued','running') AND COALESCE(pending,'')=? RETURNING *",
+        Date.now(),
+        JSON.stringify({
+          progress: previous(prior.output),
+          text: web
+            ? 'بررسی مرورگر متوقف شد.'
+            : early && !previous(prior.output).length
+              ? 'پاسخ متوقف شد.'
+              : 'ادامهٔ بررسی ابزارها متوقف شد. کارهای انجام‌شده لغو نمی‌شوند.',
+          blocks: [],
+        }),
+        id,
+        ctx.name,
+        ctx.generation,
+        prior.pending || '',
+      )
+      if (!job) return r.code(409).send({ error: 'وضعیت بررسی تغییر کرد.' })
+      return singleJob(ctx, job)
+    })
+  // The phone did what was asked, or could not. The answer goes on from its result.
+  app.post('/v1/jobs/:id/phone', async (req, r) => {
+    const ctx = sessions.get(req)!,
+      id = idOf(req.params)
+    if (!isPersonal(ctx)) return r.code(403).send()
+    const { device, version, ok, result } = phoneResult.parse(req.body)
+    const now = Date.now()
+    const prior = await one(
+      "SELECT status,pending,until_at,output FROM jobs WHERE id=? AND status='review' AND account=? AND generation=?",
+      id,
+      ctx.name,
+      ctx.generation,
+    )
+    const pending = prior && JSON.parse(prior.pending)
+    if (
+      pending?.key !== 'phone.run' ||
+      pending.args.device !== device ||
+      decisionVersion(prior) !== version
+    )
+      return r.code(409).send({ error: 'این درخواست تغییر کرده است. دوباره بررسی کن.' })
+    const { trace, title } = pending.args
+    trace.receipts.push({
+      service: 'گوشی',
+      tool: title,
+      result: hasCredential(result) ? 'محتوای محرمانه نمایش داده نشد.' : result,
+    })
+    trace.source = 'phone'
+    trace.mayHaveWritten = true
+    const progress = previous(prior.output)
+    if (progress.length) progress.at(-1)!.result = ok ? 'روی گوشی انجام شد.' : 'روی گوشی انجام نشد.'
+    const j = await one(
+      "UPDATE jobs SET status='queued',changed=?,output=?,pending=?,until_at=NULL WHERE id=? AND status='review' AND until_at>? AND until_at=? AND account=? AND generation=? RETURNING *",
+      now,
+      JSON.stringify({ progress }),
+      JSON.stringify({ key: 'mcp.resume', args: { trace } }),
+      id,
+      now,
+      version,
+      ctx.name,
+      ctx.generation,
+    )
+    if (!j) return r.code(409).send({ error: 'مهلت این درخواست تمام شده است.' })
+    return singleJob(ctx, j)
   })
   app.post('/v1/jobs/:id/decision', async (req, r) => {
     const ctx = sessions.get(req)!,
       id = idOf(req.params)
     const { approve, version } = z
-      .object({ approve: z.boolean(), version: z.literal(1) })
+      .object({ approve: z.boolean(), version: z.int().positive() })
       .strict()
       .parse(req.body)
     const now = Date.now()
+    const prior = await one(
+      "SELECT status,pending,until_at,output FROM jobs WHERE id=? AND status='review' AND account=? AND generation=?",
+      id,
+      ctx.name,
+      ctx.generation,
+    )
+    if (
+      !prior ||
+      decisionVersion(prior) !== version ||
+      (approve && JSON.parse(prior.pending).key === 'phone.run')
+    )
+      return r.code(409).send({ error: 'این درخواست تغییر کرده است. دوباره بررسی کن.' })
     const j = await one(
-      "UPDATE jobs SET status=?,changed=?,output=?,pending=CASE WHEN ?=1 THEN pending ELSE NULL END WHERE id=? AND status='review' AND until_at>? AND account=? AND generation=? RETURNING *",
+      "UPDATE jobs SET status=?,changed=?,output=?,pending=CASE WHEN ?=1 THEN pending ELSE NULL END WHERE id=? AND status='review' AND until_at>? AND until_at=? AND account=? AND generation=? RETURNING *",
       approve ? 'approved' : 'cancelled',
       now,
-      JSON.stringify({ text: 'لغو شد.', blocks: [] }),
+      JSON.stringify({ text: 'لغو شد.', blocks: [], progress: previous(prior.output) }),
       approve ? 1 : 0,
       id,
       now,
+      Number(prior.until_at),
       ctx.name,
       ctx.generation,
     )
     if (!j) return r.code(409).send({ error: 'تأیید منقضی شده یا قبلاً انجام شده است.' })
-    return publicJob(ctx, j)
+    return singleJob(ctx, j)
   })
   return app
 }

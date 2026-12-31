@@ -1,0 +1,147 @@
+{
+  "models": {},
+  "servers": {
+    "sample": {
+      "shop": "first",
+      "url": "http://127.0.0.1:4392/mcp",
+      "tools": {
+        "inventory": {
+          "mode": "read",
+          "capability": "inventory",
+          "title": "ابزار 1",
+          "digest": "356a356e3514accafc6efb7f7ea7e8ed05210481f52bd1a5f24a0c1ec13d8d3d"
+        },
+        "sales": {
+          "mode": "read",
+          "capability": "sales",
+          "title": "ابزار 2",
+          "digest": "c628ddc261bafb6a129c8404f5a221abd81d7efff79ca2420ca22b32102affd8"
+        },
+        "clients": {
+          "mode": "read",
+          "capability": "clients",
+          "title": "ابزار 3",
+          "digest": "13cdda29557326c28ab451f155da273731ad03ba53b6affe5024e82d5e6891c1"
+        },
+        "order": {
+          "mode": "confirm",
+          "capability": "order",
+          "title": "ابزار 4",
+          "digest": "9c2b476a4db340cbcffd6e920fdb26b4eb755139e7068a21ba3d349b81cf9e2d"
+        }
+      }
+    },
+    "desk": {
+      "shop": "first",
+      "url": "https://desk.example/mcp",
+      "tools": {}
+    }
+  },
+  "profiles": {
+    "demo_profile": {
+      "label": "دستیار قدیمی",
+      "instruction": "کوتاه پاسخ بده.",
+      "chat": null,
+      "speech": null,
+      "servers": [
+        "sample",
+        "desk"
+      ],
+      "shortcuts": [
+        {
+          "id": "stock",
+          "icon": "stock",
+          "title": "میان‌بر 1",
+          "prompt": "نشان بده.",
+          "capability": "inventory",
+          "sample": "stock"
+        },
+        {
+          "id": "order",
+          "icon": "bag",
+          "title": "میان‌بر 2",
+          "prompt": "نشان بده.",
+          "capability": "order",
+          "sample": "order"
+        },
+        {
+          "id": "sales",
+          "icon": "sales",
+          "title": "میان‌بر 3",
+          "prompt": "نشان بده.",
+          "capability": "sales",
+          "sample": "sales"
+        },
+        {
+          "id": "clients",
+          "icon": "clients",
+          "title": "میان‌بر 4",
+          "prompt": "نشان بده.",
+          "capability": "clients",
+          "sample": "clients"
+        },
+        {
+          "id": "desk",
+          "icon": "clients",
+          "title": "میز",
+          "prompt": "فهرست میز را بیاور.",
+          "capability": "inventory"
+        }
+      ]
+    },
+    "plain": {
+      "label": "ساده",
+      "instruction": "کمک کن.",
+      "chat": null,
+      "speech": null,
+      "servers": [],
+      "shortcuts": []
+    }
+  },
+  "plans": {
+    "pro": [
+      "inventory",
+      "order",
+      "sales",
+      "clients",
+      "voice"
+    ],
+    "basic": [
+      "inventory",
+      "sales"
+    ]
+  },
+  "roles": {
+    "seller": [
+      "inventory",
+      "order",
+      "sales",
+      "clients",
+      "voice"
+    ],
+    "reader": [
+      "inventory",
+      "sales",
+      "clients",
+      "voice"
+    ]
+  },
+  "accounts": {
+    "demo": {
+      "shop": "first",
+      "store": "نمونهٔ قدیمی",
+      "profile": "demo_profile",
+      "enabled": true,
+      "plan": "pro",
+      "role": "seller"
+    },
+    "second": {
+      "shop": "second",
+      "store": "سازمان دوم",
+      "profile": "plain",
+      "enabled": true,
+      "plan": "basic",
+      "role": "reader"
+    }
+  }
+}

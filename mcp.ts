@@ -13,6 +13,14 @@ const boundedFetch: typeof fetch = async (url, init) =>
     redirect: 'error',
     signal: AbortSignal.any([AbortSignal.timeout(13000), ...(init?.signal ? [init.signal] : [])]),
   })
+// The code stays short for logs. The detail lets the model or the person fix the request.
+export class ToolError extends Error {
+  detail: string
+  constructor(code: string, detail: string) {
+    super(code)
+    this.detail = detail.replace(/\s+/g, ' ').trim().slice(0, 300)
+  }
+}
 export async function connect(link: Connector) {
   const client = new Client({ name: 'timifi', version: '0.1.0' })
   const transport = new StreamableHTTPClientTransport(new URL(link.url), {
@@ -58,17 +66,15 @@ export async function discover(link: Connector) {
     await c.close()
   }
 }
+export type Entry = {
+  link: string
+  t: Tool
+  policy: Connector['tools'][string]
+  validate: ReturnType<typeof schema.compile>
+}
 export async function catalog(ctx: Ctx) {
   const links = new Map<string, Awaited<ReturnType<typeof connect>>>()
-  const entries = new Map<
-    string,
-    {
-      link: string
-      t: Tool
-      policy: Connector['tools'][string]
-      validate: ReturnType<typeof schema.compile>
-    }
-  >()
+  const entries = new Map<string, Entry>()
   const failures: string[] = []
   await Promise.all(
     ctx.allowed.map(async (name) => {
@@ -106,8 +112,10 @@ export async function catalog(ctx: Ctx) {
   }
   function check(key: string, args: unknown) {
     const entry = entries.get(key)
-    if (!entry || !entry.validate(args) || JSON.stringify(args).length > 12000)
-      throw Error('INVALID_TOOL')
+    if (!entry) throw new ToolError('INVALID_TOOL', 'This tool does not exist.')
+    if (!entry.validate(args))
+      throw new ToolError('INVALID_TOOL', schema.errorsText(entry.validate.errors, { dataVar: 'input' }))
+    if (JSON.stringify(args).length > 12000) throw new ToolError('INVALID_TOOL', 'Input is too long.')
     return entry
   }
   async function call(key: string, args: Record<string, unknown>, confirmed = false) {
@@ -117,20 +125,22 @@ export async function catalog(ctx: Ctx) {
     const response = await links
       .get(e.link)!
       .client.callTool({ name: e.t.name, arguments: args }, undefined, { timeout: 12500 })
-    if (response.isError) throw Error('TOOL_ERROR')
+    const text = ((response.content as any[]) || [])
+      .filter((x) => x.type === 'text')
+      .map((x) => x.text)
+      .join('\n')
+    if (response.isError) throw new ToolError('TOOL_ERROR', text)
     let data: any = response.structuredContent
     if (!data) {
-      const text = (response.content as any[])
-        .filter((x) => x.type === 'text')
-        .map((x) => x.text)
-        .join('\n')
       try {
         data = JSON.parse(text)
       } catch {
         data = { text }
       }
     }
-    if (data == null || JSON.stringify(data).length > 48000) throw Error('OUTPUT')
+    if (data == null) throw new ToolError('OUTPUT', 'The tool returned nothing.')
+    if (JSON.stringify(data).length > 48000)
+      throw new ToolError('OUTPUT', 'The result is too large. Ask for a narrower range or fewer rows.')
     if (e.t.outputSchema && !schema.compile(e.t.outputSchema)(data)) throw Error('OUTPUT')
     return data
   }
