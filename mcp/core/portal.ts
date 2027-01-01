@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
 import type { Connector } from '../sdk/index.ts'
+import { publicPages } from './pages.ts'
 
 const token = () => randomBytes(32).toString('base64url')
 const digest = (v: string) => createHash('sha256').update(v).digest('hex')
@@ -20,7 +21,7 @@ export async function payload(req: IncomingMessage) {
 
 const files = new Map(
   [
-    '/index.html',
+    '/guide.js',
     '/app.js',
     '/style.css',
     '/timifi.svg',
@@ -31,7 +32,7 @@ const files = new Map(
     path,
     {
       type: [
-        'text/html; charset=utf-8',
+        'text/javascript; charset=utf-8',
         'text/javascript; charset=utf-8',
         'text/css; charset=utf-8',
         'image/svg+xml',
@@ -68,6 +69,12 @@ export function portal(path: string, connectors: Connector[], panelKey?: string)
     tools,
   }))
 
+  const { pages, sitemap } = publicPages(
+    readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'),
+    catalog,
+    daily,
+    maxKeys,
+  )
   let nextCleanup = 0
   function cleanup() {
     if (Date.now() < nextCleanup) return
@@ -112,9 +119,25 @@ export function portal(path: string, connectors: Connector[], panelKey?: string)
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     if (['GET', 'HEAD'].includes(req.method || '')) {
-      const file = files.get(path === '/' ? '/index.html' : path)
+      const redirect = path === '/index.html' ? '/' : pages.has(path + '/') ? path + '/' : null
+      if (redirect)
+        return res.writeHead(308, { Location: redirect + (req.url || '').slice(path.length) }).end()
+      const html = pages.get(path)
+      if (html) return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html)
+      if (path === '/sitemap.xml')
+        return res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' }).end(sitemap)
+      if (path === '/robots.txt')
+        return res
+          .writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' })
+          .end(
+            'User-agent: *\nAllow: /\nDisallow: /internal/\nDisallow: /api/\nSitemap: https://mcp.timifi.ir/sitemap.xml\n',
+          )
+      const file = files.get(path)
       if (file) return res.writeHead(200, { 'Content-Type': file.type }).end(file.data)
-      if (path === '/api/catalog') return send(200, { catalog, daily, maxKeys })
+      if (path === '/api/catalog') {
+        res.setHeader('X-Robots-Tag', 'noindex')
+        return send(200, { catalog, daily, maxKeys })
+      }
     }
 
     if (!['/internal/me', '/internal/create', '/internal/revoke'].includes(path)) return send(404)

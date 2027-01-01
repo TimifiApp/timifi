@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Timifi MCP</title>
+    <!--head-->
     <link rel="icon" href="/timifi.svg" />
     <link rel="stylesheet" href="/style.css" />
     <script defer src="/app.js"></script>
@@ -15,20 +15,20 @@
           ><img src="/timifi.svg" alt="" />Timifi <span>MCP</span></a
         >
         <div class="links"><a href="#home" data-t="catalog"></a><a href="#docs" data-t="docs"></a></div>
-        <button id="locale"></button><a class="btn" href="#panel" data-t="panel"></a>
+        <!--language--><a class="panel-link" href="#panel" data-t="panel"></a>
       </nav>
     </header>
     <main>
       <p id="alert" role="alert" hidden></p>
-      <section id="home" hidden>
+      <section id="home">
         <div class="hero">
           <div>
             <span class="kicker" dir="ltr">TIMIFI / MCP HUB</span>
             <h1 data-t="headline"></h1>
             <p data-t="sub"></p>
             <div class="actions">
-              <a class="btn" href="#panel" data-t="key"></a
-              ><a class="btn soft" href="#docs" data-t="quick"></a>
+              <a class="btn" href="https://my.timifi.ir/" data-t="open"></a
+              ><a class="btn soft" href="#connectors" data-t="catalog"></a>
             </div>
           </div>
           <div class="art" aria-hidden="true" dir="ltr">
@@ -68,9 +68,9 @@
           <h2 data-t="catalog"></h2>
           <span class="badge" data-t="readonly"></span>
         </div>
-        <input id="search" type="search" />
+        <!--search-->
         <p id="empty" hidden></p>
-        <div id="connectors"></div>
+        <div id="connectors"><!--cards--></div>
         <h2 data-t="how"></h2>
         <div class="routes">
           <article>
@@ -95,11 +95,11 @@
         <details>
           <summary data-t="add"></summary>
           <p data-t="contrib"></p>
-          <a class="source" data-t="source"></a>
+          <a class="source" href="https://github.com/TimifiApp/timifi/tree/feature/mcp-hub/mcp" data-t="source"></a>
         </details>
       </section>
       <section id="docs" hidden>
-        <h1 data-t="quick"></h1>
+        <h2 data-t="quick"></h2>
         <article>
           <h2 data-t="connect"></h2>
           <p data-t="steps"></p>
@@ -142,21 +142,21 @@ Accept: application/json, text/event-stream</pre>
           <p data-t="privacy"></p>
           <h2 data-t="contribute"></h2>
           <p data-t="contrib"></p>
-          <a class="source" data-t="source"></a>
+          <a class="source" href="https://github.com/TimifiApp/timifi/tree/feature/mcp-hub/mcp" data-t="source"></a>
         </article>
       </section>
       <section id="panel" hidden>
         <div id="login" hidden>
           <article>
             <img src="/timifi.svg" alt="" />
-            <h1 data-t="panel"></h1>
+            <h2 data-t="panel"></h2>
             <p data-t="oneAccount"></p>
             <a class="btn" href="https://my.timifi.ir/#mcp" data-t="signin"></a>
           </article>
         </div>
         <div id="account" hidden>
           <div class="row">
-            <h1 id="name" dir="auto"></h1>
+            <h2 id="name" dir="auto"></h2>
             <button id="logout" data-t="logout"></button>
           </div>
           <article>
@@ -164,7 +164,7 @@ Accept: application/json, text/event-stream</pre>
               <h2 data-t="usage"></h2>
               <b id="used" dir="ltr"></b>
             </div>
-            <progress id="meter"></progress><small data-t="quota"></small>
+            <progress id="meter" max="<!--max-->"></progress><small data-t="quota"></small>
           </article>
           <article>
             <h2 data-t="key"></h2>
@@ -172,7 +172,7 @@ Accept: application/json, text/event-stream</pre>
               <input name="label" required maxlength="40" dir="auto" /><select
                 name="scope"
                 id="scopes"
-              ></select
+              ><!--options--></select
               ><button type="submit" class="btn" data-t="create"></button>
             </form>
             <div id="once" hidden>
@@ -190,7 +190,7 @@ Accept: application/json, text/event-stream</pre>
       </section>
     </main>
     <footer>
-      <span dir="ltr">Timifi MCP · AGPLv3</span><a class="source" data-t="source"></a
+      <span dir="ltr">Timifi MCP · AGPLv3</span><a class="source" href="https://github.com/TimifiApp/timifi/tree/feature/mcp-hub/mcp" data-t="source"></a
       ><a href="https://my.timifi.ir/" data-t="personal"></a>
     </footer>
   </body>

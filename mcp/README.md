@@ -81,3 +81,9 @@ For a personal deployment supporting managed connections, run `npm run --silent 
 4. Run the checks above and submit a pull request. With permission, an optional smoke test against the running local gateway is `node test/live.mjs "احمدی" tehran` in an environment containing the same operator token. Keep logs private.
 
 The [Paziresh24 logo](https://www.paziresh24.com/_next/static/media/logo.5e03fe79.svg) identifies the source and belongs to its owner. Vazirmatn font license is in [public/LICENSE.txt](public/LICENSE.txt).
+
+## Public guides
+
+The hub serves an HTML directory and one guide per configured, documented connector in Persian and English. Start with [Paziresh24](https://mcp.timifi.ir/paziresh24/) or [Aparat](https://mcp.timifi.ir/en/aparat/). The first action opens Timifi Personal. Developers can select a service-specific key and inspect a sample request.
+
+For a new service, add its display copy to core/labels.ts, guide and reviewed sample to core/guides.ts, and localized tool names to core/tools.ts. Keep example requests read-only and omit personal data. The sitemap and language alternates follow the published directory. The MCP client endpoint still ends in /mcp. Run npm test to check the HTML and route boundaries.
