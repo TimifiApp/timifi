@@ -1,0 +1,63 @@
+name: Verify existing iOS simulator build
+on:
+  push:
+    tags: ['verify-ios-*']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    if: github.event.created && github.repository == 'TimifiApp/timifi'
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - name: Verify existing simulator package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^verify-ios-([0-9]+)-([a-f0-9]{64})$ ]] || exit 1
+          run="${BASH_REMATCH[1]}"
+          sha="${BASH_REMATCH[2]}"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.path')" = .github/workflows/internal-ios.yml
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n timifi-ios-testing
+          echo "$sha  Timifi-Simulator.zip" | shasum -a 256 -c -
+          ditto -x -k Timifi-Simulator.zip app
+          codesign --verify --deep app/*.app
+      - name: Boot a clean simulator
+        run: |
+          python3 - <<'PY'
+          import json, subprocess as sp, os
+          data = json.loads(sp.check_output(['xcrun','simctl','list','devices','available','-j'],timeout=60))
+          runtimes = sorted((key for key in data['devices'] if '.iOS-' in key),reverse=True)
+          phone = next(d for k in runtimes for d in data['devices'][k] if d['name'].startswith('iPhone'))
+          print(phone['name'])
+          with open(os.environ['GITHUB_ENV'],'a') as env:
+              print('DEVICE='+phone['udid'], file=env)
+          if phone['state'] != 'Booted':
+              sp.run(['xcrun','simctl','boot',phone['udid']],check=True,timeout=95)
+          PY
+      - name: Install on the booted device
+        run: |
+          python3 - <<'PY'
+          import glob,os,subprocess as sp,time
+          for i in range(6):
+              try:
+                  sp.run(['xcrun','simctl','install',os.environ['DEVICE'],glob.glob('app/*.app')[0]],check=True,timeout=40)
+                  break
+              except (sp.TimeoutExpired, sp.CalledProcessError):
+                  if i == 5: raise
+                  time.sleep(6)
+          PY
+      - name: Launch and capture the app
+        run: |
+          xcrun simctl launch "$DEVICE" ir.timifi.app
+          sleep 15
+          xcrun simctl io "$DEVICE" screenshot Timifi.png
+          xcrun simctl spawn "$DEVICE" launchctl list | grep -E '^[0-9]+.*ir\.timifi\.app'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: ios-launch
+          path: Timifi.png
+          if-no-files-found: ignore
+          retention-days: 5
