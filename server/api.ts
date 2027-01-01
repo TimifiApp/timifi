@@ -16,6 +16,7 @@ import { input, label, transcribe } from './agent.ts'
 import { admin } from './admin.ts'
 import { warmSpeech, shutdownSpeech } from './localSpeech.ts'
 import { installLive, liveConfig } from './realtime.ts'
+import { jobInference } from './voiceThread.ts'
 import { isPersonal } from './personal.ts'
 import { browser, manual, enabled, explanation, requestedSites, startReading } from './browser.ts'
 import { personalLogin } from './login.ts'
@@ -606,10 +607,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
         throw e
       }
     }
-    const inference =
-      isPersonal(ctx) && availableModels(ctx).length
-        ? JSON.stringify((await roomChoice(ctx, b.room)).effective)
-        : null
+    const inference = await jobInference(ctx, b.room)
     await rows(
       'INSERT INTO jobs(id,account,generation,room,payload,created,changed,status' +
         (inference ? ',inference' : '') +

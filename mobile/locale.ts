@@ -26,6 +26,8 @@ export const uiStart = isFa ? 'flex-start' : 'flex-end'
 
 // Only application-owned copy goes through this catalogue. User content remains untouched.
 const labels: Record<string, string> = {
+  'دسترسی به سرویس تأیید گوگل موقتاً قطع است. کمی بعد دوباره امتحان کن.': 'Google verification is temporarily unavailable. Please try again shortly.',
+  'ورود با گوگل تأیید نشد. دوباره تلاش کن.': 'Could not verify Google sign-in. Try again.',
   'پاسخ به پیام': 'Reply to message',
   'لغو پاسخ': 'Cancel reply',
   'پیام انتخاب‌شده در دسترس نیست.': 'The selected message is unavailable.',

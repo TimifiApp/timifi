@@ -44,7 +44,12 @@ test('Google signup, repeat login, isolation and explicit owner link', async (t)
       ),
     ),
   )
-  const app = api(async () => publicKey)
+  let unavailable = false
+  const { GoogleKeysUnavailable } = await import('../googleKeys.ts')
+  const app = api(async () => {
+    if (unavailable) throw new GoogleKeysUnavailable()
+    return publicKey
+  })
   t.after(async () => {
     await app.close()
   })
@@ -63,6 +68,13 @@ test('Google signup, repeat login, isolation and explicit owner link', async (t)
     const { challenge } = await options(auth)
     return { challenge, credential: await identity(sub, challenge) }
   }
+  unavailable = true
+  const unavailableProof = await proof('temporary-outage')
+  const outage = await call('login/google',unavailableProof)
+  assert.equal(outage.statusCode,503)
+  assert.equal(outage.headers['retry-after'],'60')
+  unavailable = false
+  assert.equal((await call('login/google',unavailableProof)).statusCode,403)
   const first = await proof('new-user')
   const login = await call('login/google', first)
   assert.equal(login.statusCode, 200)

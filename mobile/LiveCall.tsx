@@ -12,17 +12,19 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { Accent, Brand } from './identity'
 import { Icon, T } from './kit'
 import { isFa } from './locale.ts'
-import { api, url } from './net'
+import { api, url, type Job, type User } from './net'
+import { phone } from './phone'
 import { useTheme } from './theme'
 import { microphone, sound } from './liveSound'
 
-type Phase = 'connecting' | 'ready' | 'hearing' | 'thinking' | 'reply' | 'error' | 'mic'
+type Phase = 'connecting' | 'ready' | 'hearing' | 'thinking' | 'working' | 'reply' | 'error' | 'mic'
 const messages: Record<Phase, string> = isFa
   ? {
       connecting: 'دارم وصل می‌شم…',
       ready: 'گوش می‌دم',
       hearing: 'صدات رو می‌شنوم',
       thinking: 'یه لحظه…',
+      working: 'دارم بررسی می‌کنم…',
       reply: 'در حال پاسخ',
       error: 'ارتباط زنده برقرار نشد',
       mic: 'میکروفون در دسترس نیست',
@@ -32,6 +34,7 @@ const messages: Record<Phase, string> = isFa
       ready: 'Listening',
       hearing: 'I hear you',
       thinking: 'One moment…',
+      working: 'Working on it…',
       reply: 'Speaking',
       error: 'Live connection unavailable',
       mic: 'Microphone unavailable',
@@ -97,10 +100,18 @@ function Pulse({ active }: { active: boolean }) {
 }
 export function LiveCall({
   token,
+  room,
+  user,
+  update,
+  refresh,
   close,
   compact = false,
 }: {
   token: string
+  room: string
+  user: User
+  update: (job: Job) => void
+  refresh?: () => void
   close: () => void
   compact?: boolean
 }) {
@@ -113,6 +124,8 @@ export function LiveCall({
   const control = useRef<(value: boolean) => void>(() => {})
   const leave = useRef(close)
   leave.current = close
+  const callbacks = useRef({ update, refresh })
+  callbacks.current = { update, refresh }
   useEffect(() => {
     let done = false,
       quiet = false,
@@ -173,6 +186,8 @@ export function LiveCall({
       try {
         const { ticket } = await api<{ ticket: string }>('live', token, {
           language: isFa ? 'fa' : 'en',
+          room,
+          phone: phone.offer(user),
         })
         if (done) return
         const ws = new WebSocket(url.replace(/^http/, 'ws') + '/v1/live')
@@ -193,6 +208,27 @@ export function LiveCall({
           try {
             const m = JSON.parse(e.data)
             switch (m.type) {
+              case 'working':
+                subtitle('')
+                status('working')
+                break
+              case 'saved':
+                callbacks.current.refresh?.()
+                break
+              case 'job':
+              case 'review':
+                if (typeof m.data !== 'string' || !/^[0-9a-f-]{36}$/.test(m.data)) break
+                void api<Job>('jobs/' + m.data, token)
+                  .then((job) => {
+                    if (done || job.room !== room) return
+                    callbacks.current.update(job)
+                    if (m.type === 'review' && job.status === 'review') {
+                      stop()
+                      leave.current()
+                    }
+                  })
+                  .catch(() => callbacks.current.refresh?.())
+                break
               case 'ready':
                 ready = true
                 for (const chunk of pending.splice(0)) ws.send(chunk)
@@ -230,7 +266,7 @@ export function LiveCall({
     }
     void start()
     return stop
-  }, [attempt, token])
+  }, [attempt, token, room])
   const failed = phase === 'error' || phase === 'mic'
   const label = failed
     ? isFa

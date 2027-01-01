@@ -674,7 +674,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
           {capturing && <ActivityIndicator size="small" color={accent} />}
           {speaking && snapshot}
           {calling ? (
-            <LiveCall key={turn} compact token={token} close={() => call(false)} />
+            <LiveCall key={turn} compact token={token} room={room} user={me} update={update} close={() => call(false)} />
           ) : speaking ? (
             <Voice
               key={turn}

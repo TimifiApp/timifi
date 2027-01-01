@@ -5,6 +5,16 @@ import { z } from 'zod'
 
 const endpoint = 'https://www.googleapis.com/oauth2/v3/certs'
 const remote = createRemoteJWKSet(new URL(endpoint), { timeoutDuration: 5500, cooldownDuration: 30000 })
+export class GoogleKeysUnavailable extends Error {}
+const direct: JWTVerifyGetKey = async (header, token) => {
+  try {
+    return await remote(header, token)
+  } catch (e) {
+    const code = (e as { code?: string })?.code
+    if (code === 'ERR_JWKS_NO_MATCHING_KEY' || code === 'ERR_JOSE_NOT_SUPPORTED') throw e
+    throw new GoogleKeysUnavailable()
+  }
+}
 const envelope = z.strictObject({ payload: z.string().max(24000), signature: z.string().length(88) })
 const snapshot = z.strictObject({
   source: z.literal(endpoint),
@@ -44,7 +54,7 @@ let cache: { source: string; expires: number; resolve: ReturnType<typeof createL
 export const googleKeys: JWTVerifyGetKey = async (header, token) => {
   const file = process.env.TIMIFI_GOOGLE_KEY_SNAPSHOT
   const signer = process.env.TIMIFI_GOOGLE_KEY_SIGNER
-  if (!file || !signer) return remote(header, token)
+  if (!file || !signer) return direct(header, token)
   let local
   try {
     const [data, pem] = await Promise.all([readFile(file, 'utf8'), readFile(signer, 'utf8')])
@@ -56,7 +66,7 @@ export const googleKeys: JWTVerifyGetKey = async (header, token) => {
     local = cache.resolve
   } catch {
     // A missing, untrusted or expired cache may only fall back to Google's own TLS endpoint.
-    return remote(header, token)
+    return direct(header, token)
   }
   return local(header, token)
 }
