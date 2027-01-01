@@ -31,8 +31,11 @@ jobs:
           cache-dependency-path: |
             mobile/package-lock.json
             server/package-lock.json
+            mcp/package-lock.json
       - run: npm ci --no-fund --no-audit && npm run check && npm test
         working-directory: server
+      - run: npm ci --ignore-scripts --no-fund --no-audit && npm run check && npm test && npm run integration
+        working-directory: mcp
       - name: Integration with disposable PostgreSQL
         working-directory: server
         run: node --test test/flow.test.ts

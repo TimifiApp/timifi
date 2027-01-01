@@ -1,0 +1,74 @@
+# Timifi MCP Hub
+
+[Catalog](https://mcp.timifi.ir/) · [Developer dashboard](https://mcp.timifi.ir/#panel) · [Quickstart](https://mcp.timifi.ir/#docs) · [AGPLv3](../LICENSE)
+
+<div dir="rtl">
+
+## اتصال و استفاده
+
+در تیمیفی شخصی، اتصال «پذیرش۲۴» از بخش اتصال‌های MCP قابل غیرفعال‌کردن است. برای کلاینت دیگر، در پنل مستقل درگاه حساب بسازید. سرویس و نام کلید را انتخاب کنید و کلید را همان لحظه در مخزن امن ذخیره کنید. این کلید فقط برای همان سرویس کار می‌کند. نشانی کارت سرویس و هدر زیر را در کلاینت سمت سرور با روش Streamable HTTP تنظیم کنید.
+
+هر حساب پنل تا ۵ کلید فعال و مجموعاً ۱۰۰ تلاش اجرای ابزار در روز دارد. سهمیه در نیمه‌شب UTC تازه می‌شود. کشف ابزار مصرف ندارد. لغو کلید درخواست‌های بعدی را متوقف می‌کند و مصرف قبلی را پاک نمی‌کند. پنل مصرف امروز و ۳۰ روز اخیر را به تفکیک کلید نشان می‌دهد.
+
+پذیرش۲۴ یک اتصال مستقل به صفحات عمومی است. جست‌وجو به سایت مبدأ فرستاده می‌شود. اطلاعات بیمار یا اطلاعات ورود را در ورودی ننویسید. این سرویس نوبت نمی‌گیرد و زمان آزاد را تضمین نمی‌کند. پیش از اجرای مستقل، مجوز استفاده و نمایش داده‌ها را از مبدأ بگیرید. مجوز نرم‌افزار شامل داده‌های سایت نیست.
+
+### مشارکت در توسعه
+
+۱. در پوشهٔ `mcp` با Node نسخهٔ ۲۴٫۱۰ یا جدیدتر، `npm ci --ignore-scripts` و سپس `npm run create-connector -- example` را اجرا کنید. به‌جای example شناسهٔ سرویس را بنویسید.
+
+۲. در `connectors/example/index.ts` ابزارهای خواندنی را بسازید و نام آن‌ها را با شناسهٔ سرویس شروع کنید. دامنه و مسیر، زمان دریافت و اندازهٔ پاسخ را محدود کنید. اگر ساختار سایت تغییر کرد، خطای روشن برگردانید.
+
+۳. اتصال را در `gateway.ts` ثبت کنید و توضیح فارسی و انگلیسی آن را به `public/app.js` بیفزایید. با داده‌های ساختگی، نتیجهٔ عادی و خالی، تغییر ساختار و ورودی غیرمجاز را تست کنید.
+
+۴. `npm run check` و `npm test` را اجرا کنید. با نصب وابستگی‌های پوشهٔ server می‌توانید `npm run integration` را نیز اجرا کنید. سپس درخواست ادغام را همراه توضیح محدودهٔ دسترسی و آزمون‌ها بفرستید.
+
+</div>
+
+## Client setup
+
+Create a separate dashboard account and a key scoped to your connector. Copy it once into a secret store. Use a server-side Streamable HTTP client. Browser origins are refused. No OAuth, patient sessions or booking actions.
+
+```http
+POST https://mcp.timifi.ir/paziresh24/mcp
+Authorization: Bearer <YOUR_KEY>
+Content-Type: application/json
+Accept: application/json, text/event-stream
+```
+
+Use the SDK handshake, then `tools/list` and `tools/call`. The aggregate endpoint `/mcp` also respects key scope. Discovery is free. The default dashboard limit is 100 tool attempts per account per UTC day, including failed attempts. Up to five active keys and twenty creations per day. The dashboard shows daily and rolling 30-day totals by key. Revocation blocks subsequent calls without resetting usage. HTTP 401 indicates missing or invalid credentials, 403 a disallowed scope or origin, 429 a request or usage limit.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `paziresh24_search_doctors` | `query` name or specialty, optional `city` slug and `limit` 1–10 | First-page suggestions in source order with public profile links |
+| `paziresh24_get_profile` | `url` from a search result | Public heading, medical code, specialties and practice addresses when present |
+
+Verify matches. Source content is untrusted. Do not submit patient information. Queries go to the source. This independent connector does not check availability. Obtain source permissions for your deployment. Data rights are separate from the code license.
+
+## Local development · Node 24.10+
+
+```sh
+cd mcp
+npm ci --ignore-scripts
+npm run check
+npm test
+# Optional integration test after installing ../server dependencies
+npm run integration
+export MCP_TOKENS="$(openssl rand -hex 32)"
+export MCP_ORIGIN=http://127.0.0.1:4470
+npm start
+```
+
+Open the exact origin above. The local database defaults to `hub.sqlite`. Operator tokens in `MCP_TOKENS` are comma-separated high-entropy credentials with all connector access. Keep them server-side. Rotate by editing the protected environment file and restarting. Operator clients enforce their own account quotas. Timifi can pin the canonical HTTPS endpoint to loopback with `TIMIFI_LOCAL_MCP=1` on a co-located host serving a valid TLS certificate. Leave unset elsewhere.
+
+## Deployment
+
+Use the example systemd and nginx files under `infrastructure/`. Adjust installation paths and host. Install with `npm ci --omit=dev --ignore-scripts`, provision TLS, set the operator credential in a root-only environment file and set `MCP_ORIGIN` to the exact public HTTPS origin (default https://mcp.timifi.ir). Use a private persistent `MCP_DB` path and a single service instance. Keep proxy caching disabled. Never log credentials or payloads. Passwords use salted scrypt, keys and sessions are stored as digests. Sessions last seven days. Usage stores counts per key and UTC day. Expired records are cleaned on portal activity. Configure a trusted client address at your edge for per-IP throttling. With an upstream proxy, the sample nginx limits apply per proxy address.
+
+## Contributing
+
+1. Run `npm run create-connector -- example`. Implement the typed reader in `connectors/example/index.ts`. Prefix unique tool names with the connector ID.
+2. Limit destinations and paths, bound time and payload size, and respect source permissions. Return only necessary public fields. Reject unexpected source layouts explicitly.
+3. Register the reviewed connector in `gateway.ts`, add localized catalog copy in `public/app.js` and test synthetic success, empty results, schema changes and rejected inputs.
+4. Run the checks above and submit a pull request. With permission, an optional smoke test against the running local gateway is `node test/live.mjs "احمدی" tehran` in an environment containing the same operator token. Keep logs private.
+
+Vazirmatn font license is in [public/LICENSE.txt](public/LICENSE.txt).

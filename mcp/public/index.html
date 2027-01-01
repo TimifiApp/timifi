@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Timifi MCP</title>
+    <link rel="icon" href="/timifi.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a class="brand" dir="ltr" href="#home"
+          ><img src="/timifi.svg" alt="" />Timifi <span>MCP</span></a
+        >
+        <div class="links"><a href="#home" data-t="catalog"></a><a href="#docs" data-t="docs"></a></div>
+        <button id="locale"></button><a class="btn" href="#panel" data-t="panel"></a>
+      </nav>
+    </header>
+    <main>
+      <p id="alert" role="alert" hidden></p>
+      <section id="home" hidden>
+        <div class="hero">
+          <div>
+            <span class="kicker" dir="ltr">TIMIFI / MCP HUB</span>
+            <h1 data-t="headline"></h1>
+            <p data-t="sub"></p>
+            <div class="actions">
+              <a class="btn" href="#panel" data-t="key"></a
+              ><a class="btn soft" href="#docs" data-t="quick"></a>
+            </div>
+          </div>
+          <div class="art" aria-hidden="true" dir="ltr">
+            <svg viewBox="0 0 360 216" fill="none" stroke="currentColor" stroke-width="1.5">
+              <defs>
+                <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse">
+                  <circle cx="7" cy="7" r="1" fill="currentColor" stroke="none" />
+                </pattern>
+              </defs>
+              <rect width="360" height="216" fill="url(#dots)" opacity=".35" stroke="none" />
+              <path
+                d="M52 46H86Q100 46 100 60V94Q100 108 114 108H246Q260 108 260 94V60Q260 46 274 46H308M52 170H86Q100 170 100 156V122Q100 108 114 108M246 108Q260 108 260 122V156Q260 170 274 170H308"
+              />
+              <g fill="currentColor">
+                <circle cx="100" cy="108" r="3" />
+                <circle cx="260" cy="108" r="3" />
+              </g>
+              <g class="tile">
+                <rect x="30" y="24" width="44" height="44" rx="14" />
+                <rect x="30" y="148" width="44" height="44" rx="14" />
+                <rect x="286" y="24" width="44" height="44" rx="14" />
+                <rect x="286" y="148" width="44" height="44" rx="14" />
+              </g>
+              <g class="glyph" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+                <path d="M47 41L42 46L47 51M57 41L62 46L57 51M54 38L50 54" />
+                <path d="M42 161H62V176H49L42 181Z M48 168H56" />
+                <path d="M304 36H312V42H318V50H312V56H304V50H298V42H304Z" />
+                <circle cx="308" cy="170" r="10" />
+                <ellipse cx="308" cy="170" rx="4" ry="10" />
+                <path d="M298 170H318" />
+              </g>
+            </svg>
+            <div><img src="/timifi.svg" alt="" /></div>
+          </div>
+        </div>
+        <div class="row">
+          <h2 data-t="catalog"></h2>
+          <span class="badge" data-t="readonly"></span>
+        </div>
+        <div id="connectors"></div>
+      </section>
+      <section id="docs" hidden>
+        <h1 data-t="quick"></h1>
+        <article>
+          <h2 data-t="connect"></h2>
+          <p data-t="steps"></p>
+          <a href="#panel" data-t="key"></a>
+          <pre>
+POST /paziresh24/mcp
+Authorization: Bearer &lt;YOUR_KEY&gt;
+Content-Type: application/json
+Accept: application/json, text/event-stream</pre>
+          <h2 data-t="example"></h2>
+          <p data-t="init"></p>
+          <pre>
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": {
+    "name": "paziresh24_search_doctors",
+    "arguments": {
+      "query": "قلب",
+      "city": "tehran",
+      "limit": 3
+    }
+  }
+}</pre>
+          <p data-t="profile"></p>
+          <p data-t="quota"></p>
+          <p data-t="privacy"></p>
+          <h2 data-t="contribute"></h2>
+          <p data-t="contrib"></p>
+          <a class="source" data-t="source"></a>
+        </article>
+      </section>
+      <section id="panel" hidden>
+        <div id="login">
+          <h1 data-t="panel"></h1>
+          <article>
+            <form id="auth">
+              <label
+                ><span data-t="username"></span
+                ><input
+                  name="name"
+                  autocomplete="username"
+                  dir="ltr"
+                  pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{2,39}"
+                  maxlength="40"
+                  required
+              /></label>
+              <small data-t="syntax"></small>
+              <label
+                ><span data-t="password"></span
+                ><input
+                  name="password"
+                  type="password"
+                  dir="ltr"
+                  minlength="12"
+                  maxlength="128"
+                  autocomplete="current-password"
+                  required
+              /></label>
+              <small data-t="hint"></small>
+              <button class="btn" type="submit" data-t="signin"></button>
+              <button id="mode" type="button" data-t="signup"></button>
+            </form>
+          </article>
+        </div>
+        <div id="account" hidden>
+          <div class="row">
+            <h1 id="name" dir="ltr"></h1>
+            <button id="logout" data-t="logout"></button>
+          </div>
+          <article>
+            <div class="row">
+              <h2 data-t="usage"></h2>
+              <b id="used" dir="ltr"></b>
+            </div>
+            <progress id="meter"></progress><small data-t="quota"></small>
+          </article>
+          <article>
+            <h2 data-t="key"></h2>
+            <form id="create">
+              <input name="label" required maxlength="40" dir="auto" /><select
+                name="scope"
+                id="scopes"
+              ></select
+              ><button type="submit" class="btn" data-t="create"></button>
+            </form>
+            <div id="once" hidden>
+              <p data-t="once"></p>
+              <div class="copy"><code id="secret"></code><button id="copy" data-t="copy"></button></div>
+              <button id="hide" data-t="hide"></button>
+            </div>
+          </article>
+          <div class="row">
+            <h2 data-t="keys"></h2>
+            <button id="refresh" data-t="refresh"></button>
+          </div>
+          <div id="keys"></div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <span dir="ltr">Timifi MCP · AGPLv3</span><a class="source" data-t="source"></a
+      ><a href="https://my.timifi.ir/" data-t="personal"></a>
+    </footer>
+  </body>
+</html>

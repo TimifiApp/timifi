@@ -1,5 +1,7 @@
 # Timifi
 
+[MCP hub](https://mcp.timifi.ir/) · [Build and run connectors](mcp/README.md)
+
 [فارسی](README.md) · [Website](https://timifi.ir/en/) · [AGPLv3](LICENSE)
 
 **An open source AI assistant with English and Persian interfaces that gets work done with your own tools.**

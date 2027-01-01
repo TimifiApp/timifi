@@ -1,0 +1,24 @@
+[Unit]
+Description=Timifi MCP hub
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/timifi/mcp
+ExecStart=/opt/timifi/node/bin/node gateway.ts
+EnvironmentFile=/etc/timifi/mcp.env
+Environment=MCP_DB=/var/lib/timifi-mcp/hub.sqlite
+StateDirectory=timifi-mcp
+StateDirectoryMode=0700
+DynamicUser=yes
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=384M
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -26,12 +26,22 @@ export function publicIP(ip: string) {
   )
 }
 
+// The local operator may pin only the canonical TLS MCP routes, never a
+// user-provided destination, redirects, or other services on this machine.
+function hub(value: string) {
+  return (
+    process.env.TIMIFI_LOCAL_MCP === '1' &&
+    /^https:\/\/mcp\.timifi\.ir\/(?:[a-z][a-z0-9-]{1,39}\/)?mcp$/.test(value)
+  )
+}
+
 export function endpoint(value: string) {
   if (!/^https:\/\//i.test(value) || /[\s\\?#@\x00-\x1F]/.test(value) || value.length > 600)
     throw Error('MCP_ADDRESS')
   const url = new URL(value)
   if (url.protocol !== 'https:' || url.port || url.username || url.password || url.search || url.hash)
     throw Error('MCP_ADDRESS')
+  if (hub(value)) return url
   const host = url.hostname
   if (
     !host.includes('.') ||
@@ -48,8 +58,12 @@ export function endpoint(value: string) {
 // The HTTP transport must outlive the protocol deadline, including long-polling tools.
 export const toolTimeout = 65000
 export async function lockedFetch(url: URL): Promise<typeof fetch> {
-  const addresses = await lookup(url.hostname, { all: true })
-  if (!addresses.length || addresses.some((a) => !publicIP(a.address))) throw Error('MCP_ADDRESS')
+  const local = hub(url.href)
+  const addresses = local
+    ? [{ address: '127.0.0.1', family: 4 }]
+    : await lookup(url.hostname, { all: true })
+  if (!addresses.length || (!local && addresses.some((a) => !publicIP(a.address))))
+    throw Error('MCP_ADDRESS')
   const address = (addresses.find((a) => a.family === 4) || addresses[0]).address
   return async (target, init = {}) => {
     if (String(target) !== url.href) throw Error('MCP_ADDRESS')

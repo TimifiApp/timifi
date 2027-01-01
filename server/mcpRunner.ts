@@ -7,7 +7,7 @@ export async function runSession(op: Operation, signal?: AbortSignal): Promise<S
   signal?.throwIfAborted()
   if (active >= 3) throw Error('MCP_BUSY')
   const worker = new Worker(new URL('./mcpSession.ts', import.meta.url), {
-    env: {},
+    env: process.env.TIMIFI_LOCAL_MCP === '1' ? { TIMIFI_LOCAL_MCP: '1' } : {},
     stdout: true,
     stderr: true,
     resourceLimits: { maxOldGenerationSizeMb: 96, maxYoungGenerationSizeMb: 16 },
