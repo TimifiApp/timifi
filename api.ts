@@ -15,6 +15,7 @@ import { context, load, type Ctx } from './config.ts'
 import { input, label, transcribe } from './agent.ts'
 import { admin } from './admin.ts'
 import { warmSpeech, shutdownSpeech } from './localSpeech.ts'
+import { installLive, liveConfig } from './realtime.ts'
 import { isPersonal } from './personal.ts'
 import { browser, manual, enabled, explanation, requestedSites, startReading } from './browser.ts'
 import { personalLogin } from './login.ts'
@@ -35,6 +36,7 @@ async function meFor(ctx: Ctx) {
     return {
       ...ctx.me,
       phone: true,
+      realtime: !!ctx.me.chat && !!liveConfig(),
       browserAutoSave: enabled(ctx),
       phonePush: pushPublicKey(),
       modelChoices: availableModels(ctx),
@@ -380,6 +382,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     }
     return { token: secret, me: await meFor(ctx) }
   }
+  if (process.env.TIMIFI_ENV === 'personal') installLive(app, sessions)
   if (process.env.TIMIFI_ENV === 'personal') personalLogin(app, sessions, issue, ttl, googleKeys)
   if (process.env.TIMIFI_ENV === 'personal') devices(app, sessions, ttl)
   if (process.env.TIMIFI_ENV === 'personal')
