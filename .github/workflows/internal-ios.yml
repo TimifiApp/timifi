@@ -1,13 +1,13 @@
 name: Personal iOS test build
 on:
   push:
-    tags: ['internal-ios-site-*']
+    tags: ['internal-ios-site-*', 'test-ios-simulator-*']
 permissions:
   contents: read
 jobs:
   ios:
     if: github.event.created && github.repository == 'TimifiApp/timifi'
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 55
     defaults:
       run:
@@ -27,37 +27,40 @@ jobs:
           package-manager-cache: false
       - name: Prepare native iOS project
         run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          if [ -n "$xcode" ]; then
+            export DEVELOPER_DIR="$xcode/Contents/Developer"
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
           npm ci --include=dev --no-audit --no-fund
           npm run check
           npm test
           node expo.mjs prebuild --platform ios --no-install
           cd ios
           pod install
-      - name: Build iPhone simulator and unsigned device binaries
+      - name: Prepare iOS test targets
         run: |
           cd ios
           project=$(find . -maxdepth 1 -name '*.xcworkspace' -print -quit)
           scheme=$(basename "$project" .xcworkspace)
-          for sdk in iphonesimulator iphoneos; do
+          targets=(iphonesimulator)
+          if [[ "$GITHUB_REF_NAME" == internal-ios-site-* ]]; then targets+=(iphoneos); fi
+          for sdk in "${targets[@]}"; do
             dest='generic/platform=iOS Simulator'
-            if [[ "$sdk" == iphoneos ]]; then dest='generic/platform=iOS'; fi
+            signing=YES
+            if [[ "$sdk" == iphoneos ]]; then
+              dest='generic/platform=iOS'
+              signing=NO
+            fi
             xcodebuild -workspace "$project" -scheme "$scheme" -sdk "$sdk" \
               -destination "$dest" -configuration Release -derivedDataPath "$RUNNER_TEMP/products" \
-              ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build
+              ARCHS=arm64 CODE_SIGNING_ALLOWED="$signing" -quiet build
             app=$(find "$RUNNER_TEMP/products/Build/Products/Release-$sdk" -maxdepth 1 -name '*.app' -print -quit)
             test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = ir.timifi.app
             test -s "$app/main.jsbundle"
             if [[ "$sdk" == iphonesimulator ]]; then
-              codesign --force --deep --sign - "$app"
-              # A simulator-only Keychain group lets Expo SecureStore read the session.
-          cat > "$RUNNER_TEMP/sim.plist" <<'PLIST'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <plist version="1.0"><dict>
-            <key>application-identifier</key><string>SIMULATOR1.ir.timifi.app</string>
-            <key>keychain-access-groups</key><array><string>SIMULATOR1.ir.timifi.app</string></array>
-          </dict></plist>
-          PLIST
-              codesign --force --sign - --entitlements "$RUNNER_TEMP/sim.plist" "$app"
+              # Let Xcode embed simulator entitlements while linking the executable.
               codesign --verify --deep "$app"
               ditto -c -k --keepParent "$app" ../Timifi-Simulator.zip
             else
