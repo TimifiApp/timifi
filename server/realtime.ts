@@ -5,7 +5,7 @@ import { z } from 'zod'
 import type { Ctx } from './config.ts'
 import { hash, one } from './db.ts'
 import { recordUsage } from './usage.ts'
-import { LiveEcho } from './liveEcho.ts'
+import { LiveEcho, LivePlayback } from './liveEcho.ts'
 
 type Permit = { account: string; digest: string; language: 'en' | 'fa'; until: number }
 const fallback = 'qwen/qwen3.8-omni-flash-realtime'
@@ -96,6 +96,30 @@ export function installLive(
     gateway.handleUpgrade(request, stream, head, (client) => {
       let upstream: WebSocket | undefined, permit: Permit | undefined
       let echo: LiveEcho | undefined
+      // Android's media speaker can feed distorted speech back into the mic.
+      // Prefer turn-taking on native/unknown clients; retain browser barge-in.
+      const agent = request.headers['user-agent'] || ''
+      const browser = /^Mozilla\//i.test(agent) && !/Android/i.test(agent)
+      const playback = browser ? undefined : new LivePlayback()
+      let endTimer: ReturnType<typeof setTimeout> | undefined
+      const started = Date.now()
+      const id = randomBytes(6).toString('hex')
+      let protectedBytes = 0
+      const trace = (event: string, result?: string) => {
+        if (!permit) return
+        console.info(
+          'live.turn',
+          JSON.stringify({
+            id,
+            event,
+            result,
+            ms: Date.now() - started,
+            mode: browser ? 'duplex' : 'turns',
+            remainingMs: playback?.remaining(Date.now()),
+            protectedMs: Math.round(protectedBytes / 48),
+          }),
+        )
+      }
       let ready = false,
         closed = false,
         opening = false,
@@ -121,6 +145,8 @@ export function installLive(
       function close() {
         if (closed) return
         closed = true
+        trace('closed')
+        clearTimeout(endTimer)
         clearTimeout(handshake)
         clearTimeout(deadline)
         clearInterval(check)
@@ -132,6 +158,16 @@ export function installLive(
       const emit = (type: string, data?: string) => {
         if (closed || client.bufferedAmount > 512000) return close()
         client.send(JSON.stringify({ type, data }))
+      }
+      function finishPlayback() {
+        if (closed) return
+        const remaining = playback?.remaining(Date.now())
+        if (remaining) {
+          endTimer = setTimeout(finishPlayback, remaining)
+          return
+        }
+        trace('listening')
+        emit('end')
       }
       client.on('message', async (buf, binary) => {
         if (binary || closed) return close()
@@ -147,7 +183,7 @@ export function installLive(
           try {
             if (!(await deps.valid(p)) || closed) return close()
             const cfg = liveConfig()!
-            echo = new LiveEcho()
+            if (browser) echo = new LiveEcho()
             const remote = deps.connect()
             upstream = remote
             remote.on('error', close).on('close', close)
@@ -170,7 +206,7 @@ export function installLive(
                           type: 'server_vad',
                           silence_duration_ms: 850,
                           create_response: true,
-                          interrupt_response: true,
+                          interrupt_response: browser,
                         },
                       },
                       output: { format, voice: cfg.voice },
@@ -187,19 +223,27 @@ export function installLive(
                   case 'session.updated':
                     clearTimeout(handshake)
                     ready = true
+                    trace('ready')
                     emit('ready')
                     break
                   case 'input_audio_buffer.speech_started':
+                    trace('speech')
+                    if (playback?.remaining(Date.now())) break
+                    clearTimeout(endTimer)
                     lastSignal = Date.now()
                     echo?.interrupt()
                     interrupted = true
                     emit('speech')
                     break
                   case 'input_audio_buffer.speech_stopped':
+                    trace('silence')
+                    if (playback?.remaining(Date.now())) break
                     interrupted = false
                     emit('wait')
                     break
                   case 'response.created':
+                    trace('response')
+                    clearTimeout(endTimer)
                     interrupted = false
                     break
                   case 'response.output_audio.delta':
@@ -209,7 +253,9 @@ export function installLive(
                       typeof event.delta === 'string' &&
                       /^[A-Za-z0-9+/]+=*$/.test(event.delta)
                     ) {
-                      echo?.output(Buffer.from(event.delta, 'base64'), Date.now())
+                      const pcm = Buffer.from(event.delta, 'base64')
+                      playback?.enqueue(pcm.length, Date.now())
+                      echo?.output(pcm, Date.now())
                       emit('audio', event.delta)
                     }
                     break
@@ -220,6 +266,13 @@ export function installLive(
                       emit('caption', event.delta.slice(0, 2000))
                     break
                   case 'response.done': {
+                    const state = event.response?.status
+                    trace(
+                      'done',
+                      ['cancelled', 'completed', 'incomplete', 'failed'].includes(state)
+                        ? state
+                        : 'unknown',
+                    )
                     const usage = event.response?.usage
                     void deps
                       .recordUsage(
@@ -236,7 +289,10 @@ export function installLive(
                       .catch(() => console.warn('Live usage write failed'))
                     if (event.response?.status === 'failed') return close()
                     // The provider can cancel the old turn before announcing new speech.
-                    if (!interrupted && event.response?.status !== 'cancelled') emit('end')
+                    if (!interrupted && state !== 'cancelled') {
+                      clearTimeout(endTimer)
+                      finishPlayback()
+                    }
                     break
                   }
                   case 'error':
@@ -265,7 +321,11 @@ export function installLive(
           audioBudget = Math.min(96000, audioBudget + (now - updated) * 50) - bytes
           updated = now
           if (bytes % 2 || audioBudget < 0) return close()
-          if (echo) audio = echo.filter(Buffer.from(data, 'base64'), now).toString('base64')
+          if (playback?.remaining(now)) {
+            // Preserve VAD timing without forwarding or queuing microphone content.
+            protectedBytes += bytes
+            audio = Buffer.alloc(bytes).toString('base64')
+          } else if (echo) audio = echo.filter(Buffer.from(data, 'base64'), now).toString('base64')
         }
         upstream.send(JSON.stringify({ type: 'input_audio_buffer.append', audio }))
       })

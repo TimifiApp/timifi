@@ -4,6 +4,22 @@
 const perMs = 4
 const delay = 1400 * perMs
 const capacity = 16000 * perMs
+
+// The native player queues PCM and has no playback acknowledgement. Generation
+// can finish seconds before the last sample reaches the speaker. Keep the input
+// closed for that queue and a short allowance for network and device latency.
+export class LivePlayback {
+  private until = 0
+
+  enqueue(bytes: number, now: number) {
+    this.until = Math.max(now, this.until) + bytes / 48
+  }
+
+  remaining(now: number) {
+    return this.until ? Math.max(0, Math.ceil(this.until + 600 - now)) : 0
+  }
+}
+
 function samples(pcm: Buffer) {
   const out = new Float32Array(Math.floor(pcm.length / 12))
   for (let i = 0; i < out.length; i++) {
