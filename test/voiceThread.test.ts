@@ -13,7 +13,7 @@ for (const k of ['DATABASE_URL', 'TIMIFI_DB', 'TIMIFI_CONFIG', 'NODE_ENV', 'TIMI
 const { context, save } = await import('../config.ts')
 const { init, closeDb, one, rows } = await import('../db.ts')
 const { voiceThread } = await import('../voiceThread.ts')
-const { SpokenTurns } = await import('../spokenTurns.ts')
+const { SpokenTurns, pcmWave } = await import('../spokenTurns.ts')
 const { change } = await import('../preferences.ts')
 const { step } = await import('../worker.ts')
 
@@ -82,11 +82,39 @@ test('voice shares scoped text history, model selection, approvals and device bi
   )
   assert.equal(approval.status, 'review')
   assert.deepEqual(seen, [false, true])
+  const reviews: boolean[] = []
+  const continued = await voiceThread.consult(
+    { ...scope, inlineReview: true },
+    'share the file',
+    AbortSignal.timeout(5000),
+    (job, review) => {
+      reviews.push(review)
+      if (!review)
+        void rows("UPDATE jobs SET status='review',until_at=? WHERE id=?", Date.now() + 60000, job)
+      else
+        void rows(
+          "UPDATE jobs SET status='done',output=? WHERE id=?",
+          JSON.stringify({ text: 'delivered' }),
+          job,
+        )
+    },
+  )
+  assert.deepEqual(continued, { status: 'done', answer: 'delivered' })
+  assert.deepEqual(reviews, [false, true])
   await rows('DELETE FROM sessions WHERE digest=?', scope.digest)
   assert.equal(await voiceThread.save(scope, 'revoked', 'no'), false)
   await assert.rejects(
     voiceThread.consult(scope, 'revoked', AbortSignal.timeout(2000), () => assert.fail()),
   )
+})
+
+test('live mono PCM is wrapped for the local recognizer without altering samples', () => {
+  const original = Buffer.from([1, 2, 3, 4])
+  const wav = pcmWave(original)
+  assert.equal(wav.readUInt32LE(24), 24000)
+  assert.equal(wav.readUInt16LE(22), 1)
+  assert.equal(wav.readUInt32LE(40), original.length)
+  assert.deepEqual(wav.subarray(44), original)
 })
 
 test('a tool can delegate only once and only with the transcript for the current speech item', async () => {
