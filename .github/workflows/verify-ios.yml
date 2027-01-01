@@ -15,7 +15,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^verify-ios-([0-9]+)-([a-f0-9]{64})$ ]] || exit 1
+          [[ "$GITHUB_REF_NAME" =~ ^verify-ios-([0-9]+)-([a-f0-9]{64})(-keychain)?$ ]] || exit 1
           run="${BASH_REMATCH[1]}"
           sha="${BASH_REMATCH[2]}"
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.path')" = .github/workflows/internal-ios.yml
@@ -23,6 +23,19 @@ jobs:
           echo "$sha  Timifi-Simulator.zip" | shasum -a 256 -c -
           ditto -x -k Timifi-Simulator.zip app
           codesign --verify --deep app/*.app
+      - name: Give only the simulator bundle a private Keychain group
+        run: |
+          cat > "$RUNNER_TEMP/sim.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+            <key>application-identifier</key><string>SIMULATOR1.ir.timifi.app</string>
+            <key>keychain-access-groups</key><array><string>SIMULATOR1.ir.timifi.app</string></array>
+          </dict></plist>
+          PLIST
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/sim.plist" app/*.app
+          codesign --verify --deep app/*.app
+          mkdir -p tested
+          ditto -c -k --keepParent app/*.app tested/Timifi-Simulator.zip
       - name: Boot a clean simulator
         run: |
           python3 - <<'PY'
@@ -58,6 +71,8 @@ jobs:
         if: always()
         with:
           name: ios-launch
-          path: Timifi.png
+          path: |
+            Timifi.png
+            tested/Timifi-Simulator.zip
           if-no-files-found: ignore
           retention-days: 5
