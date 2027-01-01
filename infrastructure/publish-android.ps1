@@ -59,7 +59,7 @@ if ($Mode -ne 'Publish') {
   scp @sshOptions $apk $json ($Remote+':'+$transfer+'/')
   if($LASTEXITCODE){throw 'Upload failed'}
   $meta=(Get-FileHash $json).Hash
-  ssh @sshOptions $Remote "set -e; cd $transfer; echo '$sha  Timifi.apk'|sha256sum -c -; echo '$meta  latest.json'|sha256sum -c -; mkdir -p /var/www/timifi/downloads/android; test ! -e /var/www/timifi/downloads/android/$code; chmod 644 Timifi.apk latest.json; chmod 755 $transfer; mv -T $transfer /var/www/timifi/downloads/android/$code"
+  ssh @sshOptions $Remote "set -e; cd $transfer; echo '$sha  Timifi.apk'|sha256sum -c -; echo '$meta  latest.json'|sha256sum -c -; mkdir -p /var/www/timifi/downloads/android; cd /var/www/timifi/downloads/android; exec 9>.promote; flock 9; test ! -e $code; if test -L latest; then test $code -gt `$(readlink latest); fi; chmod 644 $transfer/Timifi.apk $transfer/latest.json; chmod 755 $transfer; mv -T $transfer $code; ln $code/Timifi.apk $code/latest.apk; ln $code/Timifi.apk $code/$code.apk; mkdir $code/check; ln $code/Timifi.apk $code/check/$code.apk; if test -L latest; then ln latest/Timifi.apk $code/check/`$(readlink latest).apk; fi; ln -s $code/check next-check-$code; mv -Tf next-check-$code check"
   if($LASTEXITCODE){throw 'Staging failed'}
   Write-Output "Staged $version. Verification tag: $tag"
   if ($Mode -eq 'Stage') {return}
@@ -75,7 +75,7 @@ if ($Mode -ne 'Stage') {
   $smoke=gh run list -R $repo --workflow verify-android.yml --branch $tag --limit 1 --json conclusion,headBranch | ConvertFrom-Json
   if (!$smoke -or $smoke[0].headBranch -ne $tag -or $smoke[0].conclusion -ne 'success') {throw 'No passing Android smoke test'}
   $meta=(Get-FileHash $json).Hash
-  ssh @sshOptions $Remote "set -eu; cd /var/www/timifi/downloads/android; exec 9>.promote; flock 9; echo '$sha  $code/Timifi.apk'|sha256sum -c -; echo '$meta  $code/latest.json'|sha256sum -c -; if test -L latest; then test $code -gt `$(readlink latest); fi; ln -s $code next-$code; mv -Tf next-$code latest"
+  ssh @sshOptions $Remote "set -eu; cd /var/www/timifi/downloads/android; exec 9>.promote; flock 9; echo '$sha  $code/Timifi.apk'|sha256sum -c -; echo '$meta  $code/latest.json'|sha256sum -c -; if test -L latest; then test $code -gt `$(readlink latest); fi; test `$(readlink check) = $code/check; ln -s $code next-$code; mv -Tf next-$code latest"
   if($LASTEXITCODE){throw 'Publish failed'}
   Write-Output "Published $version to the site and updater."
 }

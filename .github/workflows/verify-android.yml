@@ -14,6 +14,7 @@ jobs:
       - name: Fetch the internal build and verify integrity
         env:
           GH_TOKEN: ${{ github.token }}
+          TIMIFI_APK_QA: ${{ secrets.TIMIFI_APK_QA }}
         run: |
           run="${GITHUB_REF_NAME#verify-apk-}"
           if [[ "$run" =~ ^(site|notify)-([1-9][0-9]*)-([0-9a-f]{64})(-from-([1-9][0-9]*)-([0-9a-f]{64}))?(-test[0-9]+)?$ ]]; then
@@ -22,7 +23,15 @@ jobs:
             expected="${BASH_REMATCH[3]}"
             from="${BASH_REMATCH[5]}"
             pinned="${BASH_REMATCH[6]}"
-            curl --fail --retry 2 --max-time 100 -o Timifi-Personal.apk "https://timifi.ir/downloads/android/$version/Timifi.apk"
+            fetch_test_apk() {
+              test -n "$TIMIFI_APK_QA" || exit 1
+              curl -fsS --retry 2 --max-time 100 -o "$2" -H @- "https://timifi.ir/downloads/android/check/$1/Timifi.apk" <<<"X-Timifi-Check: $TIMIFI_APK_QA"
+            }
+            if [[ "$mode" == site ]]; then
+              fetch_test_apk "$version" Timifi-Personal.apk
+            else
+              curl -fsS --retry 2 --max-time 100 -o Timifi-Personal.apk "https://timifi.ir/downloads/android/$version/Timifi.apk"
+            fi
             echo "$expected  Timifi-Personal.apk" | sha256sum -c -
             base=https://timifi.ir/downloads/android
             curl -fsS --retry 2 --max-time 30 "$base/latest.json" -o live.json
@@ -41,7 +50,11 @@ jobs:
             fi
             if (( live > 0 && live < version )); then
               [[ "$prior" =~ ^[0-9a-f]{64}$ ]]
-              curl -fsS --retry 2 --max-time 100 "$base/$live/Timifi.apk" -o previous.apk
+              if [[ "$mode" == notify ]]; then
+                fetch_test_apk "$live" previous.apk
+              else
+                curl -fsS --retry 2 --max-time 100 "$base/$live/Timifi.apk" -o previous.apk
+              fi
               echo "$prior  previous.apk" | sha256sum -c -
             fi
             exit 0

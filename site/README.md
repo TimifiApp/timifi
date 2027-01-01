@@ -25,3 +25,7 @@ runuser -u timifi_orders -- /opt/timifi/node/bin/node /usr/local/lib/timifi/requ
 ```
 
 متغیر `TIMIFI_WHITE_LABEL=1` و آدرس سرویس همان مشتری را در `EXPO_PUBLIC_API_URL` تنظیم کن. این ساخت با نسخهٔ شخصی قابل ترکیب نیست. حساب و پروفایل ابزارها را جداگانه روی سرور همان سازمان تنظیم کن. این پوشه در گیت ثبت نمی‌شود و باید هنگام ساخت موجود باشد.
+
+## Downloads
+
+The two localized download pages read the live Android manifest. Add a details entry with the new version code and release notes to both download/index.html files on each release. The archive is informational. The QR opens the download page. Run browser/download.test.mjs with TIMIFI_TEST_SITE=1 and TIMIFI_CHROME set to the browser executable.

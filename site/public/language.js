@@ -16,8 +16,8 @@
     (!zone && navigator.language.startsWith('fa'))
       ? 'fa'
       : 'en')
-  if (here.pathname === '/' && language === 'en') {
-    here.pathname = '/en/'
+  if (['/', '/download/'].includes(here.pathname) && language === 'en') {
+    here.pathname = '/en' + here.pathname
     location.replace(here.href)
   }
 })()

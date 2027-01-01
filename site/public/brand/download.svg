@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 360" fill="none">
+ <defs>
+  <linearGradient id="face" x1=".17" y1="0" x2=".75" y2="1">
+   <stop stop-color="#ad99ff"/><stop offset=".32" stop-color="#8962fc"/><stop offset=".74" stop-color="#6540ee"/><stop offset="1" stop-color="#4825d3"/>
+  </linearGradient>
+  <linearGradient id="depth"><stop stop-color="#7451e5"/><stop offset=".28" stop-color="#3d1eba"/><stop offset=".86" stop-color="#5632d0"/><stop offset="1" stop-color="#a595ff"/></linearGradient>
+  <linearGradient id="glint" x2="0" y2="1"><stop stop-color="white" stop-opacity=".85"/><stop offset=".6" stop-color="white" stop-opacity=".07"/><stop offset="1" stop-color="#cabaff" stop-opacity=".45"/></linearGradient>
+  <linearGradient id="ring"><stop stop-color="#b199ff" stop-opacity=".1"/><stop offset=".42" stop-color="#9973ff"/><stop offset=".75" stop-color="#a58dff"/><stop offset="1" stop-color="#b097ff" stop-opacity=".15"/></linearGradient>
+  <filter id="blur" x="-60%" y="-250%" width="220%" height="600%"><feGaussianBlur stdDeviation="13"/></filter>
+  <filter id="shade" x="-35%" y="-35%" width="170%" height="180%"><feDropShadow dx="0" dy="4" stdDeviation="3" flood-color="#1d078a" flood-opacity=".24"/></filter>
+  <path id="tile" d="M0-106C90-106 106-90 106 0S90 106 0 106-106 90-106 0-90-106 0-106Z"/>
+  <path id="spark" d="M0-14C2-4 4-2 13 0 4 2 2 4 0 14-2 4-4 2-13 0-4-2-2-4 0-14Z"/>
+ </defs>
+ <g stroke="url(#ring)" transform="rotate(-17 260 185)">
+  <ellipse cx="260" cy="185" rx="233" ry="97" opacity=".59"/>
+  <ellipse cx="260" cy="185" rx="262" ry="126" opacity=".38" stroke-dasharray="2 6"/>
+  <ellipse cx="260" cy="185" rx="194" ry="71" opacity=".4"/>
+  <circle cx="92" cy="118" r="4" fill="#ac97ff"/><circle cx="466" cy="230" r="6" fill="#b8a8ff"/>
+ </g>
+ <ellipse cx="258" cy="312" rx="99" ry="11" filter="url(#blur)" fill="#6134e0" opacity=".33"/>
+ <g transform="translate(260 170) rotate(-12) skewX(-3)">
+  <use href="#tile" y="10" x="-3" fill="url(#depth)"/>
+  <use href="#tile" fill="url(#face)" stroke="url(#glint)" stroke-width="2.5"/>
+  <path d="M-94-53Q-93-92-54-95" stroke="#fff" stroke-linecap="round" stroke-width="2" opacity=".35"/>
+  <g fill="white" filter="url(#shade)" transform="translate(-64 -62) scale(2)">
+    <path d="M23.2 4a5.5 5.5 0 0 1 5.4 6.5L27.6 16H42a5 5 0 0 1 0 10H25.8l-2 11.4C21.2 52.3 44.8 55 52.8 41.8a4.4 4.4 0 0 1 7.7 4.2C50.7 68.1 7.2 65.6 12.4 36.4L14.2 26H8a5 5 0 0 1 0-10h8l1.6-7.5A5.5 5.5 0 0 1 23.2 4Z"/>
+    <path class="wink" d="M34.4 30a3.15 3.15 0 0 1 3.1 3.7l-.9 5a3.15 3.15 0 0 1-6.2-1.1l.9-5a3.15 3.15 0 0 1 3.1-2.6Z"/>
+    <path d="M46.5 30a3.15 3.15 0 0 1 3.1 3.7l-.9 5a3.15 3.15 0 0 1-6.2-1.1l.9-5a3.15 3.15 0 0 1 3.1-2.6Z"/>
+    <use href="#spark" transform="translate(55 10) scale(.62)"/>
+  </g>
+ </g>
+ <use href="#spark" transform="translate(405 84) scale(1.28)" fill="#8d70ff"/>
+ <use href="#spark" transform="translate(428 62) scale(.58)" fill="#baa5ff"/>
+ <use href="#spark" transform="translate(107 235) scale(.94)" fill="#8f72ff"/>
+ <circle cx="84" cy="206" r="3" fill="#ad95ff"/>
+ <style>@media (prefers-reduced-motion:no-preference){.wink{transform-origin:33px 36px;animation:w 6s infinite}@keyframes w{0%,45%,51%,100%{transform:scaleY(1)}48%{transform:scaleY(.19)}}}</style>
+</svg>

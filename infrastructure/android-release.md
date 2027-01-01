@@ -9,3 +9,7 @@ The Android website channel uses one signing identity for ir.timifi.app. Other t
 5. The site smoke test installs the current live APK before upgrading to the staged one. After promotion, push a verification-only tag `verify-apk-notify-<newCode>-<newSha256>-from-<previousCode>-<previousSha256>` to test the automatic prompt on a fresh install of the previous site release. The job verifies both files, captures the dialog, then upgrades without uninstalling. Use lowercase digests from the signed release records. A corrective release must have a higher version code.
 
 The site build checks on app opens or returns to the foreground, at most once per six hours after a successful check. The account panel can check immediately. Android owns installation approval and may prompt for permission to install from this source. Later skips that version for automatic prompts. The APK update path is excluded from store and white-label profiles.
+
+## Private upgrade checks
+
+Before enabling site/home.conf, provision /etc/nginx/snippets/timifi-apk-check.conf (root only, 0600) with `if ($http_x_timifi_check != "REPLACE_WITH_RANDOM_64_HEX") { return 404; }` using a random token matching repository secret TIMIFI_APK_QA. Never commit this include. Only latest/{latest,CODE}.apk hard links are served publicly. Stage rotates check to the candidate and previous release only. After the notification smoke test, unlink the check symlink if it still points to CODE/check. Keep the release directories intact.
