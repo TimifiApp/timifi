@@ -12,11 +12,15 @@ import {
   View,
 } from 'react-native'
 import { LinearGradient } from 'expo-linear-gradient'
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake'
+import { messageAlign } from './chatRules'
+import { readyCue } from './liveCue'
 import { Accent, Brand } from './identity'
 import { Icon, T } from './kit'
 import { ControlSurface } from './ControlSurface'
 import { isFa } from './locale.ts'
-import { api, url, type Job, type User } from './net'
+import { api, url, NetworkError, type Job, type User } from './net'
+import { phonePrompt } from './phoneRules'
 import { Review } from './Review'
 import { reviewBlock } from './permissionRules'
 import { PhoneTask } from './PhoneTask'
@@ -171,6 +175,70 @@ function Pulse({ active, connecting }: { active: boolean; connecting: boolean })
     </View>
   )
 }
+let wakeId = 0
+function holdScreen() {
+  const tag = 'timifi-live-' + ++wakeId
+  const lock = activateKeepAwakeAsync(tag)
+  // Browsers may deny a screen lock. Audio should still work in that case.
+  void lock.catch(() => {})
+  return () => void lock.then(() => deactivateKeepAwake(tag)).catch(() => {})
+}
+
+function Captions({ text, limit }: { text: string; limit: number }) {
+  const { dim } = useTheme()
+  const viewport = useRef<React.ElementRef<typeof ScrollView>>(null)
+  const follow = useRef(true)
+  const lastY = useRef(0)
+  const touching = useRef(false)
+  const frame = useRef<number | undefined>(undefined)
+  const bottom = () => {
+    if (!follow.current || touching.current || frame.current !== undefined) return
+    frame.current = requestAnimationFrame(() => {
+      frame.current = undefined
+      // Browser smooth scrolling can be cancelled halfway by the next layout
+      // update in a streaming caption. Preserve native scrolling animations.
+      if (follow.current && !touching.current)
+        viewport.current?.scrollToEnd({ animated: Platform.OS !== 'web' })
+    })
+  }
+  useEffect(
+    () => () => {
+      if (frame.current !== undefined) cancelAnimationFrame(frame.current)
+    },
+    [],
+  )
+  return (
+    <ScrollView
+      testID="live-captions"
+      ref={viewport}
+      style={{ width: '100%', flexGrow: 0, flexShrink: 1, maxHeight: limit }}
+      contentContainerStyle={{ paddingHorizontal: 6, paddingVertical: 3 }}
+      onContentSizeChange={bottom}
+      onLayout={bottom}
+      onTouchStart={() => {
+        touching.current = true
+      }}
+      onTouchEnd={() => {
+        touching.current = false
+        bottom()
+      }}
+      onTouchCancel={() => {
+        touching.current = false
+      }}
+      bounces={false}
+      scrollEventThrottle={16}
+      onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+        const y = Math.max(0, contentOffset.y)
+        if (contentSize.height - layoutMeasurement.height - y <= 12) follow.current = true
+        else if (y < lastY.current) follow.current = false
+        lastY.current = y
+      }}
+    >
+      <T style={{ ...messageAlign(text), fontSize: 15, lineHeight: 25, color: dim }}>{text}</T>
+    </ScrollView>
+  )
+}
+
 export function LiveCall({
   token,
   room,
@@ -221,17 +289,42 @@ export function LiveCall({
     let socket: WebSocket | undefined, audio: Awaited<ReturnType<typeof sound>> | undefined
     // Hold a short opening phrase locally while the authenticated socket connects.
     const pending: string[] = []
-    const timeout = setTimeout(() => fail('error'), 18000)
+    const releaseScreen = holdScreen()
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    let promptTimeout: ReturnType<typeof setTimeout> | undefined
+    let suspended = false
+    let generation = 0
+    let granted = false
+    let connecting = false
+    function leaveCall() {
+      if (done) return
+      stop()
+      leave.current()
+    }
     const listener = AppState.addEventListener('change', (s) => {
       if (s === 'background') {
-        stop()
-        leave.current()
+        if (Platform.OS !== 'android' || !phonePrompt.pending()) return leaveCall()
+        // The native module releases its recorder on pause. Never record
+        // off-screen. Reopen audio on resume, keeping the same call and job.
+        suspended = true
+        generation++
+        audio?.close()
+        audio = undefined
+        pending.length = 0
+        promptTimeout ??= setTimeout(leaveCall, 90000)
+      } else if (s === 'active' && suspended) {
+        clearTimeout(promptTimeout)
+        promptTimeout = undefined
+        suspended = false
+        if (granted) void openAudio()
       }
     })
     function stop() {
       if (done) return
       done = true
+      releaseScreen()
       clearTimeout(timeout)
+      clearTimeout(promptTimeout)
       listener.remove()
       pending.length = 0
       audio?.close()
@@ -250,8 +343,17 @@ export function LiveCall({
       try {
         await microphone()
         if (done) return
+        granted = true
+        if (!suspended) await openAudio()
+      } catch {
+        fail('mic')
+      }
+    }
+    async function openAudio() {
+      const current = ++generation
+      try {
         const device = await sound((data) => {
-          if (done) return
+          if (done || current !== generation) return
           if (!data) return fail('mic')
           if (quiet) return
           if (!ready) {
@@ -263,14 +365,19 @@ export function LiveCall({
           if (socket.bufferedAmount > 144000) return fail('error')
           socket.send(data)
         })
-        if (done) {
+        if (done || current !== generation) {
           device.close()
           return
         }
         audio = device
+        if (quiet) device.mute(true)
       } catch {
+        if (current !== generation) return
         return fail('mic')
       }
+      if (connecting) return
+      connecting = true
+      timeout = setTimeout(() => fail('error'), 18000)
       try {
         const { ticket } = await api<{ ticket: string }>('live', token, {
           language: isFa ? 'fa' : 'en',
@@ -325,10 +432,12 @@ export function LiveCall({
                   })
                 break
               case 'ready':
+                if (ready) break
                 ready = true
                 for (const chunk of pending.splice(0)) ws.send(chunk)
                 clearTimeout(timeout)
                 status('ready')
+                audio?.play(readyCue())
                 break
               case 'speech':
                 audio?.cut()
@@ -336,6 +445,7 @@ export function LiveCall({
                 status('hearing')
                 break
               case 'wait':
+                subtitle('')
                 status('thinking')
                 break
               case 'audio':
@@ -343,7 +453,7 @@ export function LiveCall({
                 audio?.play(m.data)
                 break
               case 'caption':
-                subtitle((text) => (text + m.data).slice(-380))
+                subtitle((text) => (text + m.data).slice(-12000))
                 break
               case 'end':
                 status('ready')
@@ -355,14 +465,22 @@ export function LiveCall({
             fail('error')
           }
         }
-      } catch {
-        fail('error')
+      } catch (error) {
+        if (!done && compact && error instanceof NetworkError && error.status === 503) {
+          stop()
+          ;(callbacks.current.toChat || leave.current)()
+        } else fail('error')
       }
     }
     void start()
     return stop
   }, [attempt, token, room])
   const failed = phase === 'error' || phase === 'mic'
+  const short = height < 440
+  // Align the viewport with full caption lines, leaving the call controls fixed.
+  const captionRoom = Math.min(height * (compact ? 0.23 : 0.34), height - (short ? 186 : 276))
+  const lines = Math.max(2, Math.min(compact ? 6 : 10, Math.floor((captionRoom - 6) / 25)))
+  const captionHeight = lines * 25 + 6
   const label = failed
     ? isFa
       ? 'تلاش دوباره'
@@ -380,12 +498,14 @@ export function LiveCall({
         alignSelf: 'center',
         width: '100%',
         maxWidth: 420,
+        maxHeight: compact ? height - 72 : '100%',
+        flexShrink: 1,
         backgroundColor: compact ? 'transparent' : theme.surface,
         borderColor: theme.edge,
         borderWidth: compact ? 0 : 1,
         borderRadius: 30,
-        padding: compact ? 6 : 22,
-        gap: 14,
+        padding: compact ? 6 : short ? 12 : 22,
+        gap: short ? 8 : 14,
         overflow: 'hidden',
       }}
     >
@@ -394,7 +514,7 @@ export function LiveCall({
         colors={[accent + (compact ? '00' : '16'), accent + '00']}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 160 }}
       />
-      <View style={{ alignItems: 'center', gap: 7 }}>
+      <View style={{ alignItems: 'center', gap: 7, flexShrink: 1 }}>
         {review ? (
           <ScrollView
             testID="live-approval"
@@ -417,7 +537,7 @@ export function LiveCall({
           </ScrollView>
         ) : (
           <>
-            {phase === 'working' || phase === 'thinking' ? (
+            {short && caption && !failed ? null : phase === 'working' || phase === 'thinking' ? (
               <WorkingMark size={44} />
             ) : (
               <Pulse
@@ -432,19 +552,15 @@ export function LiveCall({
                   : 'Microphone muted'
                 : messages[phase]}
             </T>
-            {(caption || failed) && (
-              <T
-                numberOfLines={compact ? 3 : 6}
-                ellipsizeMode="head"
-                style={{ fontSize: 14, lineHeight: 23, color: theme.dim, textAlign: 'center' }}
-              >
-                {failed
-                  ? isFa
-                    ? 'می‌تونی به پیام صوتی معمولی برگردی.'
-                    : 'You can still send a voice message.'
-                  : caption}
+            {failed ? (
+              <T style={{ fontSize: 14, lineHeight: 23, color: theme.dim, textAlign: 'center' }}>
+                {isFa
+                  ? 'می‌تونی به پیام صوتی معمولی برگردی.'
+                  : 'You can still send a voice message.'}
               </T>
-            )}
+            ) : caption ? (
+              <Captions text={caption} limit={captionHeight} />
+            ) : null}
           </>
         )}
       </View>

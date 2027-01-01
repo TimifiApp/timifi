@@ -2,10 +2,33 @@ import { useTheme } from './theme'
 import { Accent } from './identity'
 import { tr, isFa, uiEnd } from './locale.ts'
 import React, { useEffect, useState } from 'react'
-import { Platform, Pressable, View } from 'react-native'
+import { AppState, Platform, Pressable, View } from 'react-native'
 import { away } from './background'
 import { Icon, Notice, T } from './kit'
-import { live, serverNow, type Job } from './net'
+import { api, live, serverNow, storageKey, type Job } from './net'
+import { keep } from './keep'
+
+const tipTimes = new Map<string, number>()
+async function claimTip(scope: string, token: string) {
+  const key = 'delivery-tip.' + scope
+  let until = tipTimes.get(key) ?? 0
+  try {
+    const stored =
+      Platform.OS === 'web'
+        ? Number(localStorage.getItem(storageKey + '.' + key))
+        : keep.read<number>(key)
+    if (stored && Number.isFinite(stored)) until = Math.max(until, stored)
+  } catch {}
+  if (until > serverNow()) return false
+  const claim = await api<{ show?: boolean; next?: number }>('delivery-tip', token, {})
+  const next = claim.next ?? serverNow() + 86400000
+  tipTimes.set(key, next)
+  try {
+    if (Platform.OS === 'web') localStorage.setItem(storageKey + '.' + key, String(next))
+    else keep.write(key, next)
+  } catch {}
+  return claim.show === true
+}
 
 function Small({ label, go }: { label: string; go: () => void }) {
   const { dim } = useTheme()
@@ -26,11 +49,17 @@ function Small({ label, go }: { label: string; go: () => void }) {
 // Says plainly where a message is: still on this device, refused, or with the assistant.
 export function Delivery({
   job,
+  token,
+  scope,
+  current,
   alerts,
   edit,
   remove,
 }: {
   job: Job
+  token: string
+  scope: string
+  current: boolean
   // Opens the browser alerts where the server can send them.
   alerts?: () => void
   edit: () => void
@@ -41,13 +70,31 @@ export function Delivery({
   const [asking, setAsking] = useState(false)
   const [denied, setDenied] = useState(false)
   const working = live(job)
-  const [long, wait] = useState(false),
+  const [tip, showTip] = useState(''),
     [granted, know] = useState<boolean>()
   useEffect(() => {
-    if (!working) return
-    const timer = setTimeout(() => wait(true), Math.max(0, job.created + 12000 - serverNow()))
-    return () => clearTimeout(timer)
-  }, [working, job.created])
+    if (!working || !current) {
+      showTip('')
+      return
+    }
+    let cancelled = false
+    const show = () => {
+      if (AppState.currentState !== 'active' || serverNow() < job.created + 12000) return
+      void claimTip(scope, token)
+        .then((ok) => {
+          if (ok && !cancelled) showTip(job.id)
+        })
+        .catch(() => {})
+    }
+    const timer = setTimeout(show, Math.max(0, job.created + 12000 - serverNow()) + 10)
+    const sub = AppState.addEventListener('change', show)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      sub.remove()
+    }
+  }, [working, current, scope, token, job.id, job.created])
+  const long = current && tip === job.id
   const waiting = job.status === 'waiting'
   const ask = away.possible && (waiting || (working && long))
   useEffect(() => {

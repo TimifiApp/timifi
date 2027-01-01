@@ -1,8 +1,9 @@
 import { useTheme } from './theme'
-import { tr } from './locale.ts'
+import { isFa, tr } from './locale.ts'
 import React, { useContext, useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  AppState,
   Keyboard,
   Platform,
   Pressable,
@@ -36,6 +37,16 @@ type Props = {
 }
 type FormProps = { busy: boolean; save: (data: object) => void; back: () => void; error: string }
 const names = { none: tr('بدون کلید'), bearer: 'Bearer', apiKey: 'X-API-Key' }
+function shared(link: McpLink) {
+  return link.managed && !link.ownKey
+}
+function statusLabel(link: McpLink) {
+  if (!link.enabled) return tr('غیرفعال')
+  if (shared(link) && link.pending) return tr('در انتظار فعال‌سازی')
+  if (!link.tools.length) return tr('ابزاری پیدا نشد')
+  if (link.tools.every((t) => t.mode === 'off')) return tr('همهٔ ابزارها خاموش‌اند')
+  return tr('متصل')
+}
 function Steps({ second = false }: { second?: boolean }) {
   const theme = useTheme()
   const { s, dim, edge, muted, ok } = theme
@@ -140,8 +151,12 @@ function Editor({
   error,
 }: FormProps & { original?: McpLink; initial: McpPage }) {
   const { s, ui, red } = useTheme()
-  const [name, setName] = useState(initial.name || original?.name || '')
-  const [url, setUrl] = useState(initial.url || original?.url || '')
+  const [name, setName] = useState(
+    original?.managed ? original.name : initial.name || original?.name || '',
+  )
+  const [url, setUrl] = useState(
+    original?.managed ? original.url : initial.url || original?.url || '',
+  )
   const [auth, select] = useState<McpLink['auth']>(original?.auth || 'none')
   const [secret, write] = useState('')
   const [remove, confirm] = useState(false)
@@ -157,23 +172,24 @@ function Editor({
       auth,
       secret: auth !== 'none' && key ? key : undefined,
     })
+  const reset = !!original?.managed
   if (remove && original)
     return (
       <Pane
         key="remove"
-        title={tr('حذف اتصال')}
+        title={reset ? tr('حذف کلید شخصی') : tr('حذف اتصال')}
         back={() => confirm(false)}
         error={error}
         busy={busy}
         footer={
           <View style={s.row}>
             <Btn
-              label={tr('حذف اتصال')}
+              label={reset ? tr('حذف کلید شخصی') : tr('حذف اتصال')}
               icon="trash"
               color={red}
               style={{ flex: 1 }}
               disabled={busy}
-              go={() => save({ action: 'remove', id: original.id })}
+              go={() => save({ action: reset ? 'useShared' : 'remove', id: original.id })}
             />
             <Btn label={tr('انصراف')} go={() => confirm(false)} disabled={busy} />
           </View>
@@ -182,10 +198,14 @@ function Editor({
         <Notice
           icon="trash"
           color={red}
-          title={tr('اتصال «') + original.name + tr('» حذف شود؟')}
-          body={tr(
-            'کلید ذخیره‌شده هم حذف می‌شود. برای اتصال دوباره باید اطلاعات سرویس را وارد کنی.',
-          )}
+          title={reset ? original.name : tr('اتصال «') + original.name + tr('» حذف شود؟')}
+          body={
+            reset
+              ? tr('کلید شخصی از این حساب حذف می‌شود و اتصال به اعتبار تیمیفی برمی‌گردد.')
+              : tr(
+                  'کلید ذخیره‌شده هم حذف می‌شود. برای اتصال دوباره باید اطلاعات سرویس را وارد کنی.',
+                )
+          }
         />
         <T selectable style={[ltr, ui.hint]}>
           {original.url}
@@ -194,14 +214,14 @@ function Editor({
     )
   return (
     <Pane
-      title={original ? tr('ویرایش اتصال') : tr('افزودن اتصال')}
+      title={original?.managed ? original.name : original ? tr('ویرایش اتصال') : tr('افزودن اتصال')}
       busy={busy}
       error={error}
       back={back}
       footer={
         <Btn
           primary
-          disabled={busy || !valid}
+          disabled={busy || !valid || (!!original?.managed && !key)}
           icon="plug"
           label={
             busy
@@ -215,55 +235,76 @@ function Editor({
       }
     >
       {!original && <Steps />}
-      <Field
-        label={tr('نام سرویس')}
-        placeholder={tr('مثلاً تقویم من')}
-        value={name}
-        change={setName}
-        limit={55}
-        disabled={busy}
-      />
-      <Field
-        label={tr('نشانی MCP')}
-        placeholder="https://example.com/mcp"
-        value={url}
-        change={(v) => {
-          if (secret) write('')
-          setUrl(v)
-        }}
-        limit={600}
-        url
-        disabled={busy}
-      />
-      <View style={ui.section}>
-        <T bold style={ui.title}>
-          {tr('روش اتصال')}
-        </T>
-        <Choice
-          label={tr('روش اتصال')}
-          labels={names}
-          value={auth}
-          disabled={busy}
-          change={(v) => {
-            select(v)
-            write('')
-          }}
+      {original?.managed ? (
+        <Notice
+          icon="lock"
+          body={
+            original.ownKey
+              ? tr('از کلید شخصی تو استفاده می‌شود.')
+              : tr(
+                  'این اتصال با اعتبار تیمیفی کار می‌کند. اگر می‌خواهی از اعتبار خودت استفاده کنی، کلید شخصی‌ات را وارد کن.',
+                )
+          }
         />
-        <T style={ui.hint}>
-          {auth === 'none'
-            ? tr('برای سرویس عمومی از «بدون کلید» استفاده کن.')
-            : auth === 'bearer'
-              ? tr('توکن پس از کلمهٔ Bearer را وارد کن.')
-              : tr('کلید مربوط به X-API-Key را وارد کن.')}
-        </T>
-      </View>
+      ) : (
+        <>
+          <Field
+            label={tr('نام سرویس')}
+            placeholder={tr('مثلاً تقویم من')}
+            value={name}
+            change={setName}
+            limit={55}
+            disabled={busy}
+          />
+          <Field
+            label={tr('نشانی MCP')}
+            placeholder="https://example.com/mcp"
+            value={url}
+            change={(v) => {
+              if (secret) write('')
+              setUrl(v)
+            }}
+            limit={600}
+            url
+            disabled={busy}
+          />
+          <View style={ui.section}>
+            <T bold style={ui.title}>
+              {tr('روش اتصال')}
+            </T>
+            <Choice
+              label={tr('روش اتصال')}
+              labels={names}
+              value={auth}
+              disabled={busy}
+              change={(v) => {
+                select(v)
+                write('')
+              }}
+            />
+            <T style={ui.hint}>
+              {auth === 'none'
+                ? tr('برای سرویس عمومی از «بدون کلید» استفاده کن.')
+                : auth === 'bearer'
+                  ? tr('توکن پس از کلمهٔ Bearer را وارد کن.')
+                  : tr('کلید مربوط به X-API-Key را وارد کن.')}
+            </T>
+          </View>
+        </>
+      )}
       {auth !== 'none' && (
         <Field
-          label={reusable ? tr('کلید جدید (اختیاری)') : tr('کلید دسترسی')}
+          label={
+            original?.managed
+              ? tr('کلید شخصی')
+              : reusable
+                ? tr('کلید جدید (اختیاری)')
+                : tr('کلید دسترسی')
+          }
           secret
           value={secret}
           change={write}
-          placeholder={reusable ? '••••••••' : 'Token'}
+          placeholder={reusable && (!original.managed || original.ownKey) ? '••••••••' : 'Token'}
           limit={4096}
           disabled={busy}
         />
@@ -274,7 +315,15 @@ function Editor({
           'فقط به سرویس مورداعتماد وصل شو. کلید روی سرور رمزگذاری می‌شود. ابزارهای جدید قبل از هر اجرا در چت اجازه می‌گیرند.',
         )}
       />
-      {original && (
+      {original?.managed && original.ownKey && (
+        <Btn
+          icon="retry"
+          label={tr('حذف کلید شخصی و بازگشت به اعتبار تیمیفی')}
+          disabled={busy}
+          go={() => confirm(true)}
+        />
+      )}
+      {original && !original.managed && (
         <Btn
           icon="trash"
           label={tr('حذف اتصال')}
@@ -490,6 +539,7 @@ export function Connections({ token, initial, logout, back, close, pending, revi
   const { desktop } = useContext(Layout)
   const [page, go] = useState(initial)
   const [data, set] = useState<McpRegistry>()
+  const [stale, setStale] = useState(false)
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
   const [notice, note] = useState('')
@@ -499,6 +549,7 @@ export function Connections({ token, initial, logout, back, close, pending, revi
   const [bulk, setBulk] = useState(false)
   const [connected, showSteps] = useState(false)
   const lock = useRef(false)
+  const backgroundRead = useRef<AbortController | null>(null)
   const active = useRef(true)
   const scroll = useRef(0)
   const link = data?.links.find((l) => l.id === page.id)
@@ -516,6 +567,7 @@ export function Connections({ token, initial, logout, back, close, pending, revi
   }
   async function load(body?: object) {
     if (lock.current) return
+    backgroundRead.current?.abort()
     lock.current = true
     wait(true)
     fail('')
@@ -529,8 +581,9 @@ export function Connections({ token, initial, logout, back, close, pending, revi
       )
       if (!active.current) return
       set(next)
+      setStale(false)
       const action = (body as { action?: string } | undefined)?.action
-      if (action === 'save') {
+      if (action === 'save' || action === 'useShared') {
         const id = page.id || next.links.at(-1)?.id
         move({ page: 'detail', id })
         showSteps(!page.id)
@@ -576,6 +629,45 @@ export function Connections({ token, initial, logout, back, close, pending, revi
       active.current = false
     }
   }, [])
+  // A service may become available without a change in the user's revision.
+  // Never replace an in-progress key or permission edit with a background read.
+  const browsing =
+    !!data && !busy && !bulk && !toolName && (page.page === 'list' || page.page === 'detail')
+  useEffect(() => {
+    if (!browsing) return
+    const sync = async () => {
+      if (AppState.currentState !== 'active' || lock.current || backgroundRead.current) return
+      const read = new AbortController()
+      backgroundRead.current = read
+      try {
+        const latest = await api<McpRegistry>('mcp', token, undefined, undefined, read.signal)
+        if (read.signal.aborted || lock.current) return
+        set(latest)
+        setStale(false)
+      } catch (e) {
+        if (read.signal.aborted || lock.current) return
+        if (e instanceof NetworkError && e.status === 401) return logout()
+        if (e instanceof NetworkError && e.status === 403) {
+          set(undefined)
+          fail(tr('دسترسی به اتصال‌ها تغییر کرده است.'))
+          return
+        }
+        setStale(true)
+      } finally {
+        if (backgroundRead.current === read) backgroundRead.current = null
+      }
+    }
+    const app = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void sync()
+    })
+    const timer = setInterval(() => void sync(), 60000)
+    return () => {
+      app.remove()
+      clearInterval(timer)
+      backgroundRead.current?.abort()
+      backgroundRead.current = null
+    }
+  }, [browsing, token])
   useEffect(() => {
     if (!notice) return
     const n = setTimeout(() => note(''), 3500)
@@ -584,7 +676,13 @@ export function Connections({ token, initial, logout, back, close, pending, revi
   const list = () => move({ page: 'list' })
   const details = () => move({ page: 'detail', id: page.id })
   const edit = (action: string) => void load({ action, id: link?.id })
-  const status = { busy, error, notice }
+  const status = {
+    busy,
+    error:
+      error ||
+      (browsing && stale ? tr('ارتباط برقرار نشد. آخرین دسترسی‌های دریافتی را می‌بینی.') : ''),
+    notice,
+  }
   const pendingLink = pending > 0 ? <PendingButton count={pending} go={review} /> : null
   if (!data)
     return (
@@ -709,13 +807,20 @@ export function Connections({ token, initial, logout, back, close, pending, revi
                           backgroundColor: enabled ? ok : theme.hint,
                         }}
                       />
-                      <T style={{ color: enabled ? ok : dim, fontSize: 13 }}>
-                        {l.enabled ? tr('متصل') : tr('غیرفعال')}
-                      </T>
+                      <T style={{ color: enabled ? ok : dim, fontSize: 13 }}>{statusLabel(l)}</T>
                     </View>
                     <T style={s.sub}>
-                      {l.enabled ? fa(n) + tr(' ابزار فعال') : tr('اتصال متوقف است')}{' '}
-                      {tr('· مدیریت دسترسی‌ها')}
+                      {!l.enabled
+                        ? tr('اتصال متوقف است')
+                        : shared(l) && l.pending
+                          ? tr('بررسی خودکار')
+                          : fa(n) + tr(' ابزار فعال')}{' '}
+                      {'· '}
+                      {l.managed
+                        ? l.ownKey
+                          ? tr('کلید شخصی')
+                          : tr('اعتبار تیمیفی')
+                        : tr('مدیریت دسترسی‌ها')}
                     </T>
                   </View>
                   <Icon name="next" size={19} color={dim} />
@@ -728,18 +833,23 @@ export function Connections({ token, initial, logout, back, close, pending, revi
           icon="shield"
           title={tr('تأیید دسترسی کجاست؟')}
           body={tr(
-            'تأیید اولیه لازم نیست. ابزارهای جدید قبل از هر اجرا در گفتگو اجازه می‌گیرند. برای اجازه دادن، «تأیید همین اجرا» را بزن.',
+            'اگر کاری به اجازه نیاز داشته باشد، در گفتگو از تو می‌پرسیم. برای تغییر این رفتار، سرویس را انتخاب کن.',
           )}
         />
       </Pane>
     )
   const counts = countTools(link.tools)
+  const reads = link.tools.filter((t) => t.readOnly && t.mode !== 'off')
+  const autoCount = reads.filter((t) => t.mode === 'auto').length
+  const autoLabel = isFa ? 'استعلام خودکار' : 'Automatic lookups'
   const tools = filterTools(link.tools, query, mode)
   const n = counts.ask + counts.auto
   const summary = !link.enabled
     ? tr('اتصال غیرفعال است')
     : !link.tools.length
-      ? tr('ابزاری پیدا نشد')
+      ? shared(link) && link.pending
+        ? tr('در انتظار فعال‌سازی')
+        : tr('ابزاری پیدا نشد')
       : !n
         ? tr('همهٔ ابزارها خاموش‌اند')
         : connected
@@ -748,11 +858,13 @@ export function Connections({ token, initial, logout, back, close, pending, revi
   const guidance = !link.enabled
     ? tr('برای استفاده، کلید بالای صفحه را روشن کن.')
     : !link.tools.length
-      ? tr('اتصال برقرار شد، اما سرویس هنوز ابزاری معرفی نکرده است.')
+      ? shared(link) && link.pending
+        ? tr('سرور دسترسی را خودکار بررسی می‌کند. نیازی به وارد کردن کلید نیست.')
+        : tr('اتصال برقرار شد، اما سرویس هنوز ابزاری معرفی نکرده است.')
       : !n
         ? tr('یک ابزار را انتخاب کن و دسترسی‌اش را تغییر بده.')
         : counts.ask === n
-          ? tr('تأیید اولیه لازم نیست. موقع استفاده، در چت روی «تأیید همین اجرا» بزن.')
+          ? tr('قبل از هر اجرا در گفتگو از تو اجازه می‌گیریم.')
           : counts.ask === 0
             ? tr('همهٔ ابزارهای فعال بدون پرسیدن اجرا می‌شوند.')
             : fa(counts.ask) +
@@ -789,7 +901,12 @@ export function Connections({ token, initial, logout, back, close, pending, revi
               {link.name}
             </T>
             <T style={s.sub}>
-              {link.enabled ? tr('متصل') : tr('غیرفعال')} · {names[link.auth]}
+              {statusLabel(link)} ·{' '}
+              {link.managed
+                ? link.ownKey
+                  ? tr('کلید شخصی')
+                  : tr('اعتبار تیمیفی')
+                : names[link.auth]}
             </T>
           </View>
           <Switch
@@ -805,17 +922,55 @@ export function Connections({ token, initial, logout, back, close, pending, revi
         <T selectable style={[ltr, { color: dim, fontSize: 13, lineHeight: 21 }]}>
           {link.url}
         </T>
+        {reads.length > 0 && (
+          <View style={[s.row, { gap: 12, paddingVertical: 6 }]}>
+            <View style={{ flex: 1, gap: 3 }}>
+              <T bold>{autoLabel}</T>
+              <T style={s.sub}>
+                {isFa
+                  ? 'اگر روشن باشد، اطلاعات لازم برای استعلام‌های فقط‌خواندنی بدون پرسیدن به این سرویس فرستاده می‌شود.'
+                  : 'Send lookup inputs to this service without asking for tools marked read-only.'}
+              </T>
+              {autoCount > 0 && autoCount < reads.length && (
+                <T style={s.sub}>
+                  {isFa
+                    ? fa(autoCount) + ' از ' + fa(reads.length) + ' استعلام خودکار است.'
+                    : autoCount + ' of ' + reads.length + ' lookups are automatic.'}
+                </T>
+              )}
+            </View>
+            <Switch
+              accessibilityLabel={autoLabel}
+              disabled={busy || !link.enabled || stale}
+              value={autoCount === reads.length}
+              onValueChange={(yes) => {
+                const mode = yes ? 'auto' : 'ask'
+                void load({
+                  action: 'bulk',
+                  id: link.id,
+                  scope: 'readOnly',
+                  mode,
+                  tools: reads.filter((t) => t.mode !== mode).map((t) => t.name),
+                  includeOff: false,
+                })
+              }}
+              trackColor={{ true: color, false: edge }}
+              thumbColor="white"
+              {...(Platform.OS === 'web' ? { activeThumbColor: 'white' } : {})}
+            />
+          </View>
+        )}
         <View style={s.row}>
           <Btn
             style={{ flex: 1, minHeight: 44 }}
             disabled={busy}
             icon="retry"
             label={tr('به‌روزرسانی')}
-            go={() => edit('refresh')}
+            go={() => (shared(link) ? void load() : edit('refresh'))}
           />
           <Btn
             style={{ minHeight: 44 }}
-            label={tr('ویرایش')}
+            label={link.managed ? tr('کلید شخصی') : tr('ویرایش')}
             icon="edit"
             disabled={busy}
             go={() => move({ page: 'edit', id: link.id })}

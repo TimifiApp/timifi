@@ -3,7 +3,7 @@ import { tr, uiLocale } from './locale.ts'
 import React, { useContext, useState, useEffect, useRef } from 'react'
 import { AppState, Platform, View, Pressable } from 'react-native'
 import { Accent } from './identity'
-import { api, NetworkError, fa } from './net'
+import { api, NetworkError, fa, personalPath } from './net'
 import { Btn, T, Icon, Sheet } from './kit'
 import { Glyph, Notice, Surface } from './SettingsUI'
 
@@ -115,7 +115,7 @@ export function WatchCenter({
       }
       if (supports())
         navigator.serviceWorker
-          .getRegistration('/personal/')
+          .getRegistration(personalPath)
           .then(async (r) =>
             on(!!(await r?.pushManager.getSubscription()) && Notification.permission === 'granted'),
           )
@@ -160,8 +160,8 @@ export function WatchCenter({
         fail(tr('اجازهٔ اعلان این سایت را از تنظیمات مرورگر فعال کن.'))
         return
       }
-      const registration = await navigator.serviceWorker.register('/personal/alerts.js', {
-        scope: '/personal/',
+      const registration = await navigator.serviceWorker.register(personalPath + 'alerts.js', {
+        scope: personalPath,
       })
       await navigator.serviceWorker.ready
       const current = await registration.pushManager.getSubscription()

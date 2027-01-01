@@ -1,5 +1,5 @@
 import { useTheme } from './theme'
-import { tr, uiAlign, uiEnd } from './locale.ts'
+import { isFa, tr, uiAlign, uiEnd } from './locale.ts'
 import React, { useState, useEffect, useContext } from 'react'
 import { View, Pressable, Platform } from 'react-native'
 import { T, Btn, Icon } from './kit'
@@ -61,6 +61,10 @@ export function Review({ job, disabled, decide, context }: Props) {
   const color = useContext(Accent)
   const block = reviewBlock(job)
   const [raw, toggle] = useState(false)
+  useEffect(() => {
+    toggle(false)
+    tick(serverNow())
+  }, [job.id, job.version])
   const [width, measure] = useState(0)
   const remaining = Math.max(0, Math.ceil(((job.until || 0) - time) / 1000))
   useEffect(() => {
@@ -70,7 +74,11 @@ export function Review({ job, disabled, decide, context }: Props) {
   }, [job.status, !!remaining])
   if (!block) return null
   const expired = remaining === 0 || job.status !== 'review'
-  const call = block.params !== null && /^[a-zA-Z0-9_:.\-]+$/.test(block.title)
+  const call =
+    !block.browser &&
+    !block.watch &&
+    !block.access &&
+    (block.operation || (block.params != null && /^[a-zA-Z0-9_:.\-]+$/.test(block.title)))
   const params = Object.entries(block.params || {})
   const lines = JSON.stringify(block.params, null, 2)
   const batch: string[] | undefined =
@@ -82,15 +90,146 @@ export function Review({ job, disabled, decide, context }: Props) {
   // write arguments or permission changes visible before granting access.
   const same = address && (address === block.url || address.startsWith(block.url + '/'))
   const values = same ? params.filter(([key]) => key !== tr('نشانی')) : params
+  if (call) {
+    const read = block.operation?.readOnly === true
+    const purpose = block.operation?.purpose
+    const domain = block.url?.split('/')[2] || block.url
+    // The model's user-facing line is explanatory only. Keep the actual target and
+    // consequential arguments in view, with the complete payload available for inspection.
+    const preview = values
+      .flatMap(([key, value]) => {
+        if (value == null) return []
+        if (read && typeof value === 'string' && value.trim()) return [value]
+        return [key + ' = ' + JSON.stringify(value)]
+      })
+      .join('  ·  ')
+    const details = raw === true
+    return (
+      <View
+        testID="approval-card"
+        style={{
+          width: '100%',
+          maxWidth: 420,
+          alignSelf: uiEnd,
+          gap: 6,
+          padding: 10,
+          paddingHorizontal: 13,
+          borderRadius: 20,
+          backgroundColor: theme.surface,
+          borderWidth: 1,
+          borderColor: edge,
+        }}
+      >
+        {context && (
+          <T style={ui.hint} numberOfLines={2}>
+            {job.input}
+          </T>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={details ? tr('بستن جزئیات') : tr('نمایش جزئیات')}
+          accessibilityState={{ expanded: details }}
+          hitSlop={4}
+          onPress={() => toggle(!details)}
+          style={({ pressed }) => [s.row, { gap: 7, minHeight: 30, opacity: pressed ? 0.65 : 1 }]}
+        >
+          <Icon name="shield" color={read ? color : amber} size={17} />
+          <T bold style={{ fontSize: 14, lineHeight: 21, flexShrink: 1 }}>
+            {block.service}
+          </T>
+          <T style={{ ...ltr, flex: 1, fontSize: 12, color: dim }} numberOfLines={1}>
+            {domain}
+          </T>
+          <Icon name={details ? 'up' : 'down'} color={dim} size={16} />
+        </Pressable>
+        <T style={{ fontSize: 14, lineHeight: 22, color: ink }}>
+          {purpose ||
+            (read
+              ? isFa
+                ? 'اجازه می‌دی اطلاعات رو بگیرم؟'
+                : 'May I look this up?'
+              : isFa
+                ? 'اجازه می‌دی این کار رو انجام بدم؟'
+                : 'Allow this action?')}
+        </T>
+        {!read && (
+          <T selectable style={{ fontSize: 13, lineHeight: 20, color: amber }}>
+            {isFa ? 'ممکنه اطلاعات تغییر کنه' : 'May change data'} · {block.title}
+          </T>
+        )}
+        {!!preview && (!read || !details) && (
+          <T
+            selectable
+            numberOfLines={read ? 2 : undefined}
+            style={{ color: read ? dim : ink, fontSize: 13, lineHeight: 20 }}
+          >
+            {preview}
+          </T>
+        )}
+        {details && (
+          <View style={{ backgroundColor: theme.muted, padding: 9, borderRadius: 12, gap: 4 }}>
+            <T selectable style={[ltr, { fontSize: 12, color: dim }]}>
+              {block.url}
+            </T>
+            {read && (
+              <T selectable style={[ltr, { fontSize: 13 }]}>
+                {block.title}
+              </T>
+            )}
+            <T testID="approval-details" selectable style={[ltr, { fontSize: 12, lineHeight: 18 }]}>
+              {lines}
+            </T>
+          </View>
+        )}
+        <View style={[s.row, { gap: 7, flexWrap: 'wrap', marginTop: 2 }]}>
+          {!expired && (
+            <>
+              <Btn
+                label={isFa ? 'اجازه بده' : 'Allow once'}
+                primary
+                disabled={disabled}
+                style={{
+                  minHeight: 44,
+                  paddingVertical: 4,
+                  paddingHorizontal: 16,
+                  borderRadius: 20,
+                }}
+                go={() => {
+                  if (job.until! > serverNow()) decide(job, true)
+                }}
+              />
+              <Btn
+                label={tr('رد کن')}
+                color={ink}
+                disabled={disabled}
+                style={{
+                  minHeight: 44,
+                  paddingVertical: 4,
+                  paddingHorizontal: 14,
+                  borderRadius: 20,
+                  borderWidth: 0,
+                  backgroundColor: theme.muted,
+                }}
+                go={() => decide(job, false)}
+              />
+            </>
+          )}
+          <View style={{ flex: 1 }} />
+          <Icon name="clock" size={13} color={dim} />
+          <T style={[ltr, { color: dim, fontSize: 12, fontVariant: ['tabular-nums'] }]}>
+            {expired ? tr('منقضی شد') : clock}
+          </T>
+        </View>
+      </View>
+    )
+  }
   const simple = block.browser && !values.length && !context
   const inline = simple && width >= 528 && !expired
   const approve = block.watch
     ? tr('شروع پیگیری')
     : block.browser
       ? tr('تأیید و ادامه')
-      : call
-        ? tr('تأیید همین اجرا')
-        : tr('تأیید تغییر')
+      : tr('تأیید تغییر')
   const actionStyle = {
     minHeight: inline ? 34 : 38,
     paddingVertical: 4,
@@ -185,11 +324,7 @@ export function Review({ job, disabled, decide, context }: Props) {
     <View style={[s.row, { gap: 9, minWidth: 0, flex: inline ? 1 : undefined }]}>
       <Glyph name={block.browser ? 'globe' : block.watch ? 'clock' : 'plug'} size={33} />
       <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-        <T
-          selectable
-          bold
-          style={[{ fontSize: 14, lineHeight: 22 }, call && ltr, { textAlign: uiAlign }]}
-        >
+        <T selectable bold style={{ fontSize: 14, lineHeight: 22, textAlign: uiAlign }}>
           {tr(block.title)}
         </T>
         {!block.browser && (

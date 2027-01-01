@@ -11,6 +11,8 @@ import {
   passiveRead,
   onlyOnce,
   phoneConsent,
+  phonePrompt,
+  reminderScopes,
   type Outcome,
   type PhoneBlock,
 } from './phoneRules'
@@ -25,6 +27,13 @@ type Native = {
   readAnswer: (text: string, language: string) => Promise<string>
   stopAnswer: () => void
   installUpdate: (code: number, sha: string, bytes: number) => Promise<string>
+  canInstallUpdate: () => boolean
+  updatePermission: () => Promise<boolean>
+  cancelUpdate: () => void
+  addListener: (
+    name: 'onUpdateProgress',
+    read: (event: { code: number; attempt: number; percent: number }) => void,
+  ) => { remove(): void }
   inPanel?: () => boolean
   closePanel: () => void
   // Missing in a build from before requests could come from other devices.
@@ -87,6 +96,10 @@ const titles = [
   ...['تنظیمات گوشی', 'وضعیت گوشی'],
 ]
 const consent = phoneConsent()
+const reminders = () => keep.read<string[]>('phone-reminders') || []
+function remember(scope: string | undefined, enabled: boolean) {
+  if (scope) keep.write('phone-reminders', reminderScopes(reminders(), scope, enabled))
+}
 export const phone = {
   possible: !!native,
   screenPhoto: () => native!.screenPhoto(),
@@ -103,10 +116,15 @@ export const phone = {
   who: (ref: string) => native!.who(ref),
   // Requests that the same account makes on the web or another device.
   farPossible: (me: User) => !!native?.link && !!me.phonePush,
+  remind: (me: User) =>
+    phone.on && phone.farPossible(me) && !phone.far(me) && reminders().includes(me.scope),
+  dismissReminder: (me: User) => remember(me.scope, false),
   far: (me: User) => phone.on && consent.allowed(own().farScope, me.scope),
   linkAttempt: consent.start,
   allowContacts: () =>
-    PermissionsAndroid.request('android.permission.READ_CONTACTS' as Permission).catch(() => {}),
+    phonePrompt
+      .request(() => PermissionsAndroid.request('android.permission.READ_CONTACTS' as Permission))
+      .catch(() => {}),
   // Also runs at every start, because Google may change the address of the phone.
   async link(token: string, me: User, attempt: number) {
     if (!consent.current(attempt) || !phone.on || !me.scope) return
@@ -132,18 +150,19 @@ export const phone = {
       await api('phone', token, { device, sub: null }).catch(() => {})
       return
     }
-    keep.write('phone', { ...own(), farScope: me.scope })
+    if (keep.write('phone', { ...own(), farScope: me.scope })) remember(me.scope, false)
   },
   // Without its keys the phone cannot read a request, even when the server is out of reach.
   async unlink(token: string) {
     const device = own().device
-    phone.signedOut()
+    phone.signedOut(false)
     await api('phone', token, { device, sub: null })
   },
-  signedOut() {
+  signedOut(remind = true) {
     if (!native?.link) return
     consent.revoke()
-    const { off, handsFree, realtime, readAloud } = own()
+    const { off, handsFree, realtime, readAloud, farScope } = own()
+    remember(farScope, remind && !off)
     if (!keep.write('phone', { device: uuid(), off, handsFree, realtime, readAloud }))
       keep.drop('phone')
     native.unlink?.()
@@ -164,8 +183,24 @@ export const phone = {
   },
   readAnswer: (text: string, lang: string) => native!.readAnswer(text, lang),
   stopAnswer: () => native?.stopAnswer(),
-  installUpdate: (code: number, sha: string, bytes: number) =>
-    native!.installUpdate(code, sha, bytes),
+  canInstallUpdate: () => native!.canInstallUpdate(),
+  updatePermission: () => native!.updatePermission(),
+  cancelUpdate: () => native?.cancelUpdate(),
+  async installUpdate(
+    code: number,
+    sha: string,
+    bytes: number,
+    progress: (attempt: number, percent: number) => void,
+  ) {
+    const sub = native!.addListener('onUpdateProgress', (event) => {
+      if (code === event.code) progress(event.attempt, event.percent)
+    })
+    try {
+      return await native!.installUpdate(code, sha, bytes)
+    } finally {
+      sub.remove()
+    }
+  },
   isAssistant: () => !!native?.isAssistant(),
   openApp: (room: string) => native?.openApp(room),
   inPanel: () => native?.inPanel?.() ?? false,
@@ -188,8 +223,9 @@ export const phone = {
       const allowed = passive
         ? await phone.readyToRead(block)
         : !permission ||
-          (await PermissionsAndroid.request(('android.permission.' + permission) as Permission)) ===
-            PermissionsAndroid.RESULTS.GRANTED
+          (await phonePrompt.request(() =>
+            PermissionsAndroid.request(('android.permission.' + permission) as Permission),
+          )) === PermissionsAndroid.RESULTS.GRANTED
       // The cached card may have been cancelled elsewhere while permission was open.
       const current = await api<Job>('jobs/' + job.id + (block.remote ? '?onPhone=1' : ''), token)
       const pending = phoneBlock(current, serverNow())

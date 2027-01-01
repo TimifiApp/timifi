@@ -9,8 +9,17 @@ import { Choice } from './SettingsUI'
 import { useTheme } from './theme'
 
 // The user chooses whether messages from the web and other devices may reach this phone.
-export function FarPhone({ me, token }: { me: User; token: string }) {
-  const { ui, red } = useTheme()
+export function FarPhone({
+  me,
+  token,
+  reminder = false,
+}: {
+  me: User
+  token: string
+  reminder?: boolean
+}) {
+  const { ui, red, s } = useTheme()
+  const [hidden, hide] = useState(false)
   const [on, set] = useState(phone.far(me)),
     [busy, wait] = useState(false),
     [error, fail] = useState(''),
@@ -40,6 +49,50 @@ export function FarPhone({ me, token }: { me: User; token: string }) {
       set(phone.far(me))
       wait(false)
     }
+  }
+  if (reminder) {
+    if (hidden || on || !phone.remind(me)) return null
+    return (
+      <View
+        style={{
+          alignSelf: 'center',
+          width: '100%',
+          maxWidth: 780,
+          paddingHorizontal: 14,
+          paddingBottom: 8,
+        }}
+      >
+        <View style={[s.row, { gap: 6 }]}>
+          <T style={[ui.hint, { flex: 1 }]}>
+            {isFa
+              ? 'با خروج از حساب، درخواست از وب روی این گوشی خاموش شد.'
+              : 'Signing out turned off web requests on this phone.'}
+          </T>
+          <Btn
+            primary
+            disabled={busy}
+            label={blocked ? (isFa ? 'اعلان‌ها' : 'Notifications') : isFa ? 'روشن کن' : 'Enable'}
+            go={() => {
+              if (blocked) {
+                block(false)
+                void Linking.openSettings()
+              } else void change(true)
+            }}
+          />
+          <Btn
+            round
+            icon="close"
+            disabled={busy}
+            label={isFa ? 'بستن' : 'Dismiss'}
+            go={() => {
+              phone.dismissReminder(me)
+              hide(true)
+            }}
+          />
+        </View>
+        {!!error && <T style={[ui.hint, { color: red }]}>{error}</T>}
+      </View>
+    )
   }
   return (
     <View style={{ gap: 6 }}>

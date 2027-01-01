@@ -74,7 +74,7 @@ export function GoogleButton({ token, complete }: GoogleProps) {
         v.toString(16).padStart(2, '0'),
       ).join('')
       await storage.set(pending, JSON.stringify({ verifier, until: Date.now() + 600000 }))
-      await Linking.openURL('https://timifi.ir/personal/#app-google=' + (await digest(verifier)))
+      await Linking.openURL('https://my.timifi.ir/#app-google=' + (await digest(verifier)))
     } catch {
       fail(true)
     } finally {

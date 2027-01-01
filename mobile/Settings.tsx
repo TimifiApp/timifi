@@ -765,6 +765,90 @@ function AssistantProfile({
     </Pane>
   )
 }
+function LiveModelPicker({ me, values, saving, save }: Props) {
+  const { s, ui, edge, green, dim } = useTheme()
+  const color = useContext(Accent)
+  const [open, expand] = useState(false)
+  const menu = me.liveModels
+  if (!me.realtime || !menu?.choices.length) return null
+  const title = isFa ? 'مدل گفت‌وگوی زنده' : 'Live voice model'
+  const fallback = menu.choices.find((m) => m.id === menu.defaultId)?.name ?? menu.defaultId
+  const selected = menu.choices.find((m) => m.id === values.liveModel)
+  const automatic = isFa ? 'پیش‌فرض تیمیفی' : 'Timifi default'
+  return (
+    <View style={{ gap: 6 }}>
+      <Surface>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          accessibilityValue={{ text: selected?.name ?? automatic + ' · ' + fallback }}
+          accessibilityState={{ expanded: open }}
+          onPress={() => expand(!open)}
+          style={({ pressed }) => [
+            s.row,
+            {
+              minHeight: 66,
+              gap: 10,
+              paddingHorizontal: 14,
+              paddingVertical: 9,
+              opacity: pressed ? 0.7 : 1,
+            },
+          ]}
+        >
+          <Icon name="mic" color={color} size={19} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <T bold>{title}</T>
+            {!open && <T style={ui.hint}>{selected?.name ?? fallback}</T>}
+          </View>
+          <Icon name={open ? 'up' : 'down'} size={16} color={dim} />
+        </Pressable>
+        {open &&
+          [{ id: null, name: automatic, provider: fallback }, ...menu.choices].map((item) => {
+            const active = (selected?.id ?? null) === item.id
+            return (
+              <Pressable
+                key={item.id ?? 'default'}
+                accessibilityRole="radio"
+                accessibilityLabel={item.name}
+                aria-checked={active}
+                accessibilityState={{ checked: active, disabled: saving }}
+                disabled={saving}
+                onPress={async () => {
+                  if (active || (await save({ liveModel: item.id }))) expand(false)
+                }}
+                style={({ pressed }) => [
+                  s.row,
+                  {
+                    borderTopColor: edge,
+                    borderTopWidth: StyleSheet.hairlineWidth,
+                    minHeight: 54,
+                    paddingVertical: 6,
+                    paddingHorizontal: 15,
+                    gap: 8,
+                    opacity: pressed ? 0.65 : 1,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <T bold={active} style={{ fontSize: 15 }}>
+                    {item.name}
+                  </T>
+                  <T style={[ui.hint, { fontSize: 12 }]}>{item.provider}</T>
+                </View>
+                {active && <Icon name="check" size={18} color={green} />}
+              </Pressable>
+            )
+          })}
+      </Surface>
+      <T style={ui.hint}>
+        {isFa
+          ? 'از تماس بعدی در همهٔ دستگاه‌ها اعمال می‌شود.'
+          : 'Applies to your next call on all devices.'}
+      </T>
+    </View>
+  )
+}
+
 export function Settings(props: Props) {
   const theme = useTheme()
   const { s, edge, ui, red } = theme
@@ -834,7 +918,7 @@ export function Settings(props: Props) {
     if (page === 'identity') return <AssistantProfile {...props} back={back} />
     if (page === 'android' && assistReady)
       return (
-        <Pane title={nav.android.label} back={back}>
+        <Pane title={nav.android.label} back={back} busy={props.saving} error={props.error}>
           {assistReady && (
             <Btn
               primary
@@ -882,6 +966,7 @@ export function Settings(props: Props) {
               </T>
             </View>
           )}
+          {launch === 'live' && <LiveModelPicker {...props} />}
           {phone.possible && props.voice && launch !== 'live' && (
             <View style={[s.row, { gap: 10 }]}>
               <View style={{ flex: 1 }}>
@@ -1031,9 +1116,10 @@ export function Settings(props: Props) {
       )
     return (
       <Pane key={page} title={nav[page].label} back={back} busy={props.saving} error={props.error}>
+        {page === 'conversation' && <LiveModelPicker {...props} />}
         {page === 'conversation' && !!props.models?.length && (
           <View style={{ gap: 12 }}>
-            <T style={ui.title}>{isFa ? 'مدل هوش مصنوعی' : 'AI model'}</T>
+            <T style={ui.title}>{isFa ? 'مدل گفتگوی متنی' : 'Chat model'}</T>
             <Surface>
               {props.models.map((id) => {
                 const active = (props.values.modelChoice ?? 'gpt-6.2-sol') === id

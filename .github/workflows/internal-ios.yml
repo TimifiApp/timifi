@@ -1,0 +1,83 @@
+name: Personal iOS test build
+on:
+  push:
+    tags: ['internal-ios-site-*']
+permissions:
+  contents: read
+jobs:
+  ios:
+    if: github.event.created && github.repository == 'TimifiApp/timifi'
+    runs-on: macos-26
+    timeout-minutes: 55
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_PUBLIC_PERSONAL: '1'
+      EXPO_PUBLIC_API_URL: https://my.timifi.ir
+      EXPO_NO_TELEMETRY: '1'
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Prepare native iOS project
+        run: |
+          npm ci --include=dev --no-audit --no-fund
+          npm run check
+          npm test
+          node expo.mjs prebuild --platform ios --no-install
+          cd ios
+          pod install
+      - name: Build iPhone simulator and unsigned device binaries
+        run: |
+          cd ios
+          project=$(find . -maxdepth 1 -name '*.xcworkspace' -print -quit)
+          scheme=$(basename "$project" .xcworkspace)
+          for sdk in iphonesimulator iphoneos; do
+            dest='generic/platform=iOS Simulator'
+            if [[ "$sdk" == iphoneos ]]; then dest='generic/platform=iOS'; fi
+            xcodebuild -workspace "$project" -scheme "$scheme" -sdk "$sdk" \
+              -destination "$dest" -configuration Release -derivedDataPath "$RUNNER_TEMP/products" \
+              ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build
+            app=$(find "$RUNNER_TEMP/products/Build/Products/Release-$sdk" -maxdepth 1 -name '*.app' -print -quit)
+            test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = ir.timifi.app
+            test -s "$app/main.jsbundle"
+            if [[ "$sdk" == iphonesimulator ]]; then
+              codesign --force --deep --sign - "$app"
+              ditto -c -k --keepParent "$app" ../Timifi-Simulator.zip
+            else
+              mkdir -p Payload
+              ditto "$app" "Payload/$(basename "$app")"
+              ditto -c -k --keepParent Payload ../Timifi-unsigned.ipa
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: timifi-ios-testing
+          path: |
+            mobile/Timifi-Simulator.zip
+            mobile/Timifi-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 5
+      - name: Launch on simulator
+        run: |
+          phone=$(xcrun simctl list devices available -j | python3 -c "import sys,json;print(next(d['udid'] for devices in json.load(sys.stdin)['devices'].values() for d in devices if d['name'].startswith('iPhone')))")
+          xcrun simctl bootstatus "$phone" -b
+          ditto -x -k Timifi-Simulator.zip "$RUNNER_TEMP/app"
+          xcrun simctl install "$phone" "$RUNNER_TEMP"/app/*.app
+          xcrun simctl launch "$phone" ir.timifi.app
+          sleep 10
+          xcrun simctl io "$phone" screenshot Timifi.png
+          xcrun simctl spawn "$phone" launchctl list | grep -E '^[0-9]+.*ir\.timifi\.app'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: ios-launch
+          path: mobile/Timifi.png
+          retention-days: 5

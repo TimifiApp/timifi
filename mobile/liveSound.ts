@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from 'expo'
 import { PermissionsAndroid, Platform } from 'react-native'
 import { uuid } from './net'
+import { phonePrompt } from './phoneRules'
 
 type Port = {
   startLive(id: string): void
@@ -15,7 +16,9 @@ export const liveSupported = !!native?.startLive
 export async function microphone() {
   if (
     !native ||
-    (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) !== 'granted'
+    (await phonePrompt.request(() =>
+      PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO),
+    )) !== 'granted'
   )
     throw Error('mic')
 }

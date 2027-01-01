@@ -1,9 +1,9 @@
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser'
-import { api, type User } from './net'
+import { api, personalHost, type User } from './net'
 export type LoginResult = { token: string; me: User }
 export const canUseKey = () =>
   window.isSecureContext &&
-  ['timifi.ir', 'staging.timifi.ir'].includes(location.hostname) &&
+  personalHost &&
   browserSupportsWebAuthn()
 export async function signInKey() {
   const { id, options } = await api<{

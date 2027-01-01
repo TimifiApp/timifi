@@ -9,6 +9,7 @@ export const uuid = () => Crypto.randomUUID()
 export type Options = {
   userProfile?: { given: string; family: string } | null
   modelChoice?: 'gpt-6.1-terra' | 'gpt-6.2-sol' | 'gpt-6.3-astra'
+  liveModel?: string | null
   effort?: 'low' | 'medium' | 'high'
   assistantIcon: import('./Companions').CompanionId
   browserDays: '1' | '7' | '30'
@@ -49,6 +50,9 @@ export type McpTool = {
   mode: 'ask' | 'auto' | 'off'
 }
 export type McpLink = {
+  managed?: boolean
+  ownKey?: boolean
+  pending?: boolean
   id: string
   name: string
   url: string
@@ -74,6 +78,7 @@ export type User = {
   chat: boolean
   voice: boolean
   realtime?: boolean
+  liveModels?: { defaultId: string; choices: { id: string; name: string; provider: string }[] }
   shortcuts: { id: string; icon: string; title: string }[]
 }
 export type Quote = { id: string; role: 'user' | 'assistant'; text: string }
@@ -137,11 +142,11 @@ export const fa = (s: unknown) =>
   !isFa ? String(s) : String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d])
 const web = Platform.OS === 'web'
 const host = web ? location.hostname : Constants.expoConfig?.hostUri?.split(':')[0]
+export const personalPath = web && host === 'my.timifi.ir' ? '/' : '/personal/'
+export const personalHost = web && ['my.timifi.ir', 'timifi.ir', 'staging.timifi.ir'].includes(host || '')
 export const url = (
-  web &&
-  process.env.EXPO_PUBLIC_PERSONAL === '1' &&
-  ['timifi.ir', 'staging.timifi.ir'].includes(host || '')
-    ? location.origin + '/personal'
+  personalHost && process.env.EXPO_PUBLIC_PERSONAL === '1'
+    ? location.origin + personalPath
     : customer?.server ||
       process.env.EXPO_PUBLIC_API_URL ||
       (__DEV__ && host ? 'http://' + host + ':4390' : '')

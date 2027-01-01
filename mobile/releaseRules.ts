@@ -1,5 +1,6 @@
+export type Release = { version: string; versionCode: number; sha256: string; bytes: number }
 export function newer(value: unknown, installed: number) {
-  const item = value as { version: string; versionCode: number; sha256: string; bytes: number }
+  const item = value as Release
   if (
     !item ||
     typeof item.version !== 'string' ||

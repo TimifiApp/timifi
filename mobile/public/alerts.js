@@ -14,7 +14,7 @@ self.addEventListener('push', (event) => {
           dir: 'rtl',
           lang: 'fa',
           tag: 'answer-' + room,
-          icon: '/personal/timifi.png',
+          icon: self.registration.scope + 'timifi.png',
           data: { room },
         })
         return
@@ -25,7 +25,7 @@ self.addEventListener('push', (event) => {
         dir: 'rtl',
         lang: 'fa',
         tag: 'watch-' + id,
-        icon: '/personal/timifi.png',
+        icon: self.registration.scope + 'timifi.png',
         data: { id },
       })
     })(),
@@ -37,14 +37,16 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     (async () => {
       const tabs = await self.clients.matchAll({ type: 'window' })
-      const tab = tabs.find((t) => new URL(t.url).pathname.startsWith('/personal/'))
+      const tab = tabs.find((t) => t.url.startsWith(self.registration.scope))
       if (tab) {
         await tab.focus()
         tab.postMessage(room ? { topic: 'answer-open', room } : { topic: 'watch-open', id })
         return
       }
       await self.clients.openWindow(
-        '/personal/#' + (room ? 'room=' + encodeURIComponent(room) : 'watch=' + encodeURIComponent(id)),
+        self.registration.scope +
+          '#' +
+          (room ? 'room=' + encodeURIComponent(room) : 'watch=' + encodeURIComponent(id)),
       )
     })(),
   )

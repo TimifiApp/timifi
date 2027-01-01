@@ -1,4 +1,4 @@
-// Every flavor has its own launcher artwork. Only the personal web build is mounted below /personal/.
+// Personal web assets keep the /personal/ prefix on both the dedicated host and staging.
 module.exports = ({ config }) => {
   const personal = process.env.EXPO_PUBLIC_PERSONAL === '1'
   if (process.env.TIMIFI_WHITE_LABEL === '1') {
@@ -43,8 +43,9 @@ module.exports = ({ config }) => {
   const site = personal && process.env.TIMIFI_ANDROID_SITE === '1'
   const release = require('./android-release.json')
   const assist = personal && {
+    version: release.version,
+    ios: { ...config.ios, buildNumber: String(release.versionCode) },
     ...(site && {
-      version: release.version,
       android: { ...config.android, versionCode: release.versionCode },
     }),
     plugins: [...(config.plugins || []), './assistant.plugin.js'],

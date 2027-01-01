@@ -583,15 +583,40 @@ test('a request for the phone is followed from another device, and only its noti
   assert.equal(farStep(`https://timifi.ir/phone/${room}/${id}/${until}?at=5`), undefined)
 })
 
-import { assistMode, startMode } from './phoneRules.ts'
+import { assistMode, startMode, reminderScopes, permissionWindow } from './phoneRules.ts'
 test('assistant launch selects a single input and never falls back to another recorder', () => {
   assert.equal(assistMode({}), 'live')
   assert.equal(assistMode({ handsFree: false, realtime: true }), 'manual')
   assert.equal(assistMode({ realtime: false }), 'voice')
-  assert.equal(startMode('live', true, true, true), 'live')
-  assert.equal(startMode('live', true, false, true), 'manual')
-  assert.equal(startMode('voice', true, true, true), 'voice')
-  assert.equal(startMode('voice', true, true, false), 'manual')
-  assert.equal(startMode('manual', true, true, true), 'manual')
-  assert.equal(startMode('live', false, true, true), 'manual')
+  assert.equal(startMode('live', true, true, true, true), 'live')
+  assert.equal(startMode('live', true, false, true, true), 'manual')
+  assert.equal(startMode('live', true, true, true, false), 'manual')
+  assert.equal(startMode('voice', true, true, true, false), 'voice')
+  assert.equal(startMode('voice', true, true, false, true), 'manual')
+  assert.equal(startMode('manual', true, true, true, true), 'manual')
+  assert.equal(startMode('live', false, true, true, true), 'manual')
+})
+
+test('phone prompts mark only their own lifetime, including cancellation', async () => {
+  const p = permissionWindow()
+  assert.equal(p.pending(), false)
+  await p.request(async () => {
+    assert.equal(p.pending(), true)
+    await assert.rejects(
+      p.request(async () => {
+        throw Error('denied')
+      }),
+    )
+    assert.equal(p.pending(), true)
+  })
+  assert.equal(p.pending(), false)
+})
+
+test('signing in again preserves a scoped reminder, never grants access', () => {
+  const left = reminderScopes([], 'alice', true)
+  const login = reminderScopes(left, undefined, true)
+  assert.deepEqual(login, ['alice'])
+  assert.equal(phoneConsent().allowed(undefined, 'alice'), false)
+  assert.deepEqual(reminderScopes(reminderScopes(login, 'bob', true), 'alice', false), ['bob'])
+  assert.deepEqual(reminderScopes(login, 'alice', false), [])
 })

@@ -57,7 +57,11 @@ export function AssistPanel() {
     try {
       const token = await storage.get('.token')
       if (!token) return set(null)
-      const user = keep.read<{ user: User }>('session')?.user || (await api<User>('me', token))
+      const cached = keep.read<{ user: User }>('session')?.user
+      const user = await api<User>('me', token).catch((e) => {
+        if (!cached || (e as NetworkError).status === 401) throw e
+        return { ...cached, realtime: false }
+      })
       set({ token, user })
     } catch (e) {
       if ((e as NetworkError).status === 401) set(null)
@@ -286,7 +290,13 @@ function Frame({
   )
 }
 function launch(user: User) {
-  return startMode(phone.launchMode, phone.isAssistant(), liveSupported, user.voice)
+  return startMode(
+    phone.launchMode,
+    phone.isAssistant(),
+    liveSupported,
+    user.voice,
+    !!user.realtime,
+  )
 }
 
 function Talk({ token, user: known, signedOut }: Session & { signedOut: () => void }) {
@@ -297,8 +307,8 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
   const [capturing, capture] = useState(false)
   const sharing = useRef(false)
   const [quote, select] = useState<import('./net').Quote>()
-  const [me, user] = useState(known),
-    [room, setRoom] = useState(uuid),
+  const me = known
+  const [room, setRoom] = useState(uuid),
     [jobs, save] = useState<Job[]>([]),
     [text, type] = useState(''),
     [mode, setMode] = useState(() => launch(known)),
@@ -374,12 +384,6 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
   useEffect(() => {
     alive.current = true
     if (latest.current.mode === 'live') phone.stopAnswer()
-    void api<User>('me', token).then(
-      (u) => alive.current && user(u),
-      (e) => {
-        if ((e as NetworkError).status === 401) problem(e)
-      },
-    )
     const again = onAgain(() => {
       if (latest.current.busy || sharing.current || latest.current.mode !== 'manual') return
       attach(undefined)

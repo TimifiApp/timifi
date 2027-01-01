@@ -1,30 +1,20 @@
 import Constants from 'expo-constants'
-import React, { useEffect, useState } from 'react'
-import {
-  Alert,
-  AppState,
-  Linking,
-  Pressable,
-  ToastAndroid,
-  Platform,
-  Switch,
-  View,
-} from 'react-native'
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { AppState, Pressable, Platform, Switch, View } from 'react-native'
 import { assistReady } from './assist'
 import { keep } from './keep'
 import { isFa, uiLocale } from './locale'
-import { phone } from './phone'
+import { UpdatePrompt, type Target } from './UpdatePrompt'
 import { Icon, T } from './kit'
 import { Brand } from './identity'
 import { personal } from './identity'
 import { useTheme } from './theme'
 import { newer } from './releaseRules'
+import { personalPath } from './net'
 
 const installed = assistReady ? Constants.expoConfig?.extra?.siteRelease : null
 const url = 'https://timifi.ir/downloads/android/'
-const label = isFa ? 'به‌روزرسانی' : 'Update'
 let checking = false
-let downloading = false
 let last = 0
 const web = Platform.OS === 'web' && personal
 const enabled = () =>
@@ -44,7 +34,8 @@ const currentWeb = () =>
         .join(' ')
         .match(/index-([a-f0-9]{32})\.js/)?.[1]
     : undefined
-async function checkWeb(manual: boolean) {
+type Present = (target: Target) => void
+async function checkWeb(manual: boolean, present: Present) {
   if (!web || checking || document.hidden || (!manual && !enabled())) return
   if (!manual && Date.now() - Math.max(last, keep.read<number>('last-release') || 0) < 6 * 3600000)
     return
@@ -52,7 +43,7 @@ async function checkWeb(manual: boolean) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 12000)
   try {
-    const res = await fetch('/personal/', {
+    const res = await fetch(personalPath, {
       cache: 'no-store',
       credentials: 'omit',
       signal: controller.signal,
@@ -62,17 +53,7 @@ async function checkWeb(manual: boolean) {
     last = Date.now()
     keep.write('last-release', last)
     if (next === currentWeb()) return 'current'
-    if (manual || keep.read<string>('skip-web') !== next) {
-      if (
-        window.confirm(
-          isFa
-            ? 'نسخهٔ تازه آماده است. با بارگیری مجدد، تغییرات ذخیره‌نشده ممکن است از دست برود. به‌روزرسانی شود؟'
-            : 'Update available. Reload now? Unsaved changes may be lost.',
-        )
-      )
-        location.reload()
-      else keep.write('skip-web', next)
-    }
+    if (manual || (enabled() && keep.read<string>('skip-web') !== next)) present({ web: next })
     return 'available'
   } catch {
     return 'error'
@@ -81,10 +62,10 @@ async function checkWeb(manual: boolean) {
     clearTimeout(timer)
   }
 }
-async function check(manual: boolean) {
-  if (web) return checkWeb(manual)
+async function findUpdate(manual: boolean, present: Present) {
+  if (web) return checkWeb(manual, present)
   if (!manual && !enabled()) return
-  if (!installed || checking || downloading || AppState.currentState !== 'active') return
+  if (!installed || checking || AppState.currentState !== 'active') return
   const age = Date.now() - Math.max(last, keep.read<number>('last-release') || 0)
   if (!manual && age >= 0 && age < 6 * 3600000) return
   checking = true
@@ -100,78 +81,38 @@ async function check(manual: boolean) {
     if (AppState.currentState !== 'active') return
     last = Date.now()
     keep.write('last-release', last)
-    if (!item) {
-      if (manual)
-        Alert.alert(
-          'Timifi ' + installed.version,
-          isFa ? 'آخرین نسخه نصب است.' : 'You’re up to date.',
-        )
-      return
-    }
-    const later = () => keep.write('later-release', item.versionCode)
-    if (!manual && keep.read<number>('later-release') === item.versionCode) return
-    const install = async () => {
-      if (downloading) return
-      downloading = true
-      const notice = setTimeout(() => {
-        if (AppState.currentState === 'active')
-          ToastAndroid.show(isFa ? 'در حال دانلود…' : 'Downloading…', ToastAndroid.LONG)
-      }, 1800)
-      let status = 'error'
-      try {
-        status = await phone.installUpdate(item.versionCode, item.sha256, item.bytes)
-      } catch {
-      } finally {
-        clearTimeout(notice)
-        downloading = false
-      }
-      if (status === 'permission') {
-        const sub = AppState.addEventListener('change', (s) => {
-          if (s !== 'active') return
-          sub.remove()
-          void check(true)
-        })
-        setTimeout(() => sub.remove(), 120000)
-      } else if (
-        status !== 'installer' &&
-        status !== 'current' &&
-        AppState.currentState === 'active'
-      ) {
-        Alert.alert(
-          label,
-          isFa
-            ? 'نصب انجام نشد. دوباره بررسی کن یا فایل را از سایت بگیر.'
-            : 'Couldn’t start installation. Try again or download from the site.',
-          [
-            { text: isFa ? 'بستن' : 'Close', style: 'cancel' },
-            {
-              text: isFa ? 'سایت' : 'Website',
-              onPress: () => void Linking.openURL(url + 'latest/Timifi.apk').catch(() => {}),
-            },
-          ],
-        )
-      }
-    }
-    Alert.alert(
-      'Timifi ' + item.version,
-      (isFa ? 'نسخهٔ جدید آماده است' : 'New version available') +
-        ' · ' +
-        Math.ceil(item.bytes / 1000000) +
-        ' MB',
-      [
-        { text: isFa ? 'بعداً' : 'Later', style: 'cancel', onPress: later },
-        { text: isFa ? 'دانلود و نصب' : 'Download & install', onPress: () => void install() },
-      ],
-    )
+    if (!item) return 'current'
+    if (manual || (enabled() && keep.read<number>('later-release') !== item.versionCode))
+      present({ apk: item })
+    return 'available'
   } catch {
-    if (manual) Alert.alert(label, isFa ? 'بررسی نسخه ممکن نشد.' : 'Couldn’t check for updates.')
     return 'error'
   } finally {
     clearTimeout(timer)
     checking = false
   }
 }
-export function UpdateCheck() {
+const CheckContext = createContext<(manual: boolean) => ReturnType<typeof findUpdate>>(
+  async () => undefined,
+)
+export function UpdateCheck({ children }: { children: React.ReactNode }) {
+  const [target, setTarget] = useState<Target | null>(null)
+  const opened = useRef(false)
+  const check = useCallback(async (manual: boolean) => {
+    if (opened.current) return
+    return findUpdate(manual, (item) => {
+      opened.current = true
+      setTarget(item)
+    })
+  }, [])
+  function close(later: boolean) {
+    if (later && target) {
+      if ('web' in target) keep.write('skip-web', target.web)
+      else keep.write('later-release', target.apk.versionCode)
+    }
+    opened.current = false
+    setTarget(null)
+  }
   useEffect(() => {
     if (!installed && !web) return
     // A cold launch can precede connectivity. Retry only a failed foreground check once.
@@ -201,10 +142,25 @@ export function UpdateCheck() {
       clearTimeout(timer)
       sub.remove()
     }
-  }, [])
-  return null
+  }, [check])
+  return (
+    <CheckContext.Provider value={check}>
+      {children}
+      {!!target && (
+        <UpdatePrompt
+          target={target}
+          close={close}
+          key={'apk' in target ? target.apk.versionCode : target.web}
+          recheck={() =>
+            findUpdate(true, (item) => setTarget((prev) => (prev === target ? item : prev)))
+          }
+        />
+      )}
+    </CheckContext.Provider>
+  )
 }
 export function UpdateRow() {
+  const check = useContext(CheckContext)
   const { s, dim, muted } = useTheme()
   const [busy, set] = useState(false)
   const [message, status] = useState('')
@@ -264,9 +220,7 @@ export function UpdateRow() {
                         ? isFa
                           ? 'آخرین نسخه را داری.'
                           : 'You’re up to date.'
-                        : isFa
-                          ? 'نسخهٔ جدید آماده است.'
-                          : 'Update available.',
+                        : '',
                   )
               }}
             >

@@ -1,5 +1,7 @@
 package ir.timifi.phone
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
@@ -43,7 +45,7 @@ class PhoneModule : Module() {
       reader.play(context, text, language, result)
     }
     Function("stopAnswer") { reader.stop() }
-    Events("onLiveAudio")
+    Events("onLiveAudio", "onUpdateProgress")
     Function("startLive") { id: String ->
       synchronized(this@PhoneModule) {
         stopLive()
@@ -60,8 +62,15 @@ class PhoneModule : Module() {
     Function("cutLive") { id: String -> if (owner == id) stream?.interrupt(); Unit }
     OnActivityEntersBackground { stopLive() }
     OnDestroy { stopLive(); reader.stop() }
-    AsyncFunction("installUpdate") { code: Int, sha: String, bytes: Int ->
-      SiteUpdate.install(context, appContext.currentActivity, code, sha, bytes)
+    Function("canInstallUpdate") { SiteUpdate.allowed(context) }
+    Function("cancelUpdate") { SiteUpdate.cancel() }
+    AsyncFunction("updatePermission") Coroutine { ->
+      withContext(Dispatchers.Main.immediate) { SiteUpdate.permission(appContext.currentActivity) }
+    }
+    AsyncFunction("installUpdate") Coroutine { code: Int, sha: String, bytes: Int ->
+      SiteUpdate.install(context.applicationContext, { appContext.currentActivity }, ReleaseDownload(code, sha, bytes)) { attempt, percent ->
+        sendEvent("onUpdateProgress", mapOf("code" to code, "attempt" to attempt, "percent" to percent))
+      }
     }
     // The app never sees more than the answer to one request.
     AsyncFunction("run") { name: String, input: String, allowed: Boolean ->

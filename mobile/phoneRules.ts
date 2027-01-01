@@ -24,6 +24,12 @@ export function phoneConsent() {
     allowed: (saved: string | undefined, scope: string) => !!scope && saved === scope,
   }
 }
+// A reminder is never a grant. Store only opaque account scopes, not link credentials.
+export function reminderScopes(previous: string[], scope: string | undefined, enabled: boolean) {
+  if (!scope) return previous
+  const rest = previous.filter((value) => value !== scope)
+  return enabled ? [scope, ...rest].slice(0, 20) : rest
+}
 export type Outcome = { ok: boolean; result: string }
 export const failed = (error: string): Outcome => ({ ok: false, result: JSON.stringify({ error }) })
 export function phoneBlock(job: Job, now = Date.now()): PhoneBlock | undefined {
@@ -143,7 +149,27 @@ export function startMode(
   selected: boolean,
   supported: boolean,
   voice: boolean,
+  realtime: boolean,
 ): AssistMode {
-  if (!selected || (mode === 'live' && !supported) || (mode === 'voice' && !voice)) return 'manual'
+  if (!selected || (mode === 'live' && (!supported || !realtime)) || (mode === 'voice' && !voice))
+    return 'manual'
   return mode
 }
+
+// Android can pause the activity to show a system permission dialog.
+// Only a prompt we opened can keep the socket alive across that pause.
+export function permissionWindow() {
+  let count = 0
+  return {
+    pending: () => count > 0,
+    async request<T>(open: () => Promise<T>) {
+      count++
+      try {
+        return await open()
+      } finally {
+        count--
+      }
+    },
+  }
+}
+export const phonePrompt = permissionWindow()

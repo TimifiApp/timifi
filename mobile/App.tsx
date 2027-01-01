@@ -55,6 +55,7 @@ import { T, Hero, Icon, Btn, Notice, Sheet, Backdrop } from './kit'
 import {
   api,
   storage,
+  personalPath,
   NetworkError,
   uuid,
   digits,
@@ -70,6 +71,7 @@ import { onContinue } from './assist'
 import { phone } from './phone'
 import { elsewhere, exitGesture } from './phoneRules'
 import { PhoneTask, OtherPhoneReads, WaitingHere } from './PhoneTask'
+import { FarPhone } from './FarPhone'
 import { away } from './background'
 import { Delivery } from './Delivery'
 import { keep } from './keep'
@@ -96,12 +98,13 @@ const errorText = (e: unknown) =>
 export default function App() {
   return (
     <ThemeRoot>
-      <UpdateCheck />
-      {personal && Platform.OS === 'web' && /^#app-google=[a-f0-9]{64}$/.test(location.hash) ? (
-        <GoogleReturn returnKey={location.hash.slice(12)} />
-      ) : (
-        <Application />
-      )}
+      <UpdateCheck>
+        {personal && Platform.OS === 'web' && /^#app-google=[a-f0-9]{64}$/.test(location.hash) ? (
+          <GoogleReturn returnKey={location.hash.slice(12)} />
+        ) : (
+          <Application />
+        )}
+      </UpdateCheck>
     </ThemeRoot>
   )
 }
@@ -210,19 +213,19 @@ function Application() {
     if (
       personal &&
       Platform.OS === 'web' &&
-      location.pathname.startsWith('/personal/') &&
+      location.pathname.startsWith(personalPath) &&
       !document.querySelector('link[rel="manifest"]')
     ) {
       // Also update the URL for browsers that cached the previous launcher-based favicon.
       const tabIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
-      if (tabIcon) tabIcon.href = '/personal/personal-tab.png'
+      if (tabIcon) tabIcon.href = personalPath + 'personal-tab.png'
       for (const [rel, file] of [
         ['manifest', 'timifi.webmanifest'],
         ['apple-touch-icon', 'timifi.png'],
       ]) {
         const link = document.createElement('link')
         link.rel = rel
-        link.href = '/personal/' + file
+        link.href = personalPath + file
         document.head.appendChild(link)
       }
     }
@@ -1366,6 +1369,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   />
                 </View>
               )}
+              {me.phone && !voice && !kbd && phone.farPossible(me) && (
+                <FarPhone key={me.scope} me={me} token={token} reminder />
+              )}
               {me.phone && !voice && <WaitingHere jobs={jobs} room={room} go={switchRoom} />}
               {prefs && !overview && !voice && otherReviews.length > 0 && (
                 <View
@@ -1582,6 +1588,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                           />
                           <Delivery
                             job={j}
+                            token={token}
+                            scope={me.scope}
+                            current={!dialog && j.id === items.at(-1)?.id}
                             alerts={
                               prefs &&
                               Platform.OS === 'web' &&
