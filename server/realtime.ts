@@ -229,7 +229,8 @@ export function installLive(
                       )
                       .catch(() => console.warn('Live usage write failed'))
                     if (event.response?.status === 'failed') return close()
-                    if (!interrupted) emit('end')
+                    // The provider can cancel the old turn before announcing new speech.
+                    if (!interrupted && event.response?.status !== 'cancelled') emit('end')
                     break
                   }
                   case 'error':

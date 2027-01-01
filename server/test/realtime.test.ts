@@ -101,6 +101,7 @@ test(
     assert.deepEqual(await read(remote), { type: 'input_audio_buffer.append', audio: 'AAAAAA==' })
     send('response.output_audio.delta', { delta: 'AAAAAA==' })
     assert.equal((await read(client)).type, 'audio')
+    send('response.done', { response: { status: 'cancelled' } })
     send('input_audio_buffer.speech_started')
     assert.equal((await read(client)).type, 'speech')
     send('response.audio.delta', { delta: 'AAAAAA==' })
