@@ -174,6 +174,51 @@ test('the phone runs what the model chose, once, on the device that asked and wi
   assert.equal(answer.input, 'Translate this')
   assert.deepEqual(seen.at(-1).quotedMessage, { role: 'assistant', text: j.output.text })
 
+  for (const [request, then] of [
+    ['به همسرم زنگ بزن', { tool: 'call' }],
+    ['Text my colleague that I have arrived', { tool: 'sms', text: 'I have arrived' }],
+  ] as const) {
+    const task = await ask(request, tools)
+    const lookup = await work(task, [decide('call', 'phone.contacts', { query: 'Demo', then })])
+    assert.deepEqual(lookup.output.blocks[0].args, { query: 'Demo' })
+    const submit = () =>
+      call('jobs/' + task + '/phone', {
+        device,
+        version: lookup.version,
+        ok: true,
+        result: JSON.stringify({ people: [{ name: 'Demo', phones: [{ ref: 'p88' }] }], more: 0 }),
+      })
+    assert.equal((await submit()).code, 200)
+    const count = seen.length
+    const action = await work(task, [])
+    assert.equal(seen.length, count)
+    assert.equal(action.status, 'review')
+    const block = action.output.blocks[0]
+    assert.equal(block.tool, then.tool)
+    assert.equal(block.confirm, true)
+    assert.equal(block.device, device)
+    assert.deepEqual(
+      block.args,
+      then.tool === 'call' ? { to: 'p88' } : { to: 'p88', text: then.text },
+    )
+    assert.equal((await submit()).code, 409)
+    await call('jobs/' + task + '/decision', { approve: false, version: action.version })
+  }
+  const ambiguous = await ask('Call my teammate', tools)
+  const pick = await work(ambiguous, [
+    decide('call', 'phone.contacts', { query: 'Demo', then: { tool: 'call' } }),
+  ])
+  await call('jobs/' + ambiguous + '/phone', {
+    device,
+    version: pick.version,
+    ok: true,
+    result: JSON.stringify({ more: 0, people: [{ phones: [{ ref: 'p1' }, { ref: 'p2' }] }] }),
+  })
+  assert.equal(
+    (await work(ambiguous, [decide('none', '', {}, 'Which number?')])).output.text,
+    'Which number?',
+  )
+
   // After a public search, even a harmless change needs the person.
   const lamp = await ask('چراغ', tools)
   j = await work(lamp, [
@@ -347,4 +392,32 @@ test('the phone runs what the model chose, once, on the device that asked and wi
   await call('logout', {})
   assert.equal(await respond(signOut, pushed.at(-1)), 409)
   assert.equal((await rows('SELECT device FROM personal_phones')).length, 0)
+})
+
+test('Only one verified phone reference can be bound to an offered follow-up', async () => {
+  const { resolvePhonePlan, phoneTool } = await import('../phone.ts')
+  const plan = { source: 'phone2.contacts', next: { tool: 'call' } }
+  const person = { phones: [{ ref: 'p58' }] }
+  const receipt = (people: unknown[], more = 0) => JSON.stringify({ people, more })
+  const selection = resolvePhonePlan(plan, receipt([person]))
+  assert.equal(selection?.target, 'phone2.call')
+  for (const bad of [
+    'not-json',
+    receipt([]),
+    receipt([person, person]),
+    receipt([person], 1),
+    receipt([{ phones: [{ ref: '12345' }] }]),
+    receipt([{ phones: [{ ref: 'p58' }, { ref: 'p59' }] }]),
+  ]) {
+    assert.equal(resolvePhonePlan(plan, bad), undefined)
+  }
+  const input = phoneTool(
+    [{ device: randomUUID(), tools: ['contacts', 'sms'] }],
+    'phone.contacts',
+  )!.input
+  assert.equal(input.safeParse({ query: 'Demo', then: plan.next }).success, false)
+  assert.equal(
+    input.safeParse({ query: 'Demo', then: { tool: 'sms', text: 'hi', to: 'p10' } }).success,
+    false,
+  )
 })

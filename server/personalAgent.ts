@@ -742,7 +742,9 @@ export async function runPersonal(
         if (slice) return checkpoint(trace)
         continue
       }
-      const key = fingerprint(['phone', onPhone.offer.device, onPhone.name, parsed.data])
+      // Keep the plan on the server. The handset sees only the current tool's arguments.
+      const { then: next, ...stepArgs } = parsed.data as Record<string, unknown>
+      const key = fingerprint(['phone', onPhone.offer.device, onPhone.name, stepArgs])
       if (seen.has(key)) {
         const final = await askModel(true).catch(() => undefined)
         return finish(final?.action === 'none' ? final.text : undefined)
@@ -771,7 +773,7 @@ export async function runPersonal(
             tool: onPhone.name,
             readOnly: !!onPhone.read,
             title: onPhone.title,
-            args: parsed.data,
+            args: stepArgs,
             confirm,
           },
         ],
@@ -781,6 +783,7 @@ export async function runPersonal(
             trace,
             device,
             title: onPhone.title,
+            ...(next ? { plan: { source: reply.target, next } } : {}),
             ...(remote
               ? { ticket: newTicket(), binding: remote.binding, alone: !confirm }
               : { localSession: onPhone.offer.localSession }),

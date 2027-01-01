@@ -1,7 +1,7 @@
 import { memories, modifyMemory, memoryChange } from './memory.ts'
 import { withTitles, rename, fileRoom } from './rooms.ts'
 import { previous } from './progress.ts'
-import { phoneOffer, phoneResult } from './phone.ts'
+import { phoneOffer, phoneResult, resolvePhonePlan } from './phone.ts'
 import { holdsTicket, linkPhone, withdraw } from './phones.ts'
 import Fastify, { type FastifyRequest } from 'fastify'
 import { devices, noteDevice } from './devices.ts'
@@ -120,6 +120,10 @@ async function phoneDone(
     tool: title,
     result: hasCredential(result) ? 'محتوای محرمانه نمایش داده نشد.' : result,
   })
+  // Continue through the normal worker, rechecking device binding, tool availability,
+  // replay guards and approval. Ambiguity, failure or untrusted data returns to the model.
+  if (ok && prior.pending.args.plan && !hasCredential(result))
+    trace.choice = resolvePhonePlan(prior.pending.args.plan, result)
   trace.source = 'phone'
   trace.mayHaveWritten = true
   const progress = previous(prior.output)

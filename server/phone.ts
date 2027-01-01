@@ -169,6 +169,61 @@ const refs = (offers: Offer[]) =>
     const slot = offer.remote ? (offer.slot ?? i) : i
     return { offer, ref: 'phone' + (slot ? slot + 1 : '') }
   })
+// Optional model-selected continuation. Only a typed reference can flow from
+// a lookup into an action. Never interpret the receipt as a new instruction.
+const plans = {
+  call: z.strictObject({ tool: z.literal('call') }),
+  sms: z.strictObject({ tool: z.literal('sms'), text: text(1000) }),
+}
+function offeredInput(name: string, offer: Offer) {
+  if (name === 'contacts') {
+    const choices = Object.values(plans).filter((schema) =>
+      offer.tools.includes(schema.shape.tool.value),
+    )
+    if (choices.length)
+      return z.strictObject({
+        query: text(80),
+        then: (choices.length === 1 ? choices[0] : z.union(choices))
+          .optional()
+          .describe(
+            'When the user requests a subsequent action, include it here to offer confirmation immediately for one unambiguous result. Otherwise omit.',
+          ),
+      })
+  }
+  return phoneTools[name].input
+}
+const resultSchema = z.object({
+  more: z.literal(0),
+  people: z.tuple([
+    z.object({ phones: z.tuple([z.object({ ref: z.string().regex(/^p[1-9][0-9]{0,17}$/) })]) }),
+  ]),
+})
+export function resolvePhonePlan(plan: unknown, receipt: string) {
+  const parsed = z
+    .strictObject({
+      source: z.string().regex(/^phone(?:[1-9][0-9]*)?[.]contacts$/),
+      next: z.union([plans.call, plans.sms]),
+    })
+    .safeParse(plan)
+  if (!parsed.success) return
+  try {
+    const { source, next } = parsed.data
+    const to = resultSchema.parse(JSON.parse(receipt)).people[0].phones[0].ref
+    const input = phoneTools[next.tool].input.parse(
+      next.tool === 'sms' ? { to, text: next.text } : { to },
+    )
+    return {
+      action: 'call',
+      target: source.split('.')[0] + '.' + next.tool,
+      argumentsJson: JSON.stringify(input),
+      text: '',
+      changes: null,
+      openSettings: false,
+    }
+  } catch {
+    return
+  }
+}
 export function phoneCatalog(offers: Offer[]) {
   return refs(offers).flatMap(({ offer, ref }) => {
     const tools = Object.entries(phoneTools).filter(([name]) => offer.tools.includes(name))
@@ -187,8 +242,12 @@ export function phoneCatalog(offers: Offer[]) {
           ref: ref + '.' + name,
           name,
           readOnly: !!t.read,
-          description: t.description,
-          input: z.toJSONSchema(t.input, { io: 'input' }),
+          description:
+            t.description +
+            (name === 'contacts' && offer.tools.some((id) => Object.hasOwn(plans, id))
+              ? ' Include then for a requested follow-up to a unique number. The phone will ask for approval.'
+              : ''),
+          input: z.toJSONSchema(offeredInput(name, offer), { io: 'input' }),
         })),
       },
     ]
@@ -199,5 +258,5 @@ export function phoneTool(offers: Offer[], target: string) {
   if (target !== ref + '.' + name) return
   const offer = refs(offers).find((x) => x.ref === ref)?.offer
   if (!offer?.tools.includes(name) || !Object.hasOwn(phoneTools, name)) return
-  return { name, offer, ...phoneTools[name] }
+  return { name, offer, ...phoneTools[name], input: offeredInput(name, offer) }
 }
