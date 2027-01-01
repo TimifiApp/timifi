@@ -135,7 +135,7 @@ export function details(source: string, target: URL) {
 export function paziresh24(load = html): Connector {
   return {
     id: 'paziresh24',
-    title: 'پذیرش۲۴ (غیررسمی)',
+    title: 'پذیرش۲۴',
     register(server, signal) {
       reader(
         server,

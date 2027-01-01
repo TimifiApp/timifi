@@ -6,7 +6,9 @@
 
 ## اتصال و استفاده
 
-در تیمیفی شخصی، اتصال «پذیرش۲۴» از بخش اتصال‌های MCP قابل غیرفعال‌کردن است. برای کلاینت دیگر، با همان حساب تیمیفی وارد پنل شوید. اگر در این مرورگر وارد نشده‌اید، پس از ورود به تیمیفی به پنل برمی‌گردید. سرویس و نام کلید را انتخاب کنید و کلید را همان لحظه در مخزن امن ذخیره کنید. این کلید فقط برای همان سرویس کار می‌کند. نشانی کارت سرویس و هدر زیر را در کلاینت سمت سرور با روش Streamable HTTP تنظیم کنید.
+در تنظیمات تیمیفی شخصی، از بخش اتصال‌های MCP هر سرویس را جداگانه روشن یا خاموش کنید. برای کلاینت دیگر، با همان حساب تیمیفی وارد پنل شوید. اگر در این مرورگر وارد نشده‌اید، پس از ورود به تیمیفی به پنل برمی‌گردید. سرویس و نام کلید را انتخاب کنید و کلید را همان لحظه در مخزن امن ذخیره کنید. این کلید فقط برای همان سرویس کار می‌کند. نشانی کارت سرویس و هدر زیر را در کلاینت سمت سرور با روش Streamable HTTP تنظیم کنید.
+
+اتصال آپارات در `/aparat/mcp` با ابزار `aparat_search_videos` ویدئوهای عمومی را جست‌وجو می‌کند. لینک یا شناسهٔ نتیجه را به `aparat_get_video` بدهید تا توضیح منتشرشده، کانال، مدت و تعداد بازدید را بخواند. این ابزار ویدئو را دانلود یا پیاده‌سازی صوتی نمی‌کند.
 
 هر حساب پنل تا ۵ کلید فعال و مجموعاً ۱۰۰ تلاش اجرای ابزار در روز دارد. سهمیه در نیمه‌شب UTC تازه می‌شود. کشف ابزار مصرف ندارد. لغو کلید درخواست‌های بعدی را متوقف می‌کند و مصرف قبلی را پاک نمی‌کند. پنل مصرف امروز و ۳۰ روز اخیر را به تفکیک کلید نشان می‌دهد.
 
@@ -62,6 +64,14 @@ Open http://127.0.0.1:4470 for the catalog. Operator access works independently.
 ## Deployment
 
 Use the example systemd and nginx files under `infrastructure/`. Adjust installation paths and host. Install with `npm ci --omit=dev --ignore-scripts`, provision TLS, set the operator credential in a root-only environment file and configure an independent random 32-byte hex `MCP_PANEL_KEY` on both the hub and the personal API only. Keep the hub loopback-only, block `/internal/` publicly, and configure the exact web origins in server/identity.ts, mobile/App.tsx and mcp/core/portal.ts and the dashboard web files. Use a private persistent `MCP_DB` path and a single service instance. Keep proxy caching disabled. Never log credentials or payloads. The dashboard has no local password. The personal API revalidates the web grant against its parent session for every dashboard action, forwards a service-specific account identifier and never sends chat credentials to the hub. Existing keys remain active until revoked. Usage stores counts per key and UTC day. Expired records are cleaned on portal activity. Configure a trusted client address at your edge for per-IP throttling. With an upstream proxy, the sample nginx limits apply per proxy address.
+
+## Directory and scoped relays
+
+`GET /api/catalog` lists the installed services. Use `/aparat/mcp` with an Aparat key to call `aparat_search_videos` with `{"query":"guitar","limit":3}`, then `aparat_get_video` with the returned watch URL in `url`. Only public metadata is returned. The [Aparat icon](https://www.aparat.com/clover/aparat/favicon.ico) identifies its source and belongs to the provider.
+
+Native connectors work without a relay file. For approved upstream services, point `MCP_SOURCES_FILE` at a protected credential file outside the repository. Supply a JSON array of records containing `id`, `title`, fixed HTTPS `url`, `header` (Authorization for Bearer, Api-Key or X-API-Key), `secret` and `verifiedReads`. Map each audited read-only tool name to the digest from `fingerprint` in core/relay.ts. An empty map marks a pending connector and prevents key creation. Calls recheck the upstream schema. Operator tokens use service-specific paths for relays to avoid name collisions. Panel tokens select a single service and share the account limit across all services.
+
+For a personal deployment supporting managed connections, run `npm run --silent personal-catalog -- previous.json /path/to/operator.token > candidate.json` with the same registry. Start with an empty JSON array for a new deployment. Review new tool fingerprints and check for user-owned provider keys before replacing a direct route. The generator keeps matching IDs, limits and verified reads, rejects missing services, and only writes Timifi URLs. Install the reviewed catalog privately and reload both personal processes. Keep provider secrets out of clients, logs and source control.
 
 ## Contributing
 

@@ -68,6 +68,8 @@
           <h2 data-t="catalog"></h2>
           <span class="badge" data-t="readonly"></span>
         </div>
+        <input id="search" type="search" />
+        <p id="empty" hidden></p>
         <div id="connectors"></div>
         <h2 data-t="how"></h2>
         <div class="routes">
@@ -124,6 +126,18 @@ Accept: application/json, text/event-stream</pre>
   }
 }</pre>
           <p data-t="profile"></p>
+          <h2 data-t="video"></h2>
+          <p data-t="videoGuide"></p>
+          <pre>
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "method": "tools/call",
+  "params": {
+    "name": "aparat_search_videos",
+    "arguments": { "query": "آموزش پایتون", "limit": 3 }
+  }
+}</pre>
           <p data-t="quota"></p>
           <p data-t="privacy"></p>
           <h2 data-t="contribute"></h2>

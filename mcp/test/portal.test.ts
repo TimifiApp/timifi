@@ -11,7 +11,12 @@ const fixture = (id: string): Connector => ({
   },
 })
 test('central identity, service scope, shared account limits, isolation and revocation', async (t) => {
-  const app = gateway([fixture('one'), fixture('two')], ['x'.repeat(48)], ':memory:', 'f'.repeat(64))
+  const app = gateway(
+    [fixture('one'), fixture('two'), { ...fixture('waiting'), available: false }],
+    ['x'.repeat(48)],
+    ':memory:',
+    'f'.repeat(64),
+  )
   app.listen(0, '127.0.0.1')
   t.after(() => {
     app.close()
@@ -34,6 +39,7 @@ test('central identity, service scope, shared account limits, isolation and revo
   const me = async (cookie: string) => (await api('me', {}, cookie)).json()
   const create = async (label: string) => (await api('create', { label, scope: 'one' }, a)).json()
   const { secret } = await create('first')
+  assert.equal((await api('create', { label: 'pending', scope: 'waiting' }, a)).status, 400)
   const second = (await create('second')).secret
   const key = (await me(a)).keys[1]
   assert.equal(JSON.stringify(await me(a)).includes(secret), false)

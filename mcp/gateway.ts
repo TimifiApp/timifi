@@ -4,6 +4,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { Connector } from './sdk/index.ts'
 import { paziresh24 } from './connectors/paziresh24/index.ts'
+import { aparat } from './connectors/aparat/index.ts'
+import { relays } from './core/relay.ts'
 import { portal, payload } from './core/portal.ts'
 
 export function gateway(
@@ -69,8 +71,13 @@ export function gateway(
       }
       if (!body || typeof body !== 'object' || Array.isArray(body)) return reject(400)
       const grant = operator ? undefined : ui.authorize(secret)
-      const allowed = operator ? selected : selected.filter((c) => c.id === grant?.scope)
+      // Different upstreams may use identical tool names. Never combine
+      // their handlers. A scoped panel key selects one service even at /mcp.
+      const allowed = operator
+        ? selected.filter((c) => req.url !== '/mcp' || !c.relay)
+        : selected.filter((c) => c.id === grant?.scope)
       if (!allowed.length) return reject(403)
+      if (allowed.some((c) => c.available === false)) return reject(503)
       if (grant && body.method === 'tools/call' && !grant.consume()) return reject(429)
       for (const c of allowed) c.register(server, controller.signal)
       const transport = new StreamableHTTPServerTransport({
@@ -89,9 +96,12 @@ export function gateway(
   return app
 }
 
+export function directory(file?: string) {
+  return [aparat(), paziresh24(), ...relays(file)]
+}
 if (import.meta.main) {
   gateway(
-    [paziresh24()],
+    directory(process.env.MCP_SOURCES_FILE),
     (process.env.MCP_TOKENS || '').split(','),
     process.env.MCP_DB || 'hub.sqlite',
     process.env.MCP_PANEL_KEY,

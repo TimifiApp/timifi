@@ -19,22 +19,29 @@ export async function payload(req: IncomingMessage) {
 }
 
 const files = new Map(
-  ['/index.html', '/app.js', '/style.css', '/timifi.svg', '/va.woff2', '/paziresh24.svg'].map(
-    (path, i) => [
-      path,
-      {
-        type: [
-          'text/html; charset=utf-8',
-          'text/javascript; charset=utf-8',
-          'text/css; charset=utf-8',
-          'image/svg+xml',
-          'font/woff2',
-          'image/svg+xml',
-        ][i],
-        data: readFileSync(new URL('../public' + path, import.meta.url)),
-      },
-    ],
-  ),
+  [
+    '/index.html',
+    '/app.js',
+    '/style.css',
+    '/timifi.svg',
+    '/va.woff2',
+    '/paziresh24.svg',
+    '/aparat.ico',
+  ].map((path, i) => [
+    path,
+    {
+      type: [
+        'text/html; charset=utf-8',
+        'text/javascript; charset=utf-8',
+        'text/css; charset=utf-8',
+        'image/svg+xml',
+        'font/woff2',
+        'image/svg+xml',
+        'image/x-icon',
+      ][i],
+      data: readFileSync(new URL('../public' + path, import.meta.url)),
+    },
+  ]),
 )
 const daily = 100
 const maxKeys = 5
@@ -52,7 +59,14 @@ export function portal(path: string, connectors: Connector[], panelKey?: string)
     'SELECT coalesce(sum(n),0) AS n FROM usage JOIN keys ON usage.key=keys.id WHERE owner=? AND day=?',
   )
   const active = db.prepare('SELECT count(*) AS n FROM keys WHERE owner=? AND revoked IS NULL')
-  const catalog = connectors.map(({ id, title }) => ({ id, title, path: '/' + id + '/mcp' }))
+  const catalog = connectors.map(({ id, title, available = true, relay = false, tools }) => ({
+    id,
+    title,
+    path: '/' + id + '/mcp',
+    available,
+    relay,
+    tools,
+  }))
 
   let nextCleanup = 0
   function cleanup() {
@@ -139,7 +153,8 @@ export function portal(path: string, connectors: Connector[], panelKey?: string)
       const input = z
         .strictObject({ label: z.string().trim().min(1).max(40), scope: z.string() })
         .safeParse(data)
-      if (!input.success || !catalog.some((c) => c.id === input.data.scope)) return send(400)
+      if (!input.success || !catalog.some((c) => c.id === input.data.scope && c.available))
+        return send(400)
       if (
         Number(active.get(user.id)?.n) >= maxKeys ||
         Number(

@@ -501,3 +501,87 @@ progress {
     padding: 14px;
   }
 }
+
+#search {
+  width: 100%;
+  margin-top: 18px;
+  background: var(--card);
+}
+#connectors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 16px;
+  margin: 18px 0 42px;
+  align-items: start;
+}
+#connectors article {
+  min-width: 0;
+  margin: 0;
+  padding: 21px 22px;
+  display: flow-root;
+}
+#connectors .avatar {
+  display: grid;
+  place-items: center;
+  background: var(--soft);
+  color: var(--accent);
+  font: 600 14px system-ui;
+  border-radius: 12px;
+  width: 38px;
+  height: 38px;
+  flex: none;
+}
+#connectors img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+#connectors img[src$='ico'] {
+  width: 20px;
+  height: 20px;
+}
+#connectors h2 {
+  font-size: 1.13rem;
+}
+#connectors p {
+  font-size: 0.94rem;
+  line-height: 1.75;
+  margin: 12px 0;
+}
+#connectors details {
+  border: 0;
+  padding: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+#connectors .copy {
+  margin-top: 14px;
+  padding: 6px 10px;
+}
+#connectors .copy code {
+  font-size: clamp(11px, 1.04vw, 13px);
+}
+.key-link {
+  float: inline-end;
+  margin-top: 12px;
+  font-size: 0.9rem;
+}
+#connectors article:has(.key-link) > p {
+  min-height: 52px;
+}
+@media (max-width: 560px) {
+  #connectors article {
+    padding: 16px;
+  }
+  #connectors .title small {
+    max-width: 40%;
+    text-align: end;
+  }
+  #connectors .copy {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  #connectors .copy button {
+    padding: 4px;
+  }
+}

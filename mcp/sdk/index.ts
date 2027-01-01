@@ -5,6 +5,9 @@ export class PublicError extends Error {}
 export type Connector = {
   id: string
   title: string
+  relay?: boolean
+  available?: boolean
+  tools?: string[]
   register(server: McpServer, signal: AbortSignal): void
 }
 

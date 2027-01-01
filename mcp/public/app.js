@@ -18,6 +18,11 @@ const words = {
   ),
   key: tr('دریافت کلید', 'Get a key'),
   quick: tr('شروع سریع', 'Quickstart'),
+  video: tr('جست‌وجو در آپارات', 'Search Aparat'),
+  videoGuide: tr(
+    'کلید آپارات را برای مسیر /aparat/mcp بساز. برای جزئیات، لینک یکی از نتایج را در ورودی url ابزار aparat_get_video بده. این ابزار توضیحات منتشرشده را می‌خواند و متن گفتار را استخراج نمی‌کند.',
+    'Use an Aparat key with /aparat/mcp. Pass a result URL to aparat_get_video as url for published details. No transcription or video download.',
+  ),
   readonly: tr('فقط خواندنی', 'Read only'),
   connect: tr('اتصال کلاینت', 'Connect a client'),
   steps: tr(
@@ -58,8 +63,8 @@ const words = {
   open: tr('رفتن به گفتگو', 'Open Timifi'),
   external: tr('در دستیار یا برنامهٔ خودت', 'In your own app or assistant'),
   setup: tr(
-    'با حساب تیمیفی وارد پنل شو، برای این سرویس یک کلید بساز و نشانی بالا را در کلاینت MCP وارد کن. هر برنامه می‌تواند کلید جداگانه داشته باشد.',
-    'Sign in with Timifi, create a key for this service and use the URL above in an MCP client. Give each app its own key.',
+    'با حساب تیمیفی وارد پنل شو، برای این سرویس یک کلید بساز و نشانی همان سرویس را در کلاینت MCP وارد کن. هر برنامه می‌تواند کلید جداگانه داشته باشد.',
+    'Sign in with Timifi, create a key for this service and use the service URL in an MCP client. Give each app its own key.',
   ),
   stepsLink: tr('دیدن نمونهٔ اتصال', 'See a connection example'),
   limits: tr('سهمیهٔ کلیدهای توسعه‌دهنده چقدر است؟', 'What are the developer limits?'),
@@ -144,15 +149,167 @@ function copy(btn, value) {
       setTimeout(() => (btn.textContent = words.copy), 1600)
     })
 }
-const info = {
-  paziresh24: {
-    name: tr('پذیرش۲۴', 'Paziresh24'),
-    desc: tr(
-      'جست‌وجوی پزشکان بر اساس نام، تخصص و شهر، همراه با اطلاعات عمومی مطب‌ها.',
-      'Find doctors by name, specialty and city, then read public practice details.',
-    ),
-    tools: ['paziresh24_search_doctors', 'paziresh24_get_profile'],
-  },
+const services = {
+  aparat: [
+    'آپارات',
+    'Aparat',
+    'جست‌وجوی ویدئو و خواندن عنوان، توضیح، کانال، مدت و تعداد بازدید.',
+    'Search public videos and read descriptions, channels, duration and views.',
+    'AP',
+  ],
+  paziresh24: [
+    'پذیرش۲۴',
+    'Paziresh24',
+    'جست‌وجوی پزشک با نام، تخصص و شهر و دریافت نشانی مطب‌ها.',
+    'Find doctors by name, specialty and city, then check practice addresses.',
+    '24',
+  ],
+  behtarino: [
+    'بهترینو',
+    'Behtarino',
+    'جست‌وجوی کسب‌وکارها و خدمات محلی بر اساس شهر و محله.',
+    'Find local businesses by city and neighborhood.',
+    'B',
+  ],
+  digikala: [
+    'دیجی‌کالا',
+    'Digikala',
+    'جست‌وجو و مقایسهٔ کالاها، قیمت‌ها و پیشنهادهای فروشندگان.',
+    'Search products and compare prices and seller offers.',
+    'D',
+  ],
+  technolife: [
+    'تکنولایف',
+    'Technolife',
+    'جست‌وجوی کالای دیجیتال، مقایسهٔ مدل‌ها و بررسی قیمت روز.',
+    'Find electronics, compare models and check prices.',
+    'T',
+  ],
+  tsetmc: [
+    'بورس تهران',
+    'TSETMC',
+    'جست‌وجوی نمادها، اطلاعات معاملات و تغییرات بازار.',
+    'Look up securities, trading snapshots and market movers.',
+    'TS',
+  ],
+  codal: [
+    'کدال',
+    'Codal',
+    'جست‌وجوی ناشران و خواندن اطلاعیه‌های منتشرشده.',
+    'Find issuers and read company disclosures.',
+    'C',
+  ],
+  fipiran: [
+    'فیپیران',
+    'Fipiran',
+    'جست‌وجو و مقایسهٔ صندوق‌های سرمایه‌گذاری.',
+    'Find and compare investment funds.',
+    'F',
+  ],
+  ifb: [
+    'فرابورس',
+    'Iran Fara Bourse',
+    'جست‌وجوی اوراق و بررسی ابزارهای فرابورس.',
+    'Search instruments and fixed-income securities.',
+    'IF',
+  ],
+  tgju: [
+    'قیمت طلا و ارز',
+    'TGJU',
+    'بررسی قیمت طلا، ارز و سکه از TGJU.',
+    'Look up gold, currency and coin prices.',
+    'TG',
+  ],
+  nobitex: [
+    'نوبیتکس',
+    'Nobitex',
+    'مرور بازارها، قیمت‌ها و تغییرات رمزارزها.',
+    'Browse crypto markets, prices and movers.',
+    'N',
+  ],
+  neshan: ['نشان', 'Neshan', 'نقشه و جست‌وجوی مکان‌ها.', 'Map and place search.', 'NS'],
+}
+const nativeTools = {
+  aparat: ['aparat_search_videos', 'aparat_get_video'],
+  paziresh24: ['paziresh24_search_doctors', 'paziresh24_get_profile'],
+}
+const samples = {
+  aparat: tr(
+    '«سه ویدئوی آموزش پایتون پیدا کن و مدت و لینک تماشای هر کدوم رو بده.»',
+    '“Find three Python tutorials with durations and watch links.”',
+  ),
+  paziresh24: tr(
+    '«سه متخصص پوست در تهران با لینک پروفایل پیدا کن.» اطلاعات بیمار را وارد نکن.',
+    '“Find three dermatologists in Tehran with profile links.” Do not include patient details.',
+  ),
+}
+function renderDirectory(catalog) {
+  const field = $('search')
+  field.placeholder = tr('جست‌وجوی سرویس یا ابزار…', 'Search services or tools…')
+  field.setAttribute('aria-label', field.placeholder)
+  const entries = []
+  for (const service of catalog) {
+    const [faTitle, enTitle, faText, enText, initials] = services[service.id] || [
+      service.title,
+      service.title,
+      '',
+      '',
+      service.id.slice(0, 2),
+    ]
+    const tools = service.tools || nativeTools[service.id] || []
+    const name = tr(faTitle, enTitle)
+    if (service.available) $('scopes').add(new Option(name, service.id))
+    const card = add($('connectors'), 'article', '')
+    entries.push({
+      card,
+      text: [faTitle, enTitle, service.title, service.id, faText, enText, ...tools]
+        .join(' ')
+        .toLowerCase(),
+    })
+    const row = add(card, 'div', '', 'title')
+    const icon = add(row, 'div', '', 'avatar')
+    if (nativeTools[service.id]) {
+      const img = add(icon, 'img', '', 'medical')
+      img.src = service.id === 'aparat' ? '/aparat.ico' : '/paziresh24.svg'
+      img.alt = ''
+    } else icon.textContent = initials
+    add(row, 'h2', name)
+    add(
+      row,
+      'small',
+      service.available
+        ? service.relay
+          ? tr('از طریق بازار', 'Via Bazaar')
+          : tr('اتصال تیمیفی', 'By Timifi')
+        : tr('در انتظار فعال‌سازی', 'Pending activation'),
+    )
+    add(card, 'p', tr(faText, enText))
+    if (!service.available) continue
+    const details = add(card, 'details', '')
+    add(details, 'summary', tr(tools.length + ' ابزار', tools.length + ' tools'))
+    if (samples[service.id]) add(details, 'p', samples[service.id], 'sample')
+    const list = add(details, 'div', '', 'tools')
+    for (const t of tools) add(list, 'code', t)
+    const box = add(card, 'div', '', 'copy')
+    const url = location.origin + service.path
+    add(box, 'code', url)
+    copy(add(box, 'button', words.copy), () => url)
+    const link = add(card, 'a', words.key, 'key-link')
+    link.href = '#panel'
+    link.setAttribute('aria-label', words.key + ' · ' + name)
+    link.onclick = () => {
+      sessionStorage.setItem('mcp-selection', service.id)
+      $('scopes').value = service.id
+    }
+  }
+  const selected = sessionStorage.getItem('mcp-selection')
+  if (catalog.some((s) => s.available && s.id === selected)) $('scopes').value = selected
+  field.oninput = () => {
+    const term = field.value.trim().toLowerCase()
+    for (const { card, text } of entries) card.hidden = !text.includes(term)
+    $('empty').hidden = entries.some((e) => !e.card.hidden)
+  }
+  $('empty').textContent = tr('ابزاری با این نام پیدا نشد.', 'No matching tools.')
 }
 async function catalog() {
   const { catalog, daily, maxKeys } = await api('catalog')
@@ -174,46 +331,7 @@ async function catalog() {
             ' tool attempts per account per day. Resets at midnight UTC. Discovery is free.',
         )),
     )
-  for (const service of catalog) {
-    const { name, desc, tools } = info[service.id] || { name: service.title, tools: [] }
-    $('scopes').add(new Option(name, service.id))
-    const card = add($('connectors'), 'article', '')
-    const row = add(card, 'div', '', 'title')
-    if (service.id === 'paziresh24') {
-      const logo = add(row, 'img', '', 'medical')
-      logo.src = '/paziresh24.svg'
-      logo.alt = ''
-    }
-    add(row, 'h2', name)
-    add(row, 'small', tr('اتصال مستقل', 'Independent connector'))
-    if (desc) add(card, 'p', desc)
-    if (service.id === 'paziresh24') {
-      const sample = add(card, 'div', '', 'sample')
-      add(sample, 'strong', tr('مثلاً بپرس', 'Try asking'))
-      add(
-        sample,
-        'span',
-        tr(
-          '«سه متخصص پوست در تهران پیدا کن و آدرس مطب‌هاشون رو با لینک پروفایل بده.»',
-          '“Find three dermatologists in Tehran and include their clinic addresses and profile links.”',
-        ),
-      )
-      add(
-        card,
-        'small',
-        tr(
-          'نتایج از صفحات عمومی پذیرش۲۴ خوانده می‌شوند. نوبت‌گیری و بررسی ظرفیت در دسترس نیست. اطلاعات بیمار را وارد نکن.',
-          'From public Paziresh24 pages. No booking or availability checks. Leave patient information out.',
-        ),
-      )
-    }
-    const list = add(card, 'div', '', 'tools')
-    for (const tool of tools) add(list, 'code', tool)
-    const box = add(card, 'div', '', 'copy')
-    const url = location.origin + service.path
-    add(box, 'code', url)
-    copy(add(box, 'button', words.copy), () => url)
-  }
+  renderDirectory(catalog)
 }
 function clearKey() {
   $('secret').textContent = ''
@@ -228,7 +346,7 @@ function reset() {
   $('login').hidden = false
   $('keys').replaceChildren()
   $('name').textContent = ''
-  $('create').reset()
+  $('create').elements.label.value = ''
 }
 async function refresh() {
   let me
