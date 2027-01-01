@@ -18,7 +18,7 @@ function read(): Mode {
 
 function palette(dark: boolean) {
   const ink = dark ? '#EFF0F8' : '#222332'
-  const dim = dark ? '#B4B7CB' : '#616376'
+  const dim = dark ? '#B4B4BD' : '#616376'
   const edge = dark ? '#2D2D32' : '#E6E6EE'
   const paper = dark ? '#000000' : '#FCFCFE'
   const surface = dark ? '#151518' : '#FFFFFF'
@@ -156,7 +156,10 @@ function palette(dark: boolean) {
 
   return {
     dark,
-    rail: dark ? '#000000' : '#F5F6FA',
+    rail: dark ? '#0B0B0C' : '#F5F6FA',
+    control: dark ? '#2A2A2D' : '#FFFFFF',
+    controlEdge: dark ? '#47474C' : '#DCDDE5',
+    controlFill: dark ? '#404044' : '#ECEEF4',
     ink,
     dim,
     edge,

@@ -67,11 +67,12 @@ export function installLive(
   app.post('/v1/live', async (req, res) => {
     const ctx = sessions.get(req)
     if (!ctx?.me.chat || !liveConfig()) return res.code(503).send({ error: 'Live unavailable' })
-    const { language, room, phone } = z
+    const { language, room, phone, inlineReview } = z
       .object({
         language: z.enum(['en', 'fa']),
         room: z.uuid().optional(),
         phone: phoneOffer.optional(),
+        inlineReview: z.literal(true).optional(),
       })
       .strict()
       .parse(req.body)
@@ -88,6 +89,7 @@ export function installLive(
       generation: ctx.generation,
       room: room ?? randomUUID(),
       phone,
+      inlineReview,
       digest: hash(req.headers.authorization!.slice(7)),
       language,
       until: now + 15000,
@@ -351,6 +353,7 @@ export function installLive(
             audio = Buffer.alloc(bytes).toString('base64')
           } else if (echo) audio = echo.filter(Buffer.from(data, 'base64'), now).toString('base64')
         }
+        turns?.capture(audio)
         upstream.send(JSON.stringify({ type: 'input_audio_buffer.append', audio }))
       })
     })

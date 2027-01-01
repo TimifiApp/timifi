@@ -1,5 +1,24 @@
+import { available, offlineSpeech } from './localSpeech.ts'
 import { WebSocket } from 'ws'
 import { consult, type voiceThread, type VoiceScope } from './voiceThread.ts'
+
+// Mono 24 kHz signed 16-bit little-endian samples, consumed in memory by Nava.
+export function pcmWave(samples: Buffer) {
+  const header = Buffer.alloc(44)
+  header.write('RIFF')
+  header.writeUInt32LE(samples.length + 36, 4)
+  header.write('WAVEfmt ', 8)
+  header.writeUInt32LE(16, 16)
+  header.writeUInt16LE(1, 20)
+  header.writeUInt16LE(1, 22)
+  header.writeUInt32LE(24000, 24)
+  header.writeUInt32LE(48000, 28)
+  header.writeUInt16LE(2, 32)
+  header.writeUInt16LE(16, 34)
+  header.write('data', 36)
+  header.writeUInt32LE(samples.length, 40)
+  return Buffer.concat([header, samples])
+}
 
 // Bind a tool request to a committed, transcribed user audio item. Never use
 // text from a model's tool arguments as an authenticated user instruction.
@@ -18,6 +37,39 @@ export class SpokenTurns {
   private finished = new Set<string>()
   private committed = false
   busy = false
+  // Only the audio actually forwarded after echo suppression. Keep a short
+  // pre-roll for VAD latency and discard the clip on every new utterance.
+  private chunks: Buffer[] = []
+  private length = 0
+  private hearing = false
+  private overflow = false
+  private clip?: Buffer
+  capture(base64: string) {
+    if (this.scope.language !== 'fa' || this.busy || this.overflow) return
+    const chunk = Buffer.from(base64, 'base64')
+    if (!chunk.length) return
+    this.chunks.push(chunk)
+    this.length += chunk.length
+    if (!this.hearing) {
+      while (this.length > 72000 && this.chunks.length > 1)
+        this.length -= this.chunks.shift()!.length
+    } else if (this.length > 46 * 48000) {
+      this.overflow = true
+      this.chunks = []
+      this.length = 0
+    }
+  }
+
+  private async transcript(text: string) {
+    const clip = this.clip
+    this.clip = undefined
+    if (!clip || !available()) return text
+    try {
+      return await offlineSpeech(clip)
+    } catch {
+      return text
+    }
+  }
 
   constructor(
     scope: VoiceScope,
@@ -35,12 +87,16 @@ export class SpokenTurns {
 
   stop() {
     this.controller.abort()
+    this.clip = undefined
+    this.chunks = []
   }
 
   observe(e: any) {
     if (this.busy) return
     switch (e.type) {
       case 'input_audio_buffer.speech_started':
+        this.hearing = true
+        this.clip = undefined
         this.item = ''
         this.text = ''
         this.committed = false
@@ -48,6 +104,13 @@ export class SpokenTurns {
         break
       case 'input_audio_buffer.committed':
         if (typeof e.item_id !== 'string' || !e.item_id || this.finished.has(e.item_id)) return
+        this.clip =
+          this.hearing && !this.overflow && this.length >= 12000
+            ? pcmWave(Buffer.concat(this.chunks, this.length))
+            : undefined
+        this.hearing = this.overflow = false
+        this.chunks = []
+        this.length = 0
         this.finished.add(e.item_id)
         this.item = e.item_id
         this.text = ''
@@ -78,10 +141,15 @@ export class SpokenTurns {
       ? response.output.filter((o: any) => o?.type === 'function_call')
       : []
     if (!calls.length) {
-      if (this.committed && !this.handled && this.text && this.answer) {
+      if (this.committed && !this.handled && (this.text || this.clip) && this.answer) {
         this.handled = true
-        void this.thread
-          .save(this.scope, this.text, this.answer)
+        const answer = this.answer
+        const transcript = /[\u0600-\u06FF]/u.test(this.text)
+          ? Promise.resolve(this.text)
+          : this.transcript(this.text)
+        this.clip = undefined
+        void transcript
+          .then((text) => (text ? this.thread.save(this.scope, text, answer) : false))
           .then((saved) => {
             if (saved && !this.controller.signal.aborted) this.emit('saved')
           })
@@ -116,6 +184,8 @@ export class SpokenTurns {
 
   private async run(id: string, text: string) {
     const signal = this.controller.signal
+    if (this.committed && this.clip) text = await this.transcript(text)
+    if (signal.aborted) return
     const result = text
       ? await this.thread
           .consult(this.scope, text, signal, (job, review) => {

@@ -582,3 +582,16 @@ test('a request for the phone is followed from another device, and only its noti
   assert.deepEqual(farStep(url + '&go=' + go), { room, step: id + ':' + until, go })
   assert.equal(farStep(`https://timifi.ir/phone/${room}/${id}/${until}?at=5`), undefined)
 })
+
+import { assistMode, startMode } from './phoneRules.ts'
+test('assistant launch selects a single input and never falls back to another recorder', () => {
+  assert.equal(assistMode({}), 'live')
+  assert.equal(assistMode({ handsFree: false, realtime: true }), 'manual')
+  assert.equal(assistMode({ realtime: false }), 'voice')
+  assert.equal(startMode('live', true, true, true), 'live')
+  assert.equal(startMode('live', true, false, true), 'manual')
+  assert.equal(startMode('voice', true, true, true), 'voice')
+  assert.equal(startMode('voice', true, true, false), 'manual')
+  assert.equal(startMode('manual', true, true, true), 'manual')
+  assert.equal(startMode('live', false, true, true), 'manual')
+})

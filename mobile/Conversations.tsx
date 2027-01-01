@@ -1,4 +1,5 @@
 import { useTheme } from './theme'
+import { WorkingMark } from './WorkingMark'
 import { tr, uiLocale, uiDir, uiAlign } from './locale.ts'
 import React, { useContext, useEffect, useMemo, useState } from 'react'
 import {
@@ -19,6 +20,9 @@ import { uuid, type Job, type Folder } from './net'
 
 type Props = {
   organize?: (room: string, folder: Folder) => Promise<void>
+  profile: string
+  settings?: () => void
+  tracking?: () => void
   assistantName: string
   account: () => void
   docked: boolean
@@ -48,6 +52,9 @@ const date = (ts: number, today: boolean) =>
 export function Conversations({
   organize,
   assistantName,
+  profile,
+  settings,
+  tracking,
   account,
   docked,
   size,
@@ -159,6 +166,12 @@ export function Conversations({
         <Icon name={icon} color={on ? accent : dim} size={docked ? 17 : 19} />
       </Pressable>
     )
+  const initials = profile
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join('')
+    .toUpperCase()
   const accountButton = (
     <Pressable
       accessibilityRole="button"
@@ -175,15 +188,21 @@ export function Conversations({
           width: 32,
           height: 32,
           borderRadius: 16,
-          backgroundColor: accent + '0D',
+          backgroundColor: docked ? accent + '13' : theme.muted,
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        <Hero size={24} />
+        {docked || !initials ? (
+          <Hero size={24} />
+        ) : (
+          <T bold style={{ fontSize: 13, color: dim }}>
+            {initials}
+          </T>
+        )}
       </View>
       <T bold numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 25 }}>
-        {assistantName}
+        {docked ? assistantName : profile || assistantName}
       </T>
     </Pressable>
   )
@@ -391,10 +410,10 @@ export function Conversations({
               {rows[i - 1]?.group !== item.group && (
                 <T
                   style={{
-                    fontSize: 12,
+                    fontSize: docked ? 12 : 14,
                     color: dim,
-                    marginRight: 10,
-                    marginTop: 15,
+                    marginHorizontal: 10,
+                    marginTop: docked ? 15 : 22,
                     marginBottom: 4,
                   }}
                 >
@@ -418,7 +437,8 @@ export function Conversations({
                       : over === item.room
                         ? theme.edge
                         : 'transparent',
-                    borderRadius: docked ? 10 : 18,
+                    borderRadius: docked ? 10 : 17,
+                    marginVertical: docked ? 1 : 3,
                   },
                 ]}
               >
@@ -451,9 +471,8 @@ export function Conversations({
                   style={(v) => ({
                     flex: 1,
                     minWidth: 0,
-                    paddingRight: 10,
-                    paddingLeft: 2,
-                    paddingVertical: docked ? 6 : 10,
+                    paddingHorizontal: 10,
+                    paddingVertical: docked ? 7 : 9,
                     marginBottom: 1,
                     borderRadius: 10,
                     justifyContent: 'center',
@@ -468,29 +487,43 @@ export function Conversations({
                           width: 30,
                           height: 30,
                           borderRadius: 15,
-                          backgroundColor: theme.muted,
                           alignItems: 'center',
                           justifyContent: 'center',
+                          backgroundColor: selected ? theme.controlFill : theme.muted,
                         }}
                       >
-                        <Icon
-                          name={
-                            item.folder === 'pinned'
-                              ? 'pin'
-                              : item.folder === 'archive'
-                                ? 'archive'
-                                : 'chat'
-                          }
-                          size={17}
-                          color={item.folder === 'pinned' ? theme.amber : selected ? accent : dim}
-                        />
+                        {kind === 'live' ? (
+                          <WorkingMark size={20} />
+                        ) : item.folder === 'pinned' || selected ? (
+                          <Hero size={21} />
+                        ) : (
+                          <Icon
+                            name={item.folder === 'archive' ? 'archive' : 'chat'}
+                            size={16}
+                            color={dim}
+                          />
+                        )}
+                        {item.folder === 'pinned' && (
+                          <View
+                            style={{
+                              position: 'absolute',
+                              right: -3,
+                              bottom: -2,
+                              backgroundColor: theme.control,
+                              borderRadius: 7,
+                              padding: 1,
+                            }}
+                          >
+                            <Icon name="pin" size={11} color={theme.amber} />
+                          </View>
+                        )}
                       </View>
                     )}
                     <T
                       numberOfLines={1}
                       style={{
                         flex: 1,
-                        fontSize: docked ? 13.5 : 15.5,
+                        fontSize: docked ? 14 : 16,
                         lineHeight: 22,
                         color: selected && docked ? accent : ink,
                       }}
@@ -594,15 +627,21 @@ export function Conversations({
             s.row,
             {
               marginHorizontal: 16,
-              borderTopWidth: 1,
-              borderTopColor: theme.edge,
+              borderTopWidth: 0,
+              flexDirection: 'row',
               paddingTop: 12,
               paddingBottom: 14,
             },
           ]}
         >
           {accountButton}
-          <Btn round orb icon="next" label={tr('بستن گفتگوها')} go={close} />
+          {tracking &&
+            control('bell', tr('پیگیری‌ها'), tracking, !!watches.some((w) => w.active || !w.seen))}
+          {settings ? (
+            control('settings', tr('تنظیمات'), settings)
+          ) : (
+            <Btn round orb icon="next" label={tr('بستن گفتگوها')} go={close} />
+          )}
         </View>
       )}
     </View>

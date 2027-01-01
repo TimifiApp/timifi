@@ -5,6 +5,8 @@ import { keep } from './keep'
 import { api, NetworkError, serverNow, url, uuid, type Job, type User } from './net'
 import { isFa, tr } from './locale.ts'
 import {
+  assistMode,
+  type AssistMode,
   phoneBlock,
   passiveRead,
   onlyOnce,
@@ -141,23 +143,18 @@ export const phone = {
   signedOut() {
     if (!native?.link) return
     consent.revoke()
-    const { off, handsFree, readAloud } = own()
-    if (!keep.write('phone', { device: uuid(), off, handsFree, readAloud })) keep.drop('phone')
+    const { off, handsFree, realtime, readAloud } = own()
+    if (!keep.write('phone', { device: uuid(), off, handsFree, realtime, readAloud }))
+      keep.drop('phone')
     native.unlink?.()
   },
   tapped: (step: string, go: string) => !!native?.tapped?.(step, go),
   dismiss: (job: string) => native?.dismiss?.(job),
-  get handsFree() {
-    return own().handsFree !== false
+  get launchMode() {
+    return assistMode(own())
   },
-  set handsFree(value: boolean) {
-    keep.write('phone', { ...own(), handsFree: value })
-  },
-  get realtime() {
-    return own().realtime !== false
-  },
-  set realtime(value: boolean) {
-    keep.write('phone', { ...own(), realtime: value })
+  set launchMode(mode: AssistMode) {
+    keep.write('phone', { ...own(), handsFree: mode !== 'manual', realtime: mode === 'live' })
   },
   get readAloud() {
     return own().readAloud !== false
@@ -169,7 +166,6 @@ export const phone = {
   stopAnswer: () => native?.stopAnswer(),
   installUpdate: (code: number, sha: string, bytes: number) =>
     native!.installUpdate(code, sha, bytes),
-  canListen: () => !!native && own().handsFree !== false && native.isAssistant(),
   isAssistant: () => !!native?.isAssistant(),
   openApp: (room: string) => native?.openApp(room),
   inPanel: () => native?.inPanel?.() ?? false,

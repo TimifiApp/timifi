@@ -2,7 +2,7 @@ import { Memory } from './Memory'
 import { NameForm } from './Welcome'
 import { UpdateRow } from './SiteUpdate'
 import { isFa } from './locale'
-import { useTheme } from './theme'
+import { useMode, useTheme } from './theme'
 import { AppearanceChoice, Language, SourceLink } from './Language'
 import { tr, uiRow, uiEnd } from './locale.ts'
 import React, { useRef, useState, useContext, useEffect } from 'react'
@@ -32,6 +32,7 @@ import { Review } from './Review'
 import { settingsLayout } from './permissionRules'
 import { assistReady } from './assist'
 import { AssistGuide } from './AssistGuide'
+import type { AssistMode } from './phoneRules'
 import { phone } from './phone'
 import { FarPhone } from './FarPhone'
 import { fa, type Job, type McpPage, type Options, type Shared, type User } from './net'
@@ -86,7 +87,18 @@ const nav = {
   account: { label: tr('حساب من'), hint: tr('وضعیت حساب و خروج'), icon: 'account' },
 }
 type Section = keyof typeof nav
-const sections = (Object.keys(nav) as Section[]).filter((k) => k !== 'android' || assistReady)
+const groups: { label: string; keys: Section[] }[] = [
+  { label: '', keys: ['account', 'usage'] },
+  {
+    label: isFa ? 'دستیار' : 'Assistant',
+    keys: ['identity', 'conversation', 'memory', ...(assistReady ? ['android' as const] : [])],
+  },
+  {
+    label: isFa ? 'ابزارها و دسترسی‌ها' : 'Tools & access',
+    keys: ['connections', 'pending', 'sessions'],
+  },
+  { label: isFa ? 'برنامه' : 'App', keys: ['appearance', 'about'] },
+]
 type Props = {
   room: string
   status: (host: string) => void
@@ -115,149 +127,174 @@ type Props = {
   me: User
   refresh: () => void
 }
-function menuColor(section: Section) {
-  return {
-    identity: '#6550D9',
-    memory: '#6550D9',
-    sessions: '#08768D',
-    usage: '#4565CA',
-    connections: '#6944CE',
-    pending: '#B36A0C',
-    appearance: '#CE4679',
-    conversation: '#246AC9',
-    android: '#008C79',
-    about: '#63718B',
-    account: '#0E806A',
-  }[section]
-}
 function Navigation({
   values,
   current,
   open,
   count,
   desktop,
+  name,
+  mode,
 }: {
   current: Section
   values: Options
   open: (k: Section) => void
   count: number
   desktop: boolean
+  name: string
+  mode: AssistMode
 }) {
   const theme = useTheme()
-  const { s, edge, dim, ink, amber } = theme
+  const { s, dim, ink } = theme
   const accent = useContext(Accent)
+  const appearance = useMode().mode
+  const profile = values.userProfile
+  const display = [profile?.given, profile?.family].filter(Boolean).join(' ') || name
+  const initials = display
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase()
+  const modes = isFa
+    ? { live: 'زنده', voice: 'ضبط صدا', manual: 'دستی' }
+    : { live: 'Live', voice: 'Voice', manual: 'Manual' }
+  const details: Partial<Record<Section, string>> = {
+    identity: values.assistantName === 'تیمیفی' ? tr('تیمیفی') : values.assistantName,
+    conversation: (values.modelChoice || 'gpt-6.2-sol').split('-').at(-1)?.toUpperCase(),
+    android: modes[mode],
+    appearance: (isFa
+      ? { system: 'سیستم', light: 'روشن', dark: 'تیره' }
+      : { system: 'System', light: 'Light', dark: 'Dark' })[appearance],
+  }
   return (
-    <View style={{ gap: desktop ? 6 : 0 }}>
-      <View
-        style={[
-          s.row,
-          {
-            paddingHorizontal: desktop ? 7 : 2,
-            paddingVertical: desktop ? 16 : 8,
-            marginBottom: desktop ? 16 : 15,
-            flexDirection: desktop ? uiRow : 'column',
-            gap: 12,
-          },
-        ]}
-      >
-        <View
-          style={{
-            width: 51,
-            height: 51,
-            alignItems: 'center',
-            justifyContent: 'center',
-            borderRadius: 17,
-            backgroundColor: accent + '12',
-          }}
-        >
-          <Brand size={34} />
-        </View>
-        <View style={desktop ? { flex: 1 } : { alignItems: 'center', gap: 3 }}>
-          <T numberOfLines={1} bold style={{ fontSize: desktop ? 18 : 21 }}>
-            {values.assistantName && values.assistantName !== 'تیمیفی'
-              ? values.assistantName
-              : tr('تیمیفی')}
-          </T>
-          <T numberOfLines={1} style={s.sub}>
-            {values.assistantTitle && values.assistantTitle !== 'دستیار شخصی'
-              ? values.assistantTitle
-              : tr('دستیار شخصی')}
-          </T>
-        </View>
-      </View>
-      {sections.map((key, index) => {
-        const item = nav[key],
-          selected = desktop && current === key,
-          review = key === 'pending'
-        return (
-          <Pressable
-            key={key}
-            onPress={() => open(key)}
-            accessibilityRole="button"
-            accessibilityLabel={item.label}
-            accessibilityHint={item.hint}
-            accessibilityState={{ selected }}
-            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-              s.row,
-              {
-                gap: desktop ? 8 : 11,
-                paddingHorizontal: desktop ? 10 : 14,
-                paddingVertical: desktop ? 6 : 8,
-                borderWidth: 0,
-                borderColor: edge,
-                minHeight: desktop ? 38 : 54,
-                borderRadius: desktop ? 11 : 0,
-                ...(!desktop && {
-                  paddingHorizontal: 13,
-                  borderTopLeftRadius: index === 0 || index === 4 ? 20 : 0,
-                  borderTopRightRadius: index === 0 || index === 4 ? 20 : 0,
-                  borderBottomLeftRadius: index === 3 || index === sections.length - 1 ? 20 : 0,
-                  borderBottomRightRadius: index === 3 || index === sections.length - 1 ? 20 : 0,
-                  borderBottomWidth:
-                    index === 3 || index === sections.length - 1 ? 0 : StyleSheet.hairlineWidth,
-                  marginTop: index === 4 ? 15 : 0,
-                }),
-                backgroundColor: selected
-                  ? accent + '12'
-                  : pressed || hovered
-                    ? theme.edge
-                    : desktop
-                      ? 'transparent'
-                      : theme.surface,
-              },
-            ]}
+    <View style={{ gap: desktop ? 12 : 20 }}>
+      {groups.map(({ label, keys }) => (
+        <View key={keys[0]} style={{ gap: 6 }}>
+          {!!label && (
+            <T style={{ color: dim, paddingHorizontal: 12, fontSize: desktop ? 12 : 13 }}>
+              {label}
+            </T>
+          )}
+          <View
+            style={
+              desktop
+                ? { gap: 2 }
+                : {
+                    borderRadius: 18,
+                    overflow: 'hidden',
+                    borderWidth: 1,
+                    borderColor: theme.edge,
+                    backgroundColor: theme.dark ? '#28282B' : theme.surface,
+                  }
+            }
           >
-            {desktop ? (
-              <Icon name={item.icon} size={17} color={selected ? accent : dim} />
-            ) : (
-              <Glyph name={item.icon} color={theme.accent(menuColor(key))} size={34} />
-            )}
-            <View style={{ flex: 1, gap: 3 }}>
-              <T
-                bold={selected}
-                style={{ fontSize: desktop ? 14 : 15, color: selected ? accent : ink }}
-              >
-                {item.label}
-              </T>
-            </View>
-            {review && count > 0 && (
-              <View
-                style={{
-                  minWidth: 25,
-                  paddingHorizontal: 6,
-                  borderRadius: 15,
-                  backgroundColor: theme.warning,
-                }}
-              >
-                <T bold style={{ textAlign: 'center', color: amber, fontSize: 14 }}>
-                  {fa(count)}
-                </T>
-              </View>
-            )}
-            {!desktop && <Icon name="next" color={dim} size={18} />}
-          </Pressable>
-        )
-      })}
+            {keys.map((key, i) => {
+              const item = nav[key],
+                selected = desktop && current === key
+              const account = key === 'account'
+              const title =
+                key === 'usage' && isFa
+                  ? 'مصرف'
+                  : key === 'appearance'
+                    ? isFa
+                      ? 'ظاهر و زبان'
+                      : 'Appearance & language'
+                    : item.label
+              return (
+                <Pressable
+                  key={key}
+                  onPress={() => open(key)}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.label}
+                  accessibilityHint={item.hint}
+                  accessibilityState={{ selected }}
+                  style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+                    s.row,
+                    {
+                      paddingHorizontal: desktop ? 10 : 15,
+                      gap: desktop ? 9 : 12,
+                      minHeight: account ? (desktop ? 56 : 70) : desktop ? 39 : 52,
+                      borderRadius: desktop ? 12 : 0,
+                      backgroundColor: selected
+                        ? accent + '19'
+                        : pressed || hovered
+                          ? theme.edge
+                          : 'transparent',
+                    },
+                  ]}
+                >
+                  {!desktop && i > 0 && (
+                    <View
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: isFa ? 0 : 48,
+                        right: isFa ? 48 : 0,
+                        height: StyleSheet.hairlineWidth,
+                        backgroundColor: theme.dark ? '#FFFFFF19' : theme.edge,
+                      }}
+                    />
+                  )}
+                  {account ? (
+                    <View
+                      style={{
+                        width: desktop ? 34 : 40,
+                        aspectRatio: 1,
+                        borderRadius: 22,
+                        backgroundColor: theme.dark ? '#404045' : accent + '17',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      {initials ? (
+                        <T bold style={{ fontSize: 15, color: ink }}>
+                          {initials}
+                        </T>
+                      ) : (
+                        <Icon name="account" size={18} />
+                      )}
+                    </View>
+                  ) : key === 'identity' ? (
+                    <Brand size={desktop ? 18 : 21} />
+                  ) : (
+                    <Icon
+                      name={item.icon}
+                      size={desktop ? 17 : 19}
+                      color={selected ? accent : ink}
+                    />
+                  )}
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <T
+                      numberOfLines={1}
+                      bold={selected || account}
+                      style={{ fontSize: desktop ? 14 : 16, color: selected ? accent : ink }}
+                    >
+                      {account && display ? display : title}
+                    </T>
+                    {account && !!display && (
+                      <T numberOfLines={1} style={{ fontSize: 12, color: dim }}>
+                        {isFa ? 'حساب و امنیت' : 'Account & security'}
+                      </T>
+                    )}
+                  </View>
+                  {!desktop && !!details[key] && (
+                    <T numberOfLines={1} style={{ maxWidth: '33%', fontSize: 13, color: dim }}>
+                      {details[key]}
+                    </T>
+                  )}
+                  {key === 'pending' && count > 0 && (
+                    <T bold style={{ color: theme.amber, fontSize: 14 }}>
+                      {fa(count)}
+                    </T>
+                  )}
+                  {!desktop && <Icon name="next" color={dim} size={16} />}
+                </Pressable>
+              )
+            })}
+          </View>
+        </View>
+      ))}
     </View>
   )
 }
@@ -745,9 +782,10 @@ export function Settings(props: Props) {
   const [confirm, leave] = useState(false)
   const [access, secure] = useState(false)
   const [guide, showGuide] = useState(false),
-    [autoLive, setAutoLive] = useState(() => phone.possible && phone.realtime),
+    [launch, setLaunch] = useState<AssistMode>(() =>
+      phone.possible ? phone.launchMode : 'manual',
+    ),
     [aloud, setAloud] = useState(() => phone.possible && phone.readAloud),
-    [handsFree, setHandsFree] = useState(() => phone.possible && phone.handsFree),
     [handset, setHandset] = useState(() => phone.on)
   const backRef = useRef<undefined | (() => void)>(undefined)
   const [keyboard, setKeyboard] = useState(0)
@@ -784,6 +822,8 @@ export function Settings(props: Props) {
   const pending = () => go('pending')
   const navigation = (
     <Navigation
+      name={name}
+      mode={launch}
       values={props.values}
       current={page === 'home' ? 'identity' : page}
       count={reviews.length}
@@ -805,67 +845,61 @@ export function Settings(props: Props) {
               go={() => showGuide(true)}
             />
           )}
-          {phone.possible && props.voice && (
-            <View style={{ gap: 6 }}>
-              <T style={ui.title}>
-                {isFa ? 'خواندن پاسخ‌های صوتی' : 'Read replies to voice requests'}
+          {guide && <AssistGuide close={() => showGuide(false)} />}
+          {phone.possible && (
+            <View style={{ gap: 9 }}>
+              <T bold style={ui.title}>
+                {isFa ? 'هنگام باز شدن دستیار' : 'On assistant launch'}
               </T>
-              <Choice
-                label={isFa ? 'خواندن پاسخ' : 'Read aloud'}
-                labels={{ on: tr('روشن'), off: tr('خاموش') }}
-                value={aloud ? 'on' : 'off'}
+              <Choice<AssistMode>
+                label={isFa ? 'حالت شروع' : 'Start mode'}
+                labels={
+                  isFa
+                    ? { live: 'زنده', voice: 'ضبط صدا', manual: 'دستی' }
+                    : { live: 'Live', voice: 'Voice note', manual: 'Manual' }
+                }
+                value={launch}
                 disabled={false}
                 change={(v) => {
-                  phone.readAloud = v === 'on'
+                  phone.launchMode = v
+                  setLaunch(phone.launchMode)
+                }}
+              />
+              <T style={ui.hint}>
+                {launch === 'live'
+                  ? props.realtime
+                    ? isFa
+                      ? 'مستقیم وارد گفتگوی زنده می‌شوی.'
+                      : 'Start a live conversation immediately.'
+                    : isFa
+                      ? 'گفتگوی زنده فعلاً در دسترس نیست.'
+                      : 'Live conversation is currently unavailable.'
+                  : launch === 'voice' && props.voice
+                    ? isFa
+                      ? 'یک پیام صوتی ضبط و ارسال می‌شود.'
+                      : 'Record and send one voice message.'
+                    : isFa
+                      ? 'میکروفون را خودت روشن می‌کنی.'
+                      : 'Start the microphone yourself.'}
+              </T>
+            </View>
+          )}
+          {phone.possible && props.voice && launch !== 'live' && (
+            <View style={[s.row, { gap: 10 }]}>
+              <View style={{ flex: 1 }}>
+                <T style={ui.title}>{isFa ? 'خواندن پاسخ پیام صوتی' : 'Read voice note replies'}</T>
+                <T style={ui.hint}>
+                  {isFa ? 'با صدای آفلاین گوشی' : 'Using the offline voice on this phone'}
+                </T>
+              </View>
+              <Switch
+                accessibilityLabel={isFa ? 'خواندن پاسخ' : 'Read aloud'}
+                value={aloud}
+                onValueChange={(v) => {
+                  phone.readAloud = v
                   setAloud(phone.readAloud)
                 }}
               />
-              <T style={ui.hint}>
-                {isFa
-                  ? 'فقط در پنل دستیار، با صدای آفلاین گوشی'
-                  : 'Only in the assistant panel, using an offline voice'}
-              </T>
-            </View>
-          )}
-          {phone.possible && (
-            <View style={{ gap: 6 }}>
-              <T style={ui.title}>{isFa ? 'گفت‌وگوی زنده' : 'Live conversation'}</T>
-              {!props.realtime && (
-                <T style={ui.hint}>
-                  {isFa ? 'فعلاً روی سرور فعال نیست.' : 'Currently unavailable on the server.'}
-                </T>
-              )}
-              <Choice
-                label={isFa ? 'گفت‌وگوی زنده' : 'Live conversation'}
-                labels={{ on: tr('روشن'), off: tr('خاموش') }}
-                value={autoLive ? 'on' : 'off'}
-                disabled={false}
-                change={(v) => {
-                  phone.realtime = v === 'on'
-                  setAutoLive(phone.realtime)
-                }}
-              />
-            </View>
-          )}
-          {guide && <AssistGuide close={() => showGuide(false)} />}
-          {phone.possible && props.voice && (
-            <View style={{ gap: 6 }}>
-              <T style={ui.title}>{isFa ? 'ضبط خودکار هنگام باز شدن' : 'Record on open'}</T>
-              <Choice
-                label={isFa ? 'ضبط خودکار هنگام باز شدن' : 'Record on open'}
-                labels={{ on: tr('روشن'), off: tr('خاموش') }}
-                value={handsFree ? 'on' : 'off'}
-                disabled={false}
-                change={(v) => {
-                  phone.handsFree = v === 'on'
-                  setHandsFree(phone.handsFree)
-                }}
-              />
-              <T style={ui.hint}>
-                {isFa
-                  ? 'برای شروع دستی میکروفون این گزینه را خاموش کن.'
-                  : 'Turn off to start the microphone manually.'}
-              </T>
             </View>
           )}
           {phone.possible && props.handset && (
@@ -953,7 +987,6 @@ export function Settings(props: Props) {
     if (page === 'account')
       return (
         <Pane title={nav.account.label} back={back}>
-          <Language />
           <NameForm
             key={JSON.stringify(props.values.userProfile)}
             initial={props.values.userProfile}
@@ -963,7 +996,7 @@ export function Settings(props: Props) {
           />
           <Surface>
             <View style={[s.row, ui.panel]}>
-              <Glyph name="account" size={49} />
+              <Glyph name="account" size={38} />
               <View style={{ flex: 1 }}>
                 <T bold style={ui.title}>
                   {name}
@@ -1050,6 +1083,7 @@ export function Settings(props: Props) {
             </T>
           </View>
         )}
+        {page === 'appearance' && <Language />}
         <Preferences {...props} appearance={page === 'appearance'} />
       </Pane>
     )

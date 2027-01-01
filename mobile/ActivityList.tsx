@@ -6,7 +6,7 @@ import { Accent } from './identity'
 import type { Activity } from './activity'
 import { T, Icon, Sheet, shadow } from './kit'
 import { fa } from './net'
-import {} from './SettingsUI'
+import { WorkingMark } from './WorkingMark'
 
 const labels = {
   review: tr('منتظر تأیید تو'),
@@ -71,7 +71,11 @@ export function ActivityList({
             borderRadius: 13,
           }}
         >
-          <Icon name={icons[a.kind]} size={16} color={tone} />
+          {a.kind === 'live' ? (
+            <WorkingMark size={21} />
+          ) : (
+            <Icon name={icons[a.kind]} size={16} color={tone} />
+          )}
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <T bold numberOfLines={1} style={{ fontSize: 14, lineHeight: 23 }}>

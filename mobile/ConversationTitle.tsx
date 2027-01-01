@@ -57,27 +57,21 @@ export function ConversationTitle({
             minHeight: 44,
             flexShrink: 1,
             maxWidth: '100%',
-            gap: narrow ? 5 : 7,
+            gap: 8,
             borderRadius: 22,
-            borderWidth: narrow ? 0 : 1,
-            borderColor: theme.edge,
-            paddingHorizontal: narrow ? 3 : 13,
-            backgroundColor:
-              v.pressed || (v as { hovered?: boolean }).hovered ? accent + '0C' : 'transparent',
+            borderWidth: 1,
+            borderColor: theme.controlEdge,
+            paddingHorizontal: narrow ? 11 : 14,
+            backgroundColor: theme.control,
+            opacity: v.pressed ? 0.7 : 1,
           },
         ]}
       >
-        {!narrow && <Glass radius={21} />}
-        {!narrow && (
-          <View pointerEvents="none" style={{ zIndex: 1 }}>
-            <Hero size={21} />
-          </View>
-        )}
-        <T
-          bold
-          numberOfLines={narrow ? 2 : 1}
-          style={{ flexShrink: 1, fontSize: 16, lineHeight: narrow ? 21 : 26 }}
-        >
+        <Glass radius={21} />
+        <View pointerEvents="none">
+          <Hero size={23} />
+        </View>
+        <T numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 26 }}>
           {title}
         </T>
         {editable && !narrow && <Icon name="pencil" size={14} color={dim} />}

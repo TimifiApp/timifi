@@ -25,6 +25,8 @@ import { Accent, Brand, Look, colors, heading, primary } from './identity'
 import { Btn, Icon, Notice, T } from './kit'
 import { Cards } from './Cards'
 import { Chips } from './Attachments'
+import { WorkingMark } from './WorkingMark'
+import { startMode } from './phoneRules'
 import { LiveCall } from './LiveCall'
 import { liveSupported } from './liveSound'
 import { Composer } from './Composer'
@@ -72,7 +74,7 @@ export function AssistPanel() {
           {session ? (
             <Talk {...session} signedOut={() => set(null)} />
           ) : (
-            <Frame title={tr('تیمیفی')}>
+            <Frame title={tr('تیمیفی')} liveOnly={!error && session === undefined}>
               {error ? (
                 <Notice text={error} action={tr('تلاش دوباره')} go={() => void load()} />
               ) : session === null ? (
@@ -83,7 +85,9 @@ export function AssistPanel() {
                   <Btn primary icon="expand" label={tr('باز کردن تیمیفی')} go={() => leave('')} />
                 </View>
               ) : (
-                <ActivityIndicator color={primary} style={{ margin: 18 }} />
+                <View style={{ alignItems: 'center', paddingVertical: 18 }}>
+                  <WorkingMark size={36} />
+                </View>
               )}
             </Frame>
           )}
@@ -97,6 +101,7 @@ function leave(room: string) {
   phone.closePanel()
 }
 function Frame({
+  liveOnly,
   title,
   capture,
   room,
@@ -104,6 +109,7 @@ function Frame({
   messages,
   children,
 }: {
+  liveOnly?: boolean
   title: string
   capture?: () => void
   room?: string
@@ -221,56 +227,60 @@ function Frame({
           />
           <View {...swipe.panHandlers} style={{ paddingTop: 5 }}>
             <View style={styles.handle} />
-            <View style={[s.row, styles.header]}>
-              <Animated.View
-                style={
-                  energy &&
-                  !reduced && {
-                    transform: [
-                      { scale: energy.interpolate({ inputRange: [0, 1], outputRange: [1, 1.14] }) },
-                    ],
+            {!liveOnly && (
+              <View style={[s.row, styles.header]}>
+                <Animated.View
+                  style={
+                    energy &&
+                    !reduced && {
+                      transform: [
+                        {
+                          scale: energy.interpolate({ inputRange: [0, 1], outputRange: [1, 1.14] }),
+                        },
+                      ],
+                    }
                   }
-                }
-              >
-                <Brand size={24} />
-              </Animated.View>
-              <T
-                bold
-                numberOfLines={1}
-                accessibilityLiveRegion="polite"
-                style={{ flex: 1, fontSize: 15 }}
-              >
-                {title}
-              </T>
-              {capture && (
+                >
+                  <Brand size={24} />
+                </Animated.View>
+                <T
+                  bold
+                  numberOfLines={1}
+                  accessibilityLiveRegion="polite"
+                  style={{ flex: 1, fontSize: 15 }}
+                >
+                  {title}
+                </T>
+                {capture && (
+                  <Btn
+                    round
+                    icon="snapshot"
+                    label={isFa ? 'پیوست تصویر صفحه' : 'Share screen snapshot'}
+                    color={accent}
+                    style={styles.action}
+                    go={capture}
+                  />
+                )}
+                {room !== undefined && (
+                  <Btn
+                    round
+                    icon="expand"
+                    label={tr('ادامه در تیمیفی')}
+                    color={dim}
+                    style={styles.action}
+                    go={() => leave(room)}
+                  />
+                )}
                 <Btn
                   round
-                  icon="snapshot"
-                  label={isFa ? 'پیوست تصویر صفحه' : 'Share screen snapshot'}
-                  color={accent}
-                  style={styles.action}
-                  go={capture}
-                />
-              )}
-              {room !== undefined && (
-                <Btn
-                  round
-                  icon="expand"
-                  label={tr('ادامه در تیمیفی')}
+                  icon="close"
+                  label={tr('بستن')}
                   color={dim}
                   style={styles.action}
-                  go={() => leave(room)}
+                  go={close}
                 />
-              )}
-              <Btn
-                round
-                icon="close"
-                label={tr('بستن')}
-                color={dim}
-                style={styles.action}
-                go={close}
-              />
-            </View>
+              </View>
+            )}
           </View>
           {children}
         </View>
@@ -278,6 +288,10 @@ function Frame({
     </KeyboardAvoidingView>
   )
 }
+function launch(user: User) {
+  return startMode(phone.launchMode, phone.isAssistant(), liveSupported, user.voice)
+}
+
 function Talk({ token, user: known, signedOut }: Session & { signedOut: () => void }) {
   const theme = useTheme()
   const { dim, s } = theme
@@ -290,10 +304,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     [room, setRoom] = useState(uuid),
     [jobs, save] = useState<Job[]>([]),
     [text, type] = useState(''),
-    [calling, call] = useState(
-      () => !!known.realtime && liveSupported && phone.realtime && phone.canListen(),
-    ),
-    [speaking, speak] = useState(() => !calling && known.voice && phone.canListen()),
+    [mode, setMode] = useState(() => launch(known)),
     [turn, next] = useState(0),
     [caption, setCaption] = useState(''),
     [error, fail] = useState(''),
@@ -301,6 +312,8 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     [waiting, hold] = useState<Parcel | null>(null),
     [sending, setSending] = useState(false),
     [said, keepSaid] = useState('')
+  const calling = mode === 'live'
+  const speaking = mode === 'voice'
   const energy = useRef(new Animated.Value(0)).current
   const { height } = useWindowDimensions()
   const prefs = me.preferences?.values
@@ -359,10 +372,11 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
       if (alive.current) capture(false)
     }
   }
-  const latest = useRef({ busy, jobs })
-  latest.current = { busy, jobs }
+  const latest = useRef({ busy, jobs, me, mode })
+  latest.current = { busy, jobs, me, mode }
   useEffect(() => {
     alive.current = true
+    if (latest.current.mode === 'live') phone.stopAnswer()
     void api<User>('me', token).then(
       (u) => alive.current && user(u),
       (e) => {
@@ -370,7 +384,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
       },
     )
     const again = onAgain(() => {
-      if (latest.current.busy || sharing.current) return
+      if (latest.current.busy || sharing.current || latest.current.mode !== 'manual') return
       attach(undefined)
       select(undefined)
       setRoom(uuid())
@@ -378,9 +392,9 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
       fail('')
       type('')
       next((n) => n + 1)
-      const startLive = !!known.realtime && liveSupported && phone.realtime && phone.canListen()
-      call(startLive)
-      speak(!startLive && known.voice && phone.canListen())
+      readId.current = ''
+      phone.stopAnswer()
+      setMode(launch(latest.current.me))
     })
     // The person left before the answer. The app tells them when it is ready.
     const app = AppState.addEventListener('change', (state) => {
@@ -431,7 +445,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     if (sharing.current || (voice && photo && !includePhoto)) {
       if (voice) {
         type(value)
-        speak(false)
+        setMode('manual')
       }
       return
     }
@@ -440,7 +454,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     if (!message || lock.current || latest.current.busy) return
     phone.stopAnswer()
     lock.current = true
-    speak(false)
+    setMode('manual')
     fail('')
     type('')
     keepSaid(message)
@@ -525,10 +539,11 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     }, 900)
     return () => clearTimeout(timer)
   }, [last?.id, last?.unreadAt])
-  async function act(path: string, value: object) {
-    if (!last) return
+  async function act(path: string, value: object, job = last) {
+    if (!job) return
+    fail('')
     try {
-      update(await api<Job>('jobs/' + last.id + path, token, value))
+      update(await api<Job>('jobs/' + job.id + path, token, value))
     } catch (e) {
       problem(e)
     }
@@ -613,6 +628,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     <Look avatar={prefs?.assistantIcon || 'timifi'}>
       <Accent.Provider value={accent}>
         <Frame
+          liveOnly={calling}
           title={title}
           capture={
             speaking && me.chat && !busy && !photo && !capturing
@@ -622,6 +638,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
           room={jobs.length || waiting ? room : ''}
           energy={energy}
           messages={
+            !calling &&
             (last || busy) && (
               <ScrollView
                 key={last?.id ?? 'pending'}
@@ -638,7 +655,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
                 {(waiting || sending) && (
                   <View style={[s.row, styles.answer]}>
                     {sending && !waiting ? (
-                      <ActivityIndicator size="small" color={accent} />
+                      <WorkingMark />
                     ) : (
                       <Icon name="clock" size={16} color={dim} />
                     )}
@@ -669,12 +686,25 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
             )
           }
         >
-          {!!error && <Notice text={error} close={() => fail('')} />}
-          {quote && <QuoteLine quote={quote} clear={() => select(undefined)} />}
+          {!calling && !!error && <Notice text={error} close={() => fail('')} />}
+          {!calling && quote && <QuoteLine quote={quote} clear={() => select(undefined)} />}
           {capturing && <ActivityIndicator size="small" color={accent} />}
           {speaking && snapshot}
           {calling ? (
-            <LiveCall key={turn} compact token={token} room={room} user={me} update={update} close={() => call(false)} />
+            <LiveCall
+              key={turn}
+              compact
+              jobs={jobs}
+              decisionError={error}
+              busy={busy}
+              decide={(j, approve) => act('/decision', { approve, version: j.version }, j)}
+              token={token}
+              room={room}
+              user={me}
+              update={update}
+              close={() => phone.closePanel()}
+              toChat={() => setMode('manual')}
+            />
           ) : speaking ? (
             <Voice
               key={turn}
@@ -688,7 +718,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
               title={setCaption}
               energy={energy}
               saveDraft={type}
-              close={() => speak(false)}
+              close={() => setMode('manual')}
               disabled={busy}
               send={(v, manual) => void send(v, true, !!manual)}
             />
@@ -698,7 +728,9 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
                 me.realtime && liveSupported && !quote && !photo && !capturing
                   ? () => {
                       Keyboard.dismiss()
-                      call(true)
+                      phone.stopAnswer()
+                      readId.current = ''
+                      setMode('live')
                     }
                   : undefined
               }
@@ -731,7 +763,7 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
                 Keyboard.dismiss()
                 fail('')
                 readId.current = ''
-                speak(true)
+                setMode('voice')
               }}
               send={() => void send(text, false, true)}
             />

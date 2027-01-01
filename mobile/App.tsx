@@ -84,6 +84,7 @@ type Dialog =
   | 'realtime'
   | 'history'
   | 'account'
+  | 'onboarding'
   | 'settings'
   | 'mcp'
   | 'pending'
@@ -403,7 +404,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       session.user.member &&
         session.user.preferences?.revision === 0 &&
         session.user.preferences.values.userProfile !== null
-        ? 'settings'
+        ? 'onboarding'
         : '',
     ),
     [voiceTitle, setVoiceTitle] = useState(''),
@@ -567,7 +568,8 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     setSettingsError('')
     show('settings')
   }
-  const inSettings = !!prefs && ['settings', 'mcp', 'account', 'pending'].includes(dialog)
+  const inSettings =
+    !!prefs && ['settings', 'onboarding', 'mcp', 'account', 'pending'].includes(dialog)
   const reviews = useOutstanding(jobs)
   const [watches, report] = useState<WatchItem[]>([])
   const viewWatch = useRef<((item: WatchItem) => Promise<void>) | null>(null)
@@ -1091,14 +1093,6 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     ) : (
       <Composer
         key={room}
-        call={
-          personal && liveSupported && me.realtime && !quote
-            ? () => {
-                Keyboard.dismiss()
-                show('realtime')
-              }
-            : undefined
-        }
         focusQuote={quote}
         model={
           personal && me.modelChoices?.length ? (
@@ -1126,14 +1120,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
         }
         value={text}
         placeholder={
-          brand?.placeholder ||
-          (width < 390 && me.realtime
-            ? isFa
-              ? 'پیام…'
-              : 'Message…'
-            : !isFa && width < 420
-              ? 'Message…'
-              : undefined)
+          brand?.placeholder || (width < 350 ? (isFa ? 'پیام…' : 'Message…') : undefined)
         }
         change={type}
         enter={enter}
@@ -1164,11 +1151,20 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
       throw e
     }
   }
+  const liveHeader = personal && liveSupported && !!me.realtime
+  const compactHeader = !desktop && liveHeader
   const conversations = (side: boolean) => (
     <Conversations
       key={me.scope}
       organize={personal ? organize : undefined}
       assistantName={assistantName}
+      profile={
+        [prefs?.values.userProfile?.given, prefs?.values.userProfile?.family]
+          .filter(Boolean)
+          .join(' ') || me.name
+      }
+      settings={compactHeader ? openSettings : undefined}
+      tracking={compactHeader ? () => show('watches') : undefined}
       account={() => {
         Keyboard.dismiss()
         show('account')
@@ -1191,8 +1187,21 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     <Look avatar={prefs?.values.assistantIcon || 'timifi'} logo={brand?.logo}>
       <Accent.Provider value={green}>
         {dialog === 'realtime' && (
-          <LiveCall token={token} room={room} user={me} update={update}
-            refresh={() => void refresh()} close={() => {dismiss();void refresh()}} />
+          <LiveCall
+            token={token}
+            room={room}
+            user={me}
+            update={update}
+            jobs={items}
+            decisionError={error}
+            decide={decide}
+            busy={busy}
+            refresh={() => void refresh()}
+            close={() => {
+              dismiss()
+              void refresh()
+            }}
+          />
         )}
         {me.phone && <OtherPhoneReads jobs={jobs} room={room} token={token} update={update} />}
         <ThreadDrawer
@@ -1268,6 +1277,13 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                       {
                         flexDirection: desktop ? uiRow : 'row',
                         gap: 0,
+                        ...(compactHeader && {
+                          position: 'absolute',
+                          width: 0,
+                          height: 0,
+                          borderWidth: 0,
+                          overflow: 'hidden',
+                        }),
                         borderRadius: 22,
                         backgroundColor: theme.surface,
                         borderColor: theme.dark ? '#FFFFFF26' : theme.edge,
@@ -1277,6 +1293,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   >
                     <Glass radius={21} />
                     <WatchCenter
+                      hideTrigger={compactHeader}
                       key={me.scope}
                       token={token}
                       open={dialog === 'watches'}
@@ -1294,18 +1311,33 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                           ?.id || '') + watchAck
                       }
                     />
-                    <Btn
-                      round
-                      label={tr('تنظیمات')}
-                      icon="settings"
-                      disabled={voice}
-                      go={openSettings}
-                      color={ink}
-                      style={{ width: 44 }}
-                    />
+                    {!compactHeader && (
+                      <Btn
+                        round
+                        label={tr('تنظیمات')}
+                        icon="settings"
+                        disabled={voice}
+                        go={openSettings}
+                        color={ink}
+                        style={{ width: 44 }}
+                      />
+                    )}
                   </View>
                 )}
-                {!docked && (!personal || !front || desktop) && (
+                {liveHeader && (
+                  <Btn
+                    round
+                    orb
+                    icon="call"
+                    label={isFa ? 'گفت‌وگوی زنده' : 'Live conversation'}
+                    disabled={voice || disabled || !!quote}
+                    go={() => {
+                      Keyboard.dismiss()
+                      show('realtime')
+                    }}
+                  />
+                )}
+                {!docked && !compactHeader && (!personal || !front || desktop) && (
                   <Btn
                     round
                     orb
@@ -1510,7 +1542,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                           <View
                             style={[
                               styles.bubble,
-                              { backgroundColor: theme.dark ? '#262629' : green + '13' },
+                              { backgroundColor: theme.dark ? '#353538' : green + '13' },
                             ]}
                           >
                             {j.quote && <QuoteLine quote={j.quote} />}
@@ -1770,12 +1802,14 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                           )}
                         </SeenReply>
                       )}
-                      <PhoneTask
-                        job={j}
-                        token={token}
-                        update={update}
-                        approved={approved === j.id + ':' + j.version}
-                      />
+                      {dialog !== 'realtime' && (
+                        <PhoneTask
+                          job={j}
+                          token={token}
+                          update={update}
+                          approved={approved === j.id + ':' + j.version}
+                        />
+                      )}
                       <Cards
                         job={j}
                         disabled={voice || (reviewBlock(j) ? busy : disabled)}
@@ -1868,7 +1902,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             start={
               dialog === 'account' || dialog === 'pending'
                 ? dialog
-                : dialog === 'settings' && me.member && prefs.revision === 0
+                : dialog === 'onboarding'
                   ? 'identity'
                   : undefined
             }
@@ -1979,9 +2013,9 @@ const useStyles = themed((theme) =>
       alignSelf: uiEnd,
       paddingHorizontal: 17,
       paddingVertical: 10,
-      maxWidth: '89%',
+      maxWidth: '86%',
       borderRadius: 21,
-      ...(uiEnd === 'flex-end' ? { borderBottomRightRadius: 7 } : { borderBottomLeftRadius: 7 }),
+      borderCurve: 'continuous',
       gap: 6,
     },
   }),

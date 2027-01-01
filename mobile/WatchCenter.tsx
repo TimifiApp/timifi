@@ -21,6 +21,7 @@ const welcome = tr(
 const clock = (v: number) =>
   new Date(v).toLocaleTimeString(uiLocale, { hour: '2-digit', minute: '2-digit' })
 type Props = {
+  hideTrigger?: boolean
   token: string
   disabled: boolean
   open: boolean
@@ -33,6 +34,7 @@ type Props = {
 }
 
 export function WatchCenter({
+  hideTrigger,
   token,
   disabled,
   open,
@@ -207,35 +209,37 @@ export function WatchCenter({
   }
   return (
     <>
-      <View>
-        <Btn
-          round
-          color={theme.ink}
-          icon="bell"
-          label={tr('پیگیری‌ها') + (badge ? ' · ' + fa(badge) : '')}
-          disabled={disabled}
-          go={() => toggle(true)}
-          style={{ width: 44, height: 44 }}
-        />
-        {!!badge && (
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              top: -3,
-              right: 0,
-              borderRadius: 11,
-              minWidth: 18,
-              backgroundColor: unseen.length ? red : accent,
-              paddingHorizontal: 4,
-            }}
-          >
-            <T bold style={{ fontSize: 11, color: theme.onAccent, textAlign: 'center' }}>
-              {fa(badge)}
-            </T>
-          </View>
-        )}
-      </View>
+      {!hideTrigger && (
+        <View>
+          <Btn
+            round
+            color={theme.ink}
+            icon="bell"
+            label={tr('پیگیری‌ها') + (badge ? ' · ' + fa(badge) : '')}
+            disabled={disabled}
+            go={() => toggle(true)}
+            style={{ width: 44, height: 44 }}
+          />
+          {!!badge && (
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: -3,
+                right: 0,
+                borderRadius: 11,
+                minWidth: 18,
+                backgroundColor: unseen.length ? red : accent,
+                paddingHorizontal: 4,
+              }}
+            >
+              <T bold style={{ fontSize: 11, color: theme.onAccent, textAlign: 'center' }}>
+                {fa(badge)}
+              </T>
+            </View>
+          )}
+        </View>
+      )}
       {open && (
         <Sheet title={tr('پیگیری‌ها')} close={() => toggle(false)}>
           {!!error && <Notice body={error} color={red} />}

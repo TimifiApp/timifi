@@ -58,8 +58,8 @@ export function SmallButton({
         height: 44,
         borderRadius: 22,
         borderWidth: 1,
-        borderColor: theme.edge,
-        backgroundColor: pressed || hovered ? theme.edge : muted,
+        borderColor: theme.controlEdge,
+        backgroundColor: pressed || hovered ? theme.edge : theme.control,
         alignItems: 'center',
         justifyContent: 'center',
         opacity: disabled ? 0.4 : 1,
@@ -219,7 +219,12 @@ export function Pane({
   }, [])
   return (
     <Animated.View
-      style={{ flex: 1, minWidth: 0, backgroundColor: theme.surface, transform: drag.transform }}
+      style={{
+        flex: 1,
+        minWidth: 0,
+        backgroundColor: desktop ? theme.surface : theme.dark ? '#1B1B1D' : theme.soft,
+        transform: drag.transform,
+      }}
     >
       <View
         {...drag.handlers}
@@ -228,8 +233,8 @@ export function Pane({
           s.row,
           {
             paddingHorizontal: pad,
-            paddingVertical: desktop ? 19 : 11,
-            borderBottomWidth: 1,
+            paddingVertical: desktop ? 15 : 10,
+            borderBottomWidth: desktop ? 1 : 0,
             borderColor: theme.edge,
           },
         ]}

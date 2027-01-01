@@ -201,8 +201,8 @@ export function Btn({
           height: 44,
           borderRadius: 22,
           borderWidth: 1,
-          borderColor: theme.dark ? '#FFFFFF18' : theme.edge,
-          backgroundColor: theme.surface,
+          borderColor: theme.controlEdge,
+          backgroundColor: theme.control,
           transform: [{ scale: pressed ? 0.94 : 1 }],
         },
         primary && { backgroundColor: green, borderWidth: 0 },
@@ -368,7 +368,7 @@ export function Backdrop() {
   return (
     <LinearGradient
       style={StyleSheet.absoluteFill}
-      colors={theme.dark ? ['#000000','#000000'] : [theme.surface, accent + '0B', theme.paper]}
+      colors={theme.dark ? ['#000000', '#000000'] : [theme.surface, accent + '0B', theme.paper]}
       start={{ x: 0.2, y: 0 }}
       end={{ x: 0.76, y: 1 }}
     />

@@ -323,12 +323,12 @@ export function AnswerBubble({ body, children }: { body: string; children: React
     <View
       style={{
         alignSelf: isFa ? 'flex-start' : 'flex-end',
-        maxWidth: '91%',
+        maxWidth: '88%',
         paddingHorizontal: 15,
         paddingVertical: 10,
         borderRadius: 21,
-        ...(isFa ? { borderBottomLeftRadius: 7 } : { borderBottomRightRadius: 7 }),
-        backgroundColor: theme.dark ? '#242427' : '#F0F1F6',
+        borderCurve: 'continuous',
+        backgroundColor: theme.dark ? '#202022' : '#F0F1F6',
       }}
     >
       {children}

@@ -5,9 +5,9 @@ import { tr } from './locale.ts'
 import Svg, { Defs, RadialGradient, Stop, Circle } from 'react-native-svg'
 import { MessageField } from './Composer'
 import { Accent } from './identity'
+import { WorkingMark } from './WorkingMark'
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  ActivityIndicator,
   AccessibilityInfo,
   Animated,
   AppState,
@@ -556,7 +556,7 @@ export function Voice({
           </T>
           {waiting ? (
             <View style={styles.action}>
-              <ActivityIndicator color={green} />
+              <WorkingMark />
             </View>
           ) : settings ? (
             <Btn
@@ -603,7 +603,7 @@ export function Voice({
           </View>
           {busy ? (
             <View style={[s.row, styles.wait]}>
-              <ActivityIndicator size="small" color={green} />
+              <WorkingMark size={20} />
               <T accessibilityLiveRegion="polite" style={styles.notice}>
                 {tr('تبدیل به متن…')}
               </T>

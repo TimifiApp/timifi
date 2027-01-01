@@ -148,18 +148,18 @@ export function Composer(
           alignItems: 'stretch',
           width: '100%',
           maxWidth: 750,
-          backgroundColor: theme.surface + '80',
-          padding: 5,
+          backgroundColor: theme.control,
+          padding: 3,
           gap: 2,
-          borderRadius: props.preview ? 24 : 29,
+          borderRadius: props.preview ? 24 : 27,
           borderWidth: 1,
-          borderColor: focus ? accent + '90' : props.inPanel ? theme.fine : edge,
+          borderColor: focus ? accent + '95' : theme.controlEdge,
           shadowColor: focus ? accent : ink,
           shadowOpacity: focus ? 0.07 : 0.035,
         },
       ]}
     >
-      <Glass radius={props.preview ? 23 : 28} />
+      <Glass radius={props.preview ? 23 : 26} />
       {props.preview}
       {!!props.attach && !!attached && (
         <View style={{ paddingHorizontal: 6 }}>
@@ -210,7 +210,8 @@ export function Composer(
         )}
         <Btn
           round
-          primary
+          primary={hasText || !!props.call}
+          color={!hasText && !props.call ? theme.ink : undefined}
           label={
             hasText
               ? props.sendLabel || tr('ارسال')
@@ -223,7 +224,14 @@ export function Composer(
           icon={hasText ? 'send' : props.call ? 'waveLive' : 'mic'}
           disabled={props.disabled || loading}
           go={hasText ? props.send : props.call || props.dictate}
-          style={{ width: 44, height: 44, minHeight: 44, borderRadius: 22, margin: 1 }}
+          style={{
+            width: 38,
+            height: 38,
+            minHeight: 38,
+            borderRadius: 19,
+            margin: 4,
+            ...(!hasText && !props.call && { backgroundColor: theme.controlFill }),
+          }}
         />
       </View>
     </View>

@@ -129,3 +129,21 @@ export function exitGesture() {
     },
   }
 }
+
+export type AssistMode = 'live' | 'voice' | 'manual'
+
+// Preserve prior device preferences, including a deliberate opt-out from auto capture.
+export function assistMode(saved: { handsFree?: boolean; realtime?: boolean }): AssistMode {
+  if (saved.handsFree === false) return 'manual'
+  return saved.realtime === false ? 'voice' : 'live'
+}
+
+export function startMode(
+  mode: AssistMode,
+  selected: boolean,
+  supported: boolean,
+  voice: boolean,
+): AssistMode {
+  if (!selected || (mode === 'live' && !supported) || (mode === 'voice' && !voice)) return 'manual'
+  return mode
+}

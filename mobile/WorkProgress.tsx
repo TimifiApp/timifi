@@ -2,7 +2,8 @@ import { messageAlign } from './chatRules'
 import { useTheme } from './theme'
 import { tr, uiLocale, uiEnd } from './locale.ts'
 import React, { useContext, useState } from 'react'
-import { ActivityIndicator, Pressable, View } from 'react-native'
+import { WorkingMark } from './WorkingMark'
+import { Pressable, View } from 'react-native'
 import { T, Icon } from './kit'
 import { Accent } from './identity'
 import type { Job } from './net'
@@ -33,11 +34,7 @@ export function WorkProgress({ job, live, stop }: { job: Job; live: boolean; sto
     live && !open
       ? (count - visible.length).toLocaleString(uiLocale) + tr(' مرحلهٔ قبل')
       : count.toLocaleString(uiLocale) + tr(' مرحله')
-  const spinner = (
-    <View style={{ width: 17, alignItems: 'center' }}>
-      <ActivityIndicator size="small" color={color} style={{ transform: [{ scale: 0.75 }] }} />
-    </View>
-  )
+  const spinner = <WorkingMark />
   const cancel = canStop && (
     <Pressable
       accessibilityRole="button"

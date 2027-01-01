@@ -63,7 +63,7 @@ export function Glass({ radius, raised = false }: { radius: number; raised?: boo
         {
           ...blur,
           overflow: 'hidden',
-          backgroundColor: raised ? 'transparent' : theme.dark ? '#19191BEC' : '#FCFDFFEA',
+          backgroundColor: raised ? 'transparent' : theme.dark ? '#29292CF5' : '#FCFDFFEA',
         },
       ]}
     >
