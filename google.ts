@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { jwtVerify, type JWTVerifyGetKey } from 'jose'
-import { googleKeys as keys } from './googleKeys.ts'
+import { googleKeys as keys, GoogleKeysUnavailable } from './googleKeys.ts'
 import { z } from 'zod'
 import { context, type Ctx } from './config.ts'
 import { one, rows, hash, token } from './db.ts'
@@ -119,7 +119,13 @@ export function googleLogin(app: FastifyInstance, g: Guard, getKeys: JWTVerifyGe
             !(input.platform === 'android' && payload.azp === androidClient()))
         )
           return r.code(403).send(invalid)
-      } catch {
+      } catch (e) {
+        if (e instanceof GoogleKeysUnavailable) {
+          console.warn('Google login signing keys unavailable')
+          return r.code(503).header('Retry-After', '60').send({
+            error: 'دسترسی به سرویس تأیید گوگل موقتاً قطع است. کمی بعد دوباره امتحان کن.',
+          })
+        }
         return r.code(403).send(invalid)
       }
       // Identity comes from the verified, stable subject. Email is only a display label.

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
@@ -6,8 +6,11 @@ import type { Ctx } from './config.ts'
 import { hash, one } from './db.ts'
 import { recordUsage } from './usage.ts'
 import { LiveEcho, LivePlayback } from './liveEcho.ts'
+import { phoneOffer } from './phone.ts'
+import { consult, voiceThread, type VoiceScope } from './voiceThread.ts'
+import { SpokenTurns } from './spokenTurns.ts'
 
-type Permit = { account: string; digest: string; language: 'en' | 'fa'; until: number }
+type Permit = VoiceScope & { language: 'en' | 'fa'; until: number }
 const fallback = 'qwen/qwen3.8-omni-flash-realtime'
 export function liveConfig() {
   const key = process.env.OPENROUTER_API_KEY?.trim()
@@ -46,7 +49,12 @@ function connect() {
 export function installLive(
   app: FastifyInstance,
   sessions: WeakMap<object, Ctx>,
-  deps = { connect, valid, recordUsage },
+  deps: {
+    connect: typeof connect
+    valid: typeof valid
+    recordUsage: typeof recordUsage
+    thread?: typeof voiceThread
+  } = { connect, valid, recordUsage, thread: voiceThread },
 ) {
   const tickets = new Map<string, Permit>()
   const active = new Set<string>()
@@ -59,8 +67,12 @@ export function installLive(
   app.post('/v1/live', async (req, res) => {
     const ctx = sessions.get(req)
     if (!ctx?.me.chat || !liveConfig()) return res.code(503).send({ error: 'Live unavailable' })
-    const { language } = z
-      .object({ language: z.enum(['en', 'fa']) })
+    const { language, room, phone } = z
+      .object({
+        language: z.enum(['en', 'fa']),
+        room: z.uuid().optional(),
+        phone: phoneOffer.optional(),
+      })
       .strict()
       .parse(req.body)
     const account = ctx.name
@@ -73,6 +85,9 @@ export function installLive(
     const ticket = randomBytes(32).toString('hex')
     tickets.set(ticket, {
       account,
+      generation: ctx.generation,
+      room: room ?? randomUUID(),
+      phone,
       digest: hash(req.headers.authorization!.slice(7)),
       language,
       until: now + 15000,
@@ -95,6 +110,7 @@ export function installLive(
     }
     gateway.handleUpgrade(request, stream, head, (client) => {
       let upstream: WebSocket | undefined, permit: Permit | undefined
+      let turns: SpokenTurns | undefined
       let echo: LiveEcho | undefined
       // Android's media speaker can feed distorted speech back into the mic.
       // Prefer turn-taking on native/unknown clients; retain browser barge-in.
@@ -145,6 +161,7 @@ export function installLive(
       function close() {
         if (closed) return
         closed = true
+        turns?.stop()
         trace('closed')
         clearTimeout(endTimer)
         clearTimeout(handshake)
@@ -182,10 +199,13 @@ export function installLive(
           active.add(p.account)
           try {
             if (!(await deps.valid(p)) || closed) return close()
+            const instructions = await deps.thread?.instructions(p)
+            if (closed) return
             const cfg = liveConfig()!
             if (browser) echo = new LiveEcho()
             const remote = deps.connect()
             upstream = remote
+            if (deps.thread) turns = new SpokenTurns(p, deps.thread, remote, emit, close)
             remote.on('error', close).on('close', close)
             remote.on('open', () => {
               const format = { type: 'audio/pcm', rate: 24000 }
@@ -196,9 +216,11 @@ export function installLive(
                     type: 'realtime',
                     output_modalities: ['audio'],
                     instructions:
-                      'You are Timifi in a live voice conversation. Answer briefly and naturally in the language the caller uses. Default to ' +
+                      (instructions || 'You are Timifi.') +
+                      '\nSpeak in the caller’s language. Default to ' +
                       (p.language === 'fa' ? 'Persian' : 'English') +
-                      '. This call has no external tools or prior chat history. Do not claim actions you have not performed.',
+                      '.',
+                    tools: [consult],
                     audio: {
                       input: {
                         format,
@@ -219,6 +241,7 @@ export function installLive(
               if (closed) return
               try {
                 const event = JSON.parse(raw.toString())
+                turns?.observe(event)
                 switch (event.type) {
                   case 'session.updated':
                     clearTimeout(handshake)
@@ -288,6 +311,7 @@ export function installLive(
                       )
                       .catch(() => console.warn('Live usage write failed'))
                     if (event.response?.status === 'failed') return close()
+                    if (turns?.complete(event.response)) break
                     // The provider can cancel the old turn before announcing new speech.
                     if (!interrupted && state !== 'cancelled') {
                       clearTimeout(endTimer)
@@ -321,7 +345,7 @@ export function installLive(
           audioBudget = Math.min(96000, audioBudget + (now - updated) * 50) - bytes
           updated = now
           if (bytes % 2 || audioBudget < 0) return close()
-          if (playback?.remaining(now)) {
+          if (turns?.busy || playback?.remaining(now)) {
             // Preserve VAD timing without forwarding or queuing microphone content.
             protectedBytes += bytes
             audio = Buffer.alloc(bytes).toString('base64')
