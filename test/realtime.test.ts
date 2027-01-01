@@ -6,6 +6,25 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { installLive, liveConfig } from '../realtime.ts'
 import type { Ctx } from '../config.ts'
 
+test('live uses only the configured trusted WSS host with no credentials in the URL', () => {
+  const env = process.env
+  try {
+    process.env = { ...env, OPENROUTER_API_KEY: 'dummy', TIMIFI_LIVE_ENABLED: '1' }
+    delete process.env.TIMIFI_LIVE_HOST
+    delete process.env.TIMIFI_LIVE_MODEL
+    assert.equal(liveConfig()?.url.hostname, 'openrouter.ai')
+    process.env.TIMIFI_LIVE_HOST = 'openrouter.timifi.ir'
+    assert.equal(
+      liveConfig()?.url.href,
+      'wss://openrouter.timifi.ir/api/alpha/realtime?model=qwen%2Fqwen3.8-omni-flash-realtime',
+    )
+    process.env.TIMIFI_LIVE_HOST = 'openrouter.timifi.ir@other.example'
+    assert.equal(liveConfig(), undefined)
+  } finally {
+    process.env = env
+  }
+})
+
 test(
   'live uses a single account ticket and forwards audio only, including interruption and billing',
   { timeout: 10000 },

@@ -12,13 +12,17 @@ export function liveConfig() {
   const key = process.env.OPENROUTER_API_KEY?.trim()
   const model = process.env.TIMIFI_LIVE_MODEL?.trim() || fallback
   const voice = process.env.TIMIFI_LIVE_VOICE?.trim()
+  const host = process.env.TIMIFI_LIVE_HOST?.trim() ?? 'openrouter.ai'
   if (
     !key ||
+    (host !== 'openrouter.ai' && host !== 'openrouter.timifi.ir') ||
     process.env.TIMIFI_LIVE_ENABLED === '0' ||
     !/^[a-z0-9._-]+\/[a-z0-9._:-]{1,80}$/i.test(model)
   )
     return
-  return { key, model, voice }
+  const url = new URL(`wss://${host}/api/alpha/realtime`)
+  url.searchParams.set('model', model)
+  return { key, model, voice, url }
 }
 async function valid(p: Permit) {
   return !!(await one(
@@ -30,9 +34,8 @@ async function valid(p: Permit) {
 }
 function connect() {
   const cfg = liveConfig()!
-  const url = new URL('wss://openrouter.ai/api/alpha/realtime')
-  url.searchParams.set('model', cfg.model)
-  return new WebSocket(url, {
+  return new WebSocket(cfg.url, {
+    followRedirects: false,
     headers: { Authorization: 'Bearer ' + cfg.key },
     handshakeTimeout: 8500,
     perMessageDeflate: false,
