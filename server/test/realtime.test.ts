@@ -5,6 +5,42 @@ import Fastify from 'fastify'
 import { WebSocket, WebSocketServer } from 'ws'
 import { installLive, liveConfig } from '../realtime.ts'
 import type { Ctx } from '../config.ts'
+import { LiveEcho } from '../liveEcho.ts'
+
+function tone(hz: number, ms: number, volume = 3000) {
+  const pcm = Buffer.alloc(ms * 48)
+  for (let i = 0; i < pcm.length / 2; i++)
+    pcm.writeInt16LE(Math.round(volume * Math.sin((2 * Math.PI * i * hz) / 24000)), i * 2)
+  return pcm
+}
+
+test('delayed speaker return is silenced, independent interruptions and other callers pass', () => {
+  const echo = new LiveEcho()
+  const now = 31980 // Cross the ring boundary, with most of the answer still queued.
+  const speaker = tone(347, 2600)
+  const reply = tone(347, 40, 1100)
+  const user = tone(229, 40)
+  const silent = Buffer.alloc(reply.length)
+  assert.deepEqual(echo.filter(user, now - 1000), user)
+  echo.output(speaker, now)
+  assert.deepEqual(echo.filter(reply, now + 400), silent)
+  assert.deepEqual(new LiveEcho().filter(reply, now + 400), reply)
+  const overlap = Buffer.from(user)
+  for (let i = 0; i < overlap.length; i += 2)
+    overlap.writeInt16LE(user.readInt16LE(i) + reply.readInt16LE(i), i)
+  assert.deepEqual(echo.filter(overlap, now + 440), overlap)
+  echo.interrupt()
+  assert.deepEqual(echo.filter(reply, now + 480), reply)
+})
+
+test('quiet speech passes outside the bounded playback window', () => {
+  const echo = new LiveEcho()
+  const quiet = tone(215, 40, 60)
+  assert.deepEqual(echo.filter(quiet, 5000), quiet)
+  echo.output(tone(400, 80), 5200)
+  assert.deepEqual(echo.filter(quiet, 5360), Buffer.alloc(quiet.length))
+  assert.deepEqual(echo.filter(quiet, 7100), quiet)
+})
 
 test('live uses only the configured trusted WSS host with no credentials in the URL', () => {
   const env = process.env
@@ -88,6 +124,7 @@ test(
     const read = async (peer: WebSocket) => JSON.parse((await once(peer, 'message'))[0].toString())
     const init = await read(remote)
     assert.equal(init.session.audio.input.format.rate, 24000)
+    assert.equal(init.session.audio.input.turn_detection.silence_duration_ms, 850)
     assert.equal(init.session.audio.input.transcription, undefined)
     const send = (type: string, props = {}) => remote.send(JSON.stringify({ type, ...props }))
     send('session.updated')
@@ -101,6 +138,11 @@ test(
     assert.deepEqual(await read(remote), { type: 'input_audio_buffer.append', audio: 'AAAAAA==' })
     send('response.output_audio.delta', { delta: 'AAAAAA==' })
     assert.equal((await read(client)).type, 'audio')
+    const speaker = tone(310, 40).toString('base64')
+    send('response.audio.delta', { delta: speaker })
+    assert.equal((await read(client)).type, 'audio')
+    client.send(speaker)
+    assert.equal((await read(remote)).audio, Buffer.alloc(1920).toString('base64'))
     send('response.done', { response: { status: 'cancelled' } })
     send('input_audio_buffer.speech_started')
     assert.equal((await read(client)).type, 'speech')
