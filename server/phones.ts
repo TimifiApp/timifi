@@ -9,7 +9,7 @@ import { config, subscription } from './push.ts'
 
 // A phone that its owner linked to the account. A message from the web or another device can
 // ask for something on it. The phone gets an encrypted notification, and its owner taps it.
-export type LinkedPhone = PhoneOffer & { remote: true; name: string }
+export type LinkedPhone = PhoneOffer & { remote: true; name: string; binding: string }
 const link = z.strictObject({
   device: z.uuid(),
   name: z
@@ -30,13 +30,24 @@ export async function linkPhone(ctx: Ctx, session: string, body: unknown) {
   if (!isPersonal(ctx)) throw Error('DENIED')
   const { device, name, tools, sub } = link.parse(body)
   if (!sub) {
-    await rows('DELETE FROM personal_phones WHERE device=? AND account=?', device, ctx.name)
+    await rows(
+      'DELETE FROM personal_phones WHERE device=? AND account=? AND session=?',
+      device,
+      ctx.name,
+      session,
+    )
     return { linked: false }
   }
   if (!config()) throw Error('NO_PUSH')
-  await rows(
-    'INSERT INTO personal_phones(device,account,generation,session,name,tools,subscription,seen) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(device) DO UPDATE SET account=excluded.account,generation=excluded.generation,session=excluded.session,name=excluded.name,tools=excluded.tools,subscription=excluded.subscription,seen=excluded.seen',
+  // Refreshing push credentials preserves pending work. Re-linking after revocation never does.
+  const linked = await one(
+    `INSERT INTO personal_phones(device,binding,account,generation,session,name,tools,subscription,seen)
+     VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(device) DO UPDATE SET
+       name=excluded.name,tools=excluded.tools,subscription=excluded.subscription,seen=excluded.seen
+     WHERE personal_phones.session=excluded.session AND personal_phones.account=excluded.account
+       AND personal_phones.generation=excluded.generation RETURNING device`,
     device,
+    newTicket(),
     ctx.name,
     ctx.generation,
     session,
@@ -45,19 +56,21 @@ export async function linkPhone(ctx: Ctx, session: string, body: unknown) {
     JSON.stringify(sub),
     Date.now(),
   )
+  if (!linked) return null
   return { linked: true }
 }
 // A phone that signed out, or whose session was revoked, is no longer part of the account.
 export async function linkedPhones(ctx: Ctx): Promise<LinkedPhone[]> {
   if (!isPersonal(ctx) || !config()) return []
   const list = await rows(
-    'SELECT p.device,p.name,p.tools FROM personal_phones p JOIN sessions s ON s.digest=p.session AND s.account=p.account WHERE p.account=? AND p.generation=? AND s.expires>? ORDER BY p.device LIMIT 4',
+    'SELECT p.device,p.name,p.tools,p.binding FROM personal_phones p JOIN sessions s ON s.digest=p.session AND s.account=p.account WHERE p.account=? AND p.generation=? AND s.expires>? ORDER BY p.device LIMIT 4',
     ctx.name,
     ctx.generation,
     Date.now(),
   )
   return list.map((p) => ({
     device: p.device,
+    binding: p.binding,
     name: p.name,
     tools: JSON.parse(p.tools),
     remote: true,
@@ -106,11 +119,19 @@ const deliver: Send = async (sub, body, ttl) => {
   })
 }
 // True when Google accepted the message. That does not prove the phone has it yet.
-async function reach(device: string, account: string, body: object, ttl: number, send: Send) {
+async function reach(
+  device: string,
+  account: string,
+  binding: string,
+  body: object,
+  ttl: number,
+  send: Send,
+) {
   const phone = await one(
-    'SELECT p.subscription FROM personal_phones p JOIN sessions s ON s.digest=p.session AND s.account=p.account WHERE p.device=? AND p.account=? AND s.expires>?',
+    'SELECT p.subscription FROM personal_phones p JOIN sessions s ON s.digest=p.session AND s.account=p.account WHERE p.device=? AND p.account=? AND p.binding=? AND s.expires>?',
     device,
     account,
+    binding,
     Date.now(),
   )
   if (!phone) return false
@@ -120,13 +141,18 @@ async function reach(device: string, account: string, body: object, ttl: number,
   } catch (e) {
     const code = (e as { statusCode?: number }).statusCode
     if (code === 404 || code === 410)
-      await rows('DELETE FROM personal_phones WHERE device=?', device)
+      await rows(
+        'DELETE FROM personal_phones WHERE device=? AND binding=? AND subscription=?',
+        device,
+        binding,
+        phone.subscription,
+      )
     console.warn('Phone notification', code || 'failed')
     return false
   }
 }
 export function askPhone(
-  job: { id: string; room: string; account: string },
+  job: { id: string; room: string; account: string; binding: string },
   until: number,
   block: Block,
   ticket: string,
@@ -137,6 +163,7 @@ export function askPhone(
   return reach(
     block.device,
     job.account,
+    job.binding,
     {
       job: job.id,
       room: job.room,
@@ -157,5 +184,10 @@ export function askPhone(
   )
 }
 // Cancelled somewhere else, so the notification on the phone goes away.
-export const withdraw = (job: string, account: string, device: string, send: Send = deliver) =>
-  reach(device, account, { job, cancel: true }, 300, send)
+export const withdraw = (
+  job: string,
+  account: string,
+  device: string,
+  binding: string,
+  send: Send = deliver,
+) => reach(device, account, binding, { job, cancel: true }, 300, send)

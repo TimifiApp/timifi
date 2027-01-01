@@ -173,6 +173,7 @@ function Application() {
             : pin.length === 8
               ? await api<LoginResult>('pair', '', { pin })
               : await api<LoginResult>('login/code', '', { code: pin })
+        phone.signedOut()
         await storage.set('.token', result.token)
         setPin('')
         setRecovery(false)
@@ -193,13 +194,13 @@ function Application() {
   }
   async function logout() {
     const previous = auth
+    phone.signedOut()
     setAuth(null)
     fail('')
     await storage.del('.token')
     await storage.del('.pending')
     keep.drop('session')
     void away.stop().catch(() => {})
-    phone.signedOut()
     if (previous) void api('logout', previous.token, {}).catch(() => {})
   }
   useEffect(() => {
@@ -857,13 +858,17 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   }
   useEffect(() => onContinue((next, step, go) => resume.current(next, step, go)), [])
   useEffect(() => {
-    if (!phone.farPossible(me) || !phone.far) return
+    if (!phone.farPossible(me) || !phone.far(me)) return
+    const attempt = phone.linkAttempt()
     void away
       .allowed()
-      .then((yes) => (yes ? phone.link(token, me) : phone.unlink(token)))
+      .then((yes) => {
+        if (attempt !== phone.linkAttempt()) return
+        return yes ? phone.link(token, me, attempt) : phone.unlink(token)
+      })
       // Tried again at the next start. The old address usually still works.
       .catch(() => {})
-  }, [token, me.phonePush])
+  }, [token, me.phonePush, me.scope])
   // Typed text returns to the composer when it could not be sent. A form keeps its own answers.
   async function send(input: Turn, media: Upload[] = [], typed = false): Promise<boolean> {
     if (lock.current || disabled) return false

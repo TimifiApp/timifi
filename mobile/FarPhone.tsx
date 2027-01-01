@@ -11,11 +11,12 @@ import { useTheme } from './theme'
 // The user chooses whether messages from the web and other devices may reach this phone.
 export function FarPhone({ me, token }: { me: User; token: string }) {
   const { ui, red } = useTheme()
-  const [on, set] = useState(phone.far),
+  const [on, set] = useState(phone.far(me)),
     [busy, wait] = useState(false),
     [error, fail] = useState(''),
     [blocked, block] = useState(false)
   async function change(value: boolean) {
+    const attempt = phone.linkAttempt()
     wait(true)
     fail('')
     block(false)
@@ -27,7 +28,7 @@ export function FarPhone({ me, token }: { me: User; token: string }) {
       } else {
         // With contacts allowed, a name is found without opening the app.
         await phone.allowContacts()
-        await phone.link(token, me)
+        await phone.link(token, me, attempt)
       }
     } catch {
       fail(
@@ -36,7 +37,7 @@ export function FarPhone({ me, token }: { me: User; token: string }) {
           : 'Could not reach Google notifications. Check the connection and try again.',
       )
     } finally {
-      set(phone.far)
+      set(phone.far(me))
       wait(false)
     }
   }

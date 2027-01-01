@@ -131,7 +131,15 @@ export async function step(execute: typeof run = run, ask = askPhone) {
     const ticket = pending?.key === 'phone.run' && (pending.args as { ticket?: string }).ticket
     if (ticket) {
       const block = (output.blocks as { type: string }[]).find((b) => b.type === 'phone')
-      if (!(await ask(job, at + 300000, block as unknown as Parameters<typeof ask>[2], ticket)))
+      const binding = (pending.args as { binding: string }).binding
+      if (
+        !(await ask(
+          { ...job, binding },
+          at + 300000,
+          block as unknown as Parameters<typeof ask>[2],
+          ticket,
+        ))
+      )
         await rows(
           "UPDATE jobs SET status='failed',changed=?,output=?,pending=NULL,until_at=NULL,unread=1 WHERE id=? AND status='review' AND until_at=?",
           Date.now(),

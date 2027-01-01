@@ -854,7 +854,7 @@ export function Settings(props: Props) {
                 disabled={false}
                 change={(v) => {
                   // Switched off, it takes no request from elsewhere either.
-                  if (v === 'off' && phone.far) void phone.unlink(props.token).catch(() => {})
+                  if (v === 'off' && phone.far(props.me)) void phone.unlink(props.token).catch(() => {})
                   phone.on = v === 'on'
                   setHandset(phone.on)
                 }}

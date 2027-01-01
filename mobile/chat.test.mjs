@@ -64,6 +64,7 @@ import {
   elsewhere,
   failed,
   farStep,
+  phoneConsent,
   passiveRead,
   listener,
   onlyOnce,
@@ -550,6 +551,17 @@ test('Android exit needs two recent root back presses with no interruption', () 
   assert.equal(gesture.press(2600), false)
   assert.equal(gesture.press(100), false)
 })
+test('remote access is scoped and an old registration cannot survive sign-out', () => {
+  const grant = phoneConsent()
+  assert.equal(grant.allowed(undefined, 'B'), false)
+  assert.equal(grant.allowed('A', 'B'), false)
+  assert.equal(grant.allowed('A', 'A'), true)
+  const pending = grant.start()
+  grant.revoke()
+  assert.equal(grant.current(pending), false)
+  assert.equal(grant.current(grant.start()), true)
+})
+
 test('a request for the phone is followed from another device, and only its notification approves', () => {
   const until = 1_800_000_000_000
   const block = { type: 'phone', tool: 'call', confirm: true, remote: true }

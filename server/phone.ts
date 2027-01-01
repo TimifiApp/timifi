@@ -151,17 +151,24 @@ export const phoneOffer = z.strictObject({
   device: z.uuid(),
   tools: z.array(z.string().max(30)).min(1).max(60),
 })
-export type PhoneOffer = z.output<typeof phoneOffer>
+export type PhoneOffer = z.output<typeof phoneOffer> & { localSession?: string }
 export const phoneResult = z.strictObject({
   device: z.uuid(),
   version: z.int().positive(),
   ok: z.boolean(),
   result: z.string().max(8000),
 })
-type Offer = PhoneOffer & { remote?: true; name?: string }
+type Offer = PhoneOffer &
+  (
+    | { remote?: never; name?: never; binding?: never }
+    | { remote: true; name: string; binding: string; slot?: number }
+  )
 // The phone in the hand of the user, or every phone they linked for messages from elsewhere.
 const refs = (offers: Offer[]) =>
-  offers.map((offer, i) => ({ offer, ref: 'phone' + (i ? i + 1 : '') }))
+  offers.map((offer, i) => {
+    const slot = offer.remote ? (offer.slot ?? i) : i
+    return { offer, ref: 'phone' + (slot ? slot + 1 : '') }
+  })
 export function phoneCatalog(offers: Offer[]) {
   return refs(offers).flatMap(({ offer, ref }) => {
     const tools = Object.entries(phoneTools).filter(([name]) => offer.tools.includes(name))
@@ -189,6 +196,7 @@ export function phoneCatalog(offers: Offer[]) {
 }
 export function phoneTool(offers: Offer[], target: string) {
   const [ref, name = ''] = target.split('.', 2)
+  if (target !== ref + '.' + name) return
   const offer = refs(offers).find((x) => x.ref === ref)?.offer
   if (!offer?.tools.includes(name) || !Object.hasOwn(phoneTools, name)) return
   return { name, offer, ...phoneTools[name] }

@@ -13,6 +13,17 @@ export type PhoneBlock = {
   remote?: true
   phone?: string
 }
+// Remote access is a separate opt-in for each account. Unscoped legacy flags
+// cannot establish consent. A late link response must not undo a logout.
+export function phoneConsent() {
+  let epoch = 0
+  return {
+    start: () => epoch,
+    revoke: () => ++epoch,
+    current: (attempt: number) => attempt === epoch,
+    allowed: (saved: string | undefined, scope: string) => !!scope && saved === scope,
+  }
+}
 export type Outcome = { ok: boolean; result: string }
 export const failed = (error: string): Outcome => ({ ok: false, result: JSON.stringify({ error }) })
 export function phoneBlock(job: Job, now = Date.now()): PhoneBlock | undefined {

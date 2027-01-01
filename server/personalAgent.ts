@@ -172,6 +172,10 @@ type Trace = {
   searches?: { query: string; result: string }[]
   lookup?: { query: string; label?: string }
   fromPage?: boolean
+  fromService?: boolean
+  // Keep device-local references on their original phone across worker slices.
+  phoneSlots?: string[]
+  phoneSource?: string
   choice?: ModelDecision
   pageTrail?: Record<string, unknown>
   pageNote?: string
@@ -250,8 +254,6 @@ export async function runPersonal(
   const memory = book ? recall(book) : undefined
   const state = await registry(ctx)
   const { links, tools, servers } = catalog(state)
-  const phones = Array.isArray(phone) ? phone : phone ? [phone] : []
-  const handsets = phoneCatalog(phones)
   const past = !before.values.context
     ? []
     : await rows(
@@ -292,6 +294,16 @@ export async function runPersonal(
     )
   }
   const trace: Trace = saved ?? { revision: state.revision, seen: [], receipts: [] }
+  if (Array.isArray(phone)) trace.phoneSlots ??= phone.map((p) => p.binding)
+  const phones = Array.isArray(phone)
+    ? phone.flatMap((p) => {
+        const slot = trace.phoneSlots!.indexOf(p.binding)
+        return slot < 0 ? [] : [{ ...p, slot }]
+      })
+    : phone
+      ? [phone]
+      : []
+  const handsets = phoneCatalog(phones)
   const { receipts } = trace
   const finish = (text?: string) =>
     summary(
@@ -305,6 +317,8 @@ export async function runPersonal(
               )
             : undefined),
     )
+  if (trace.phoneSource && !phones.some((p) => 'binding' in p && p.binding === trace.phoneSource))
+    return finish('اتصال گوشی این درخواست قطع شد. برای ادامه دوباره درخواست بده.')
   const reject = (failure: Failure) => {
     if ((trace.failures?.length || 0) >= corrections) return false
     trace.failures = [...(trace.failures || []), failure]
@@ -363,6 +377,7 @@ export async function runPersonal(
       )
         trace.mayHaveWritten = true
       trace.source = request.id
+      trace.fromService = true
       await activity?.end('پاسخ ابزار دریافت شد.')
       const value = hasCredential(result.result) ? 'محتوای محرمانه نمایش داده نشد.' : result.result
       receipts.push({ service: result.service, tool: result.tool, result: value })
@@ -736,11 +751,13 @@ export async function runPersonal(
       await activity?.start('tool', reply.progress, onPhone.title)
       // What came from a page, a search or another service never acts on the phone by itself.
       const { device } = onPhone.offer
-      const remote = 'remote' in onPhone.offer && onPhone.offer
+      const remote = onPhone.offer.remote && onPhone.offer
+      if (remote) trace.phoneSource = remote.binding
       const outside =
         !!onPhone.confirm ||
         !!trace.fromPage ||
-        (!!trace.searches?.length && !onPhone.read) ||
+        !!trace.fromService ||
+        !!trace.searches?.length ||
         (!!last && trace.source !== 'phone')
       // On a phone that is not in the hand, its owner taps for everything except a look-up.
       const confirm = outside || (!!remote && !answersAlone(remote, onPhone.name))
@@ -764,7 +781,9 @@ export async function runPersonal(
             trace,
             device,
             title: onPhone.title,
-            ...(remote ? { ticket: newTicket(), alone: !confirm } : {}),
+            ...(remote
+              ? { ticket: newTicket(), binding: remote.binding, alone: !confirm }
+              : { localSession: onPhone.offer.localSession }),
           },
         } as Side,
       }

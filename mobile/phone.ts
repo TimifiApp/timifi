@@ -4,7 +4,14 @@ import { assistReady } from './assist'
 import { keep } from './keep'
 import { api, NetworkError, serverNow, url, uuid, type Job, type User } from './net'
 import { isFa, tr } from './locale.ts'
-import { phoneBlock, passiveRead, onlyOnce, type Outcome, type PhoneBlock } from './phoneRules'
+import {
+  phoneBlock,
+  passiveRead,
+  onlyOnce,
+  phoneConsent,
+  type Outcome,
+  type PhoneBlock,
+} from './phoneRules'
 
 type Native = {
   screenPhoto: () => Promise<{ data: string; preview: string } | null>
@@ -43,7 +50,7 @@ type Own = {
   off?: boolean
   handsFree?: boolean
   readAloud?: boolean
-  far?: boolean
+  farScope?: string
 }
 function own(): Own {
   const saved = keep.read<Own>('phone')
@@ -76,6 +83,7 @@ const titles = [
   ...['رویداد تقویم', 'باز کردن نقشه', 'کنترل پخش', 'صدای گوشی', 'چراغ‌قوه'],
   ...['تنظیمات گوشی', 'وضعیت گوشی'],
 ]
+const consent = phoneConsent()
 export const phone = {
   possible: !!native,
   screenPhoto: () => native!.screenPhoto(),
@@ -92,20 +100,22 @@ export const phone = {
   who: (ref: string) => native!.who(ref),
   // Requests that the same account makes on the web or another device.
   farPossible: (me: User) => !!native?.link && !!me.phonePush,
-  get far() {
-    return phone.on && !!own().far
-  },
+  far: (me: User) => phone.on && consent.allowed(own().farScope, me.scope),
+  linkAttempt: consent.start,
   allowContacts: () =>
     PermissionsAndroid.request('android.permission.READ_CONTACTS' as Permission).catch(() => {}),
   // Also runs at every start, because Google may change the address of the phone.
-  async link(token: string, me: User) {
+  async link(token: string, me: User, attempt: number) {
+    if (!consent.current(attempt) || !phone.on || !me.scope) return
+    const device = own().device
     const { Manufacturer = '', Model = '' } = Platform.constants as {
       Manufacturer?: string
       Model?: string
     }
     const sub = await native!.link!(me.phonePush!, url, words())
+    if (!consent.current(attempt) || !phone.on) return
     await api('phone', token, {
-      device: own().device,
+      device,
       name: (Model.toLowerCase().startsWith(Manufacturer.toLowerCase())
         ? Model
         : Manufacturer + ' ' + Model
@@ -115,15 +125,25 @@ export const phone = {
       tools,
       sub: JSON.parse(sub),
     })
-    keep.write('phone', { ...own(), far: true })
+    if (!consent.current(attempt)) {
+      await api('phone', token, { device, sub: null }).catch(() => {})
+      return
+    }
+    keep.write('phone', { ...own(), farScope: me.scope })
   },
   // Without its keys the phone cannot read a request, even when the server is out of reach.
   async unlink(token: string) {
-    keep.write('phone', { ...own(), far: false })
-    native?.unlink?.()
-    await api('phone', token, { device: own().device, sub: null })
+    const device = own().device
+    phone.signedOut()
+    await api('phone', token, { device, sub: null })
   },
-  signedOut: () => native?.unlink?.(),
+  signedOut() {
+    if (!native?.link) return
+    consent.revoke()
+    const { off, handsFree, readAloud } = own()
+    if (!keep.write('phone', { device: uuid(), off, handsFree, readAloud })) keep.drop('phone')
+    native.unlink?.()
+  },
   tapped: (step: string, go: string) => !!native?.tapped?.(step, go),
   dismiss: (job: string) => native?.dismiss?.(job),
   get handsFree() {
@@ -168,7 +188,7 @@ export const phone = {
           (await PermissionsAndroid.request(('android.permission.' + permission) as Permission)) ===
             PermissionsAndroid.RESULTS.GRANTED
       // The cached card may have been cancelled elsewhere while permission was open.
-      const current = await api<Job>('jobs/' + job.id, token)
+      const current = await api<Job>('jobs/' + job.id + (block.remote ? '?onPhone=1' : ''), token)
       const pending = phoneBlock(current, serverNow())
       if (
         !active() ||
