@@ -1448,7 +1448,7 @@ html[lang='en'] h1 {
   --dim: #b8bbd1;
   --purple: #b8a4ff;
   --border: #343747;
-  --base: #12141c;
+  --base: #000;
   --card: #1c1f2c;
   --soft: #282b3b;
 }
@@ -1498,7 +1498,7 @@ html[lang='en'] h1 {
   color: #77eac1;
 }
 [data-theme='dark'] .hero {
-  background: linear-gradient(130deg, #161722, #181929 65%, #171628);
+  background: var(--base);
 }
 [data-theme='dark'] h1 em {
   background-image: linear-gradient(110deg, #c5b4ff, #9982ff);

@@ -8,9 +8,9 @@
   --highlight: #6743df;
 }
 :root[data-theme='dark'] {
-  --wash: #292440;
+  --wash: #000;
   --plate: #1b1c29;
-  --top: #181826;
+  --top: #000;
   --glow: #382769;
   --rail: #39344f;
   --faint: #b5accf;
