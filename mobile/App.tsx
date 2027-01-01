@@ -1,6 +1,6 @@
 import { UpdateCheck } from './SiteUpdate'
 import { ThreadDrawer, ReplySwipe, QuoteLine, AnswerBubble, complexText } from './ChatMotion'
-import { Glass, MaterialRoot } from './Glass'
+import { ControlSurface } from './ControlSurface'
 import { useTheme, themed, ThemeRoot } from './theme'
 import { AppearanceChoice, Language } from './Language'
 import { tr, uiRow, uiEnd, uiStart } from './locale.ts'
@@ -96,14 +96,12 @@ const errorText = (e: unknown) =>
 export default function App() {
   return (
     <ThemeRoot>
-      <MaterialRoot>
-        <UpdateCheck />
-        {personal && Platform.OS === 'web' && /^#app-google=[a-f0-9]{64}$/.test(location.hash) ? (
-          <GoogleReturn returnKey={location.hash.slice(12)} />
-        ) : (
-          <Application />
-        )}
-      </MaterialRoot>
+      <UpdateCheck />
+      {personal && Platform.OS === 'web' && /^#app-google=[a-f0-9]{64}$/.test(location.hash) ? (
+        <GoogleReturn returnKey={location.hash.slice(12)} />
+      ) : (
+        <Application />
+      )}
     </ThemeRoot>
   )
 }
@@ -457,7 +455,6 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   const green = theme.accent(
     options && options.accent !== 'brand' ? colors[options.accent] : brand?.color || primary,
   )
-  const size = heading[options?.fontSize || 'medium']
   const enter = options?.enterToSend ?? true
   // Messages of another account on this device are never sent from this one.
   const box = useRef<Parcel[]>([])
@@ -610,6 +607,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     wide = width >= 720 && height >= 630,
     small = height < 670 || width <= 350,
     landscape = height < 470
+  const size =
+    heading[options?.fontSize || 'medium'] +
+    (width < 590 && (!options?.fontSize || options.fontSize === 'medium') ? 1 : 0)
   const items = history.filter((j) => j.room === room),
     front = !items.length && !busy
   const [watchAck, changedWatch] = useState('')
@@ -1213,7 +1213,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             show(open ? 'history' : '')
           }}
         >
-          {front && <Backdrop />}
+          {front && dialog !== 'history' && <Backdrop />}
           <SafeAreaView style={{ flex: 1, flexDirection: uiRow }}>
             {docked && conversations(true)}
             <KeyboardAvoidingView behavior="padding" style={{ flex: 1, minWidth: 0 }}>
@@ -1223,9 +1223,9 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                   styles.head,
                   {
                     flexDirection: desktop ? uiRow : 'row',
-                    paddingHorizontal: wide ? 38 : width < 365 ? 9 : 16,
+                    paddingHorizontal: wide ? 38 : width < 340 ? 9 : 15,
                     paddingVertical: small ? 8 : 13,
-                    gap: width < 365 ? 5 : 8,
+                    gap: compactHeader ? 3 : width < 365 ? 5 : 8,
                   },
                 ]}
               >
@@ -1285,13 +1285,10 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                           overflow: 'hidden',
                         }),
                         borderRadius: 22,
-                        backgroundColor: theme.surface,
-                        borderColor: theme.dark ? '#FFFFFF26' : theme.edge,
-                        borderWidth: 1,
                       },
                     ]}
                   >
-                    <Glass radius={21} />
+                    <ControlSurface radius={22} />
                     <WatchCenter
                       hideTrigger={compactHeader}
                       key={me.scope}
@@ -1554,7 +1551,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                 style={{
                                   color: ink,
                                   fontSize: size,
-                                  lineHeight: Math.round(size * 1.82),
+                                  lineHeight: Math.round(size * 1.64),
                                   ...messageAlign(j.input),
                                 }}
                                 selectable
@@ -2011,10 +2008,11 @@ const useStyles = themed((theme) =>
     },
     bubble: {
       alignSelf: uiEnd,
-      paddingHorizontal: 17,
-      paddingVertical: 10,
-      maxWidth: '86%',
-      borderRadius: 21,
+      paddingHorizontal: 16,
+      paddingVertical: 11,
+      maxWidth: '88%',
+      borderRadius: 19,
+      ...(isFa ? { borderBottomRightRadius: 7 } : { borderBottomLeftRadius: 7 }),
       borderCurve: 'continuous',
       gap: 6,
     },

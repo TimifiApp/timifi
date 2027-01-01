@@ -1,5 +1,5 @@
 import { usePull } from './PullMotion'
-import { Glass } from './Glass'
+import { ControlSurface } from './ControlSurface'
 import { useTheme } from './theme'
 import { tr, uiDir, uiAlign } from './locale.ts'
 import React from 'react'
@@ -22,12 +22,12 @@ import { Accent, Brand } from './identity'
 const paths: Record<string, string> = {
   waveLive: 'M3 10v4M7.5 6v12M12 2v20M16.5 7v10M21 10v4',
   hangUp: 'M2 13q0-5 10-5t10 5v3h-5l-1-3q-4-1.5-8 0l-1 3H2Z',
-  micOff: 'M3 3l18 18M9 5a3 3 0 0 1 6 0v6M5 10v1a7 7 0 0 0 11 6M19 10v1l-.4 2M12 18v4M9 22h6',
+  micOff: 'M3 3l18 18M9 5a3 3 0 0 1 6 0v6M5 10v1a7 7 0 0 0 11 6M19 10v1l-.4 2M12 18v4',
   archive: 'M3 4h18v4H3z M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4',
   pin: 'M14 3l7 7-2 2-2-1-4 5 1 3-9-9 3 1 5-4-1-2z M9 15l-6 6',
   more: 'M5 12h.2M12 12h.2M19 12h.2M5 11.5v1m7-1v1m7-1v1',
   link: 'M13 6l2-2a5 5 0 0 1 7 7l-4 4a5.1 5.1 0 0 1-7 0M11 18l-2 2a5 5 0 0 1-7-7l4-4a5.1 5.1 0 0 1 7 0M9 15l6-6',
-  menu: 'M4 8h16M4 16h16',
+  menu: 'M3.5 8.3h17M3.5 15.7h17',
   reply: 'M10 5l-7 6 7 6v-4c5 0 9 1 11 6 0-8-4-11-11-11z',
   erase: 'M9 5h12v14H9l-7-7zM12 9l6 6m0-6l-6 6',
   tab: 'M4 12h12m-6-6 6 6-6 6M20 5v14',
@@ -88,12 +88,12 @@ const paths: Record<string, string> = {
   calendar: 'M4 6h16v15H4zM4 11h16M8 3v5m8-5v5',
   tool: 'M14.5 6.5a4.5 4.5 0 0 1 6-3l-3 3 .5 2.5 2.5.5 3-3a4.5 4.5 0 0 1-6 6L8 22l-4.5-4.5 9.5-9.5a4.5 4.5 0 0 1 1.5-1.5Z',
   report: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16',
-  mic: 'M9 5a3 3 0 1 1 6 0v6a3 3 0 1 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1 M12 18v4M9 22h6',
+  mic: 'M4.5 10v1a7.5 7.5 0 0 0 15 0v-1 M12 18.5v3.5',
   send: 'M12 20V4m-7 7 7-7 7 7',
   close: 'M6 6l12 12M18 6 6 18',
   memory:
     'M5 4a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2ZM3 7h4M3 12h4M3 17h4M11 8h5M11 12h4',
-  plus: 'M5 12h14M12 5v14',
+  plus: 'M4 12h16M12 4v16',
   minus: 'M5 12h14',
   check: 'M4 12l5 5L20 6',
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3',
@@ -125,12 +125,17 @@ export function Icon({
   const color = override || accent
   return (
     <Svg viewBox="0 0 24 24" width={size} height={size}>
+      {name === 'mic' && (
+        <Path fill={color} d="M8.25 5.5a3.75 3.75 0 0 1 7.5 0V11a3.75 3.75 0 0 1-7.5 0Z" />
+      )}
       <Path
         d={paths[name] || paths.report}
         stroke={color}
-        fill={['bag', 'box', 'people', 'chart', 'stop', 'play'].includes(name) ? color : 'none'}
-        fillOpacity={['stop', 'play'].includes(name) ? 1 : 0.08}
-        strokeWidth={size > 24 ? 1.45 : 1.75}
+        fill={
+          ['bag', 'box', 'people', 'chart', 'stop', 'play', 'call'].includes(name) ? color : 'none'
+        }
+        fillOpacity={['stop', 'play', 'call'].includes(name) ? 1 : 0.08}
+        strokeWidth={name === 'call' ? 1.15 : size >= 20 ? 2 : 1.75}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -168,6 +173,7 @@ export function Btn({
   primary,
   round,
   orb,
+  inset,
   disabled,
   color,
   style,
@@ -178,6 +184,7 @@ export function Btn({
   primary?: boolean
   round?: boolean
   orb?: boolean
+  inset?: boolean
   disabled?: boolean
   color?: string
   style?: any
@@ -200,23 +207,32 @@ export function Btn({
           width: 44,
           height: 44,
           borderRadius: 22,
-          borderWidth: 1,
-          borderColor: theme.controlEdge,
-          backgroundColor: theme.control,
+          backgroundColor: 'transparent',
+          borderWidth: 0,
           transform: [{ scale: pressed ? 0.94 : 1 }],
         },
         primary && { backgroundColor: green, borderWidth: 0 },
+        inset && { width: 46, height: 46, backgroundColor: 'transparent', borderWidth: 0 },
         style,
         { opacity: disabled ? 0.45 : pressed ? 0.66 : 1 },
       ]}
     >
-      {orb && !primary && <Glass radius={21} />}
-      {primary && (
-        <Glass raised radius={StyleSheet.flatten(style)?.borderRadius ?? (round ? 22 : 19)} />
+      {orb && !primary && <ControlSurface inset={2} radius={20} />}
+      {inset && (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+            backgroundColor: primary ? green : theme.controlFill,
+          }}
+        />
       )}
       {icon && (
         <View pointerEvents="none" style={{ zIndex: 1 }}>
-          <Icon name={icon} size={orb ? 21 : round ? 19 : 17} color={tint} />
+          <Icon name={icon} size={orb ? 22 : inset ? 21 : round ? 19 : 17} color={tint} />
         </View>
       )}
       {!round && (
@@ -362,6 +378,27 @@ export function Notice({
   )
 }
 export const Hero = Brand
+
+export function AssistantBadge({ size = 25 }: { size?: number }) {
+  const theme = useTheme()
+  return (
+    <View
+      pointerEvents="none"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: theme.dark ? '#FAFAFC' : '#FFFFFF',
+      }}
+    >
+      <Accent.Provider value={theme.dark ? '#19191C' : theme.ink}>
+        <Brand size={Math.round(size * 0.74)} />
+      </Accent.Provider>
+    </View>
+  )
+}
 export function Backdrop() {
   const theme = useTheme()
   const accent = React.useContext(Accent)

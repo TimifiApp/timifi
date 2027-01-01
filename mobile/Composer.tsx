@@ -1,10 +1,10 @@
-import { Glass } from './Glass'
+import { ControlSurface } from './ControlSurface'
 import { useTheme } from './theme'
 import { tr, uiDir, isFa } from './locale.ts'
 import React, { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { Platform, TextInput, View } from 'react-native'
 import { Accent } from './identity'
-import { Btn, shadow } from './kit'
+import { Btn } from './kit'
 import { AttachMenu, Chips, type Attach } from './Attachments'
 import { fieldHeight, rtl, submitKey } from './chatRules'
 
@@ -115,7 +115,7 @@ export function MessageField({
         fontSize: 16,
         lineHeight: 26,
         paddingVertical: 10,
-        paddingHorizontal: 11,
+        paddingHorizontal: 6,
         borderWidth: 0,
       }}
     />
@@ -134,7 +134,7 @@ export function Composer(
   },
 ) {
   const theme = useTheme()
-  const { edge, ink, s } = theme
+  const { s } = theme
   const [focus, setFocus] = useState(false)
   const accent = useContext(Accent)
   const [loading, wait] = useState(false)
@@ -142,24 +142,16 @@ export function Composer(
   const attached = props.attach?.files.length || 0
   return (
     <View
-      style={[
-        !props.inPanel && shadow,
-        {
-          alignItems: 'stretch',
-          width: '100%',
-          maxWidth: 750,
-          backgroundColor: theme.control,
-          padding: 3,
-          gap: 2,
-          borderRadius: props.preview ? 24 : 27,
-          borderWidth: 1,
-          borderColor: focus ? accent + '95' : theme.controlEdge,
-          shadowColor: focus ? accent : ink,
-          shadowOpacity: focus ? 0.07 : 0.035,
-        },
-      ]}
+      style={{
+        alignItems: 'stretch',
+        width: '100%',
+        maxWidth: 750,
+        padding: 1,
+        gap: 2,
+        borderRadius: 24,
+      }}
     >
-      <Glass radius={props.preview ? 23 : 26} />
+      <ControlSurface radius={24} focusColor={focus ? accent : undefined} />
       {props.preview}
       {!!props.attach && !!attached && (
         <View style={{ paddingHorizontal: 6 }}>
@@ -211,7 +203,8 @@ export function Composer(
         <Btn
           round
           primary={hasText || !!props.call}
-          color={!hasText && !props.call ? theme.ink : undefined}
+          inset
+          color={!hasText && !props.call ? theme.dim : undefined}
           label={
             hasText
               ? props.sendLabel || tr('ارسال')
@@ -224,14 +217,6 @@ export function Composer(
           icon={hasText ? 'send' : props.call ? 'waveLive' : 'mic'}
           disabled={props.disabled || loading}
           go={hasText ? props.send : props.call || props.dictate}
-          style={{
-            width: 38,
-            height: 38,
-            minHeight: 38,
-            borderRadius: 19,
-            margin: 4,
-            ...(!hasText && !props.call && { backgroundColor: theme.controlFill }),
-          }}
         />
       </View>
     </View>

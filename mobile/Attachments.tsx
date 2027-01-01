@@ -321,17 +321,9 @@ export function AttachMenu({
           label={tr('افزودن پیوست و ابزارها')}
           icon="plus"
           round
-          color={theme.ink}
+          inset
+          color={theme.dim}
           disabled={a.disabled}
-          style={{
-            borderWidth: 0,
-            backgroundColor: theme.controlFill,
-            width: 38,
-            height: 38,
-            minHeight: 38,
-            borderRadius: 19,
-            margin: 4,
-          }}
           go={() => {
             Keyboard.dismiss()
             button.current?.measureInWindow((x, y) => show({ x, y }))

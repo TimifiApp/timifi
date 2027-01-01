@@ -43,7 +43,6 @@ import { api, live, NetworkError, serverNow, storage, uuid, type Job, type User 
 import { body, deliver, pause, type Parcel } from './outbox'
 import { reviewBlock } from './permissionRules'
 import { ReplySwipe, QuoteLine, complexText } from './ChatMotion'
-import { MaterialRoot } from './Glass'
 import { phone } from './phone'
 
 type Session = { token: string; user: User }
@@ -69,30 +68,28 @@ export function AssistPanel() {
   if (!loaded && !fontError) return null
   return (
     <ThemeRoot>
-      <MaterialRoot>
-        <SafeAreaProvider>
-          {session ? (
-            <Talk {...session} signedOut={() => set(null)} />
-          ) : (
-            <Frame title={tr('تیمیفی')} liveOnly={!error && session === undefined}>
-              {error ? (
-                <Notice text={error} action={tr('تلاش دوباره')} go={() => void load()} />
-              ) : session === null ? (
-                <View style={{ alignItems: 'center', gap: 12, paddingVertical: 10 }}>
-                  <T style={{ textAlign: 'center', lineHeight: 26 }}>
-                    {tr('برای شروع، یک بار وارد تیمیفی شو.')}
-                  </T>
-                  <Btn primary icon="expand" label={tr('باز کردن تیمیفی')} go={() => leave('')} />
-                </View>
-              ) : (
-                <View style={{ alignItems: 'center', paddingVertical: 18 }}>
-                  <WorkingMark size={36} />
-                </View>
-              )}
-            </Frame>
-          )}
-        </SafeAreaProvider>
-      </MaterialRoot>
+      <SafeAreaProvider>
+        {session ? (
+          <Talk {...session} signedOut={() => set(null)} />
+        ) : (
+          <Frame title={tr('تیمیفی')} liveOnly={!error && session === undefined}>
+            {error ? (
+              <Notice text={error} action={tr('تلاش دوباره')} go={() => void load()} />
+            ) : session === null ? (
+              <View style={{ alignItems: 'center', gap: 12, paddingVertical: 10 }}>
+                <T style={{ textAlign: 'center', lineHeight: 26 }}>
+                  {tr('برای شروع، یک بار وارد تیمیفی شو.')}
+                </T>
+                <Btn primary icon="expand" label={tr('باز کردن تیمیفی')} go={() => leave('')} />
+              </View>
+            ) : (
+              <View style={{ alignItems: 'center', paddingVertical: 18 }}>
+                <WorkingMark size={36} />
+              </View>
+            )}
+          </Frame>
+        )}
+      </SafeAreaProvider>
     </ThemeRoot>
   )
 }
@@ -898,8 +895,6 @@ const useStyles = themed((theme) =>
       paddingBottom: 12,
       gap: 9,
       overflow: 'hidden',
-      shadowColor: '#242B40',
-      elevation: 5,
     },
     handle: {
       alignSelf: 'center',

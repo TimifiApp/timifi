@@ -13,7 +13,7 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Accent } from './identity'
-import { Btn, T, Icon, Hero } from './kit'
+import { Btn, T, Icon, Hero, AssistantBadge } from './kit'
 import { activity, type WatchItem } from './activity'
 import { buckets, conversationIndex } from './conversationIndex'
 import { uuid, type Job, type Folder } from './net'
@@ -180,7 +180,14 @@ export function Conversations({
       onPress={account}
       style={({ pressed }) => [
         s.row,
-        { gap: 8, flex: 1, minWidth: 0, minHeight: 39, opacity: pressed ? 0.6 : 1 },
+        {
+          flexDirection: docked ? s.row.flexDirection : 'row',
+          gap: 9,
+          flex: 1,
+          minWidth: 0,
+          minHeight: 39,
+          opacity: pressed ? 0.6 : 1,
+        },
       ]}
     >
       <View
@@ -201,7 +208,11 @@ export function Conversations({
           </T>
         )}
       </View>
-      <T bold numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 25 }}>
+      <T
+        bold={docked}
+        numberOfLines={1}
+        style={{ flexShrink: 1, fontSize: docked ? 16 : 17, lineHeight: 26 }}
+      >
         {docked ? assistantName : profile || assistantName}
       </T>
     </Pressable>
@@ -383,7 +394,7 @@ export function Conversations({
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
         style={{ flex: 1, marginTop: 5 }}
-        contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 26 }}
+        contentContainerStyle={{ paddingHorizontal: docked ? 8 : 11, paddingBottom: 26 }}
       >
         {!rows.length && (
           <T style={{ padding: 22, fontSize: 13, color: dim, textAlign: 'center' }}>
@@ -407,14 +418,24 @@ export function Conversations({
             note = kind ? [status[kind][0], theme.accent(status[kind][1])] : undefined
           return (
             <View key={item.room}>
+              {!docked && rows[i - 1]?.group === item.group && (
+                <View
+                  style={{
+                    height: 1,
+                    backgroundColor: theme.fine,
+                    marginHorizontal: 9,
+                    marginVertical: 3,
+                  }}
+                />
+              )}
               {rows[i - 1]?.group !== item.group && (
                 <T
                   style={{
-                    fontSize: docked ? 12 : 14,
+                    fontSize: docked ? 12 : 15,
                     color: dim,
                     marginHorizontal: 10,
                     marginTop: docked ? 15 : 22,
-                    marginBottom: 4,
+                    marginBottom: docked ? 4 : 7,
                   }}
                 >
                   {item.folder === 'pinned' ? tr('پین‌شده') : buckets[item.group]}
@@ -437,7 +458,7 @@ export function Conversations({
                       : over === item.room
                         ? theme.edge
                         : 'transparent',
-                    borderRadius: docked ? 10 : 17,
+                    borderRadius: docked ? 10 : 14,
                     marginVertical: docked ? 1 : 3,
                   },
                 ]}
@@ -472,11 +493,11 @@ export function Conversations({
                     flex: 1,
                     minWidth: 0,
                     paddingHorizontal: 10,
-                    paddingVertical: docked ? 7 : 9,
+                    paddingVertical: 7,
                     marginBottom: 1,
                     borderRadius: 10,
                     justifyContent: 'center',
-                    minHeight: docked ? 34 : 52,
+                    minHeight: docked ? 34 : 46,
                     opacity: v.pressed ? 0.65 : 1,
                   })}
                 >
@@ -489,13 +510,14 @@ export function Conversations({
                           borderRadius: 15,
                           alignItems: 'center',
                           justifyContent: 'center',
-                          backgroundColor: selected ? theme.controlFill : theme.muted,
+                          backgroundColor:
+                            selected || item.folder === 'pinned' ? 'transparent' : theme.muted,
                         }}
                       >
                         {kind === 'live' ? (
                           <WorkingMark size={20} />
                         ) : item.folder === 'pinned' || selected ? (
-                          <Hero size={21} />
+                          <AssistantBadge size={28} />
                         ) : (
                           <Icon
                             name={item.folder === 'archive' ? 'archive' : 'chat'}
@@ -523,8 +545,8 @@ export function Conversations({
                       numberOfLines={1}
                       style={{
                         flex: 1,
-                        fontSize: docked ? 14 : 16,
-                        lineHeight: 22,
+                        fontSize: docked ? 14 : 17,
+                        lineHeight: docked ? 22 : 27,
                         color: selected && docked ? accent : ink,
                       }}
                     >

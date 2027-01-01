@@ -1,9 +1,9 @@
-import { Glass } from './Glass'
+import { ControlSurface } from './ControlSurface'
 import { useTheme } from './theme'
 import { tr, uiDir, uiAlign, uiEnd } from './locale.ts'
 import React, { useContext, useState } from 'react'
 import { Keyboard, Platform, Pressable, TextInput, View, useWindowDimensions } from 'react-native'
-import { T, Btn, Icon, Sheet, Hero } from './kit'
+import { T, Btn, Icon, Sheet, AssistantBadge } from './kit'
 import { Accent } from './identity'
 
 export function ConversationTitle({
@@ -55,23 +55,20 @@ export function ConversationTitle({
           s.row,
           {
             minHeight: 44,
+            flexDirection: 'row',
             flexShrink: 1,
             maxWidth: '100%',
-            gap: 8,
+            gap: 9,
             borderRadius: 22,
-            borderWidth: 1,
-            borderColor: theme.controlEdge,
-            paddingHorizontal: narrow ? 11 : 14,
-            backgroundColor: theme.control,
+            paddingLeft: 10,
+            paddingRight: narrow ? 13 : 16,
             opacity: v.pressed ? 0.7 : 1,
           },
         ]}
       >
-        <Glass radius={21} />
-        <View pointerEvents="none">
-          <Hero size={23} />
-        </View>
-        <T numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 26 }}>
+        <ControlSurface inset={2} radius={20} />
+        <AssistantBadge size={24} />
+        <T numberOfLines={1} style={{ flexShrink: 1, fontSize: 17, lineHeight: 27 }}>
           {title}
         </T>
         {editable && !narrow && <Icon name="pencil" size={14} color={dim} />}

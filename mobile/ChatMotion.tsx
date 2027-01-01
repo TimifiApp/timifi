@@ -141,7 +141,7 @@ export function ThreadDrawer({ open, enabled, toggle, children, panel }: DrawerP
           style={{
             flex: 1,
             overflow: 'hidden',
-            backgroundColor: theme.paper,
+            backgroundColor: visible && theme.dark ? '#171717' : theme.paper,
             borderTopLeftRadius: visible ? 32 : 0,
             borderBottomLeftRadius: visible ? 32 : 0,
             transform: [{ translateX: translation }],
@@ -324,11 +324,12 @@ export function AnswerBubble({ body, children }: { body: string; children: React
       style={{
         alignSelf: isFa ? 'flex-start' : 'flex-end',
         maxWidth: '88%',
-        paddingHorizontal: 15,
-        paddingVertical: 10,
-        borderRadius: 21,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        borderRadius: 19,
+        ...(isFa ? { borderBottomLeftRadius: 7 } : { borderBottomRightRadius: 7 }),
         borderCurve: 'continuous',
-        backgroundColor: theme.dark ? '#202022' : '#F0F1F6',
+        backgroundColor: theme.dark ? '#222222' : '#F0F1F6',
       }}
     >
       {children}

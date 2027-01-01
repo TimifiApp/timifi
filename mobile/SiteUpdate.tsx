@@ -165,6 +165,7 @@ async function check(manual: boolean) {
     )
   } catch {
     if (manual) Alert.alert(label, isFa ? 'بررسی نسخه ممکن نشد.' : 'Couldn’t check for updates.')
+    return 'error'
   } finally {
     clearTimeout(timer)
     checking = false
@@ -173,13 +174,30 @@ async function check(manual: boolean) {
 export function UpdateCheck() {
   useEffect(() => {
     if (!installed && !web) return
-    const start = () => setTimeout(() => void check(false), 3500)
+    // A cold launch can precede connectivity. Retry only a failed foreground check once.
+    let generation = 0
+    function start() {
+      const current = ++generation
+      return setTimeout(async () => {
+        const result = await check(false)
+        if (
+          !web &&
+          result === 'error' &&
+          current === generation &&
+          AppState.currentState === 'active'
+        ) {
+          timer = setTimeout(() => void check(false), 9000)
+        }
+      }, 3500)
+    }
     let timer = start()
     const sub = AppState.addEventListener('change', (state) => {
+      generation++
       clearTimeout(timer)
       if (state === 'active') timer = start()
     })
     return () => {
+      generation++
       clearTimeout(timer)
       sub.remove()
     }

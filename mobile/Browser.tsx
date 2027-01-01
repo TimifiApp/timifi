@@ -848,12 +848,9 @@ export function BrowserWindow({
                         flexDirection: 'row',
                         alignItems: 'center',
                         borderWidth: 1,
-                        borderColor: typing ? color + 'A0' : edge,
-                        ...(typing && Platform.OS === 'web'
-                          ? { boxShadow: '0 0 0 3px ' + color + '0C' }
-                          : {}),
-                        borderRadius: 16,
-                        backgroundColor: theme.surface,
+                        borderColor: typing ? color + '75' : theme.controlEdge,
+                        borderRadius: 24,
+                        backgroundColor: theme.control,
                         paddingHorizontal: 4,
                         height: 48,
                       }}

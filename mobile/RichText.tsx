@@ -283,7 +283,7 @@ function inlines(tokens: Token[], accent: string, depth = 0): React.ReactNode {
 function Blocks({ tokens, size, depth = 0 }: { tokens: Token[]; size: number; depth?: number }) {
   const { ink, edge } = useTheme()
   const accent = useContext(Accent)
-  const base = { fontSize: size, lineHeight: Math.round(size * 1.9) }
+  const base = { fontSize: size, lineHeight: Math.round(size * 1.64) }
   return (
     <View style={{ gap: depth ? 6 : 13, minWidth: 0 }}>
       {tokens.map((t, i) => {

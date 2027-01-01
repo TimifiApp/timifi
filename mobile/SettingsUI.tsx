@@ -1,4 +1,4 @@
-import { Glass } from './Glass'
+import { ControlSurface } from './ControlSurface'
 import { useTheme } from './theme'
 import { usePull } from './PullMotion'
 import { tr, isFa } from './locale.ts'
@@ -46,7 +46,7 @@ export function SmallButton({
   disabled?: boolean
 }) {
   const theme = useTheme()
-  const { muted, ink } = theme
+  const { ink } = theme
   return (
     <Pressable
       accessibilityLabel={label}
@@ -57,15 +57,12 @@ export function SmallButton({
         width: 44,
         height: 44,
         borderRadius: 22,
-        borderWidth: 1,
-        borderColor: theme.controlEdge,
-        backgroundColor: pressed || hovered ? theme.edge : theme.control,
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: disabled ? 0.4 : 1,
+        opacity: disabled ? 0.4 : pressed ? 0.68 : hovered ? 0.88 : 1,
       })}
     >
-      <Glass radius={21} />
+      <ControlSurface inset={2} radius={20} />
       <View pointerEvents="none" style={{ zIndex: 1 }}>
         <Icon name={name} color={ink} size={21} />
       </View>

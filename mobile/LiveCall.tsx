@@ -14,6 +14,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient'
 import { Accent, Brand } from './identity'
 import { Icon, T } from './kit'
+import { ControlSurface } from './ControlSurface'
 import { isFa } from './locale.ts'
 import { api, url, type Job, type User } from './net'
 import { Review } from './Review'
@@ -459,11 +460,13 @@ export function LiveCall({
               borderRadius: 25,
               alignItems: 'center',
               justifyContent: 'center',
-              backgroundColor: theme.muted,
               opacity: pressed ? 0.65 : 1,
             })}
           >
-            <Icon name="chat" color={theme.ink} />
+            <ControlSurface radius={25} />
+            <View pointerEvents="none" style={{ zIndex: 1 }}>
+              <Icon name="chat" color={theme.ink} />
+            </View>
           </Pressable>
         )}
         <Pressable
@@ -483,15 +486,18 @@ export function LiveCall({
               borderRadius: 25,
               paddingHorizontal: failed ? 20 : 0,
               justifyContent: 'center',
-              backgroundColor: failed || muted ? accent : theme.muted,
+              backgroundColor: failed || muted ? accent : 'transparent',
               opacity: pressed || phase === 'connecting' ? 0.6 : 1,
             },
           ]}
         >
-          <Icon
-            name={failed ? 'waveLive' : muted ? 'micOff' : 'mic'}
-            color={failed || muted ? theme.onAccent : theme.ink}
-          />
+          {!failed && !muted && <ControlSurface radius={25} />}
+          <View pointerEvents="none" style={{ zIndex: 1 }}>
+            <Icon
+              name={failed ? 'waveLive' : muted ? 'micOff' : 'mic'}
+              color={failed || muted ? theme.onAccent : theme.ink}
+            />
+          </View>
           {failed && (
             <T bold style={{ color: theme.onAccent }}>
               {label}

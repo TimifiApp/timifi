@@ -590,9 +590,7 @@ function AssistantProfile({
         style={[
           ui.field,
           {
-            borderColor: focus === key ? accent : edge,
-            backgroundColor: focus === key ? theme.surface : theme.dark ? '#FFFFFF0C' : '#F6F8FDDC',
-            borderTopColor: focus === key ? accent : theme.dark ? '#FFFFFF20' : edge,
+            borderColor: focus === key ? accent + '88' : 'transparent',
           },
         ]}
         returnKeyType={key === 'name' ? 'next' : 'done'}

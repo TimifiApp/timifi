@@ -17,8 +17,8 @@ function read(): Mode {
 }
 
 function palette(dark: boolean) {
-  const ink = dark ? '#EFF0F8' : '#222332'
-  const dim = dark ? '#B4B4BD' : '#616376'
+  const ink = dark ? '#F7F7F8' : '#222332'
+  const dim = dark ? '#AEAEB5' : '#616376'
   const edge = dark ? '#2D2D32' : '#E6E6EE'
   const paper = dark ? '#000000' : '#FCFCFE'
   const surface = dark ? '#151518' : '#FFFFFF'
@@ -31,9 +31,6 @@ function palette(dark: boolean) {
   const danger = dark ? '#392328' : '#FFF3F2'
   const warning = dark ? '#392F22' : '#FFF5E5'
   const onAccent = dark ? '#121322' : '#FFFFFF'
-  const glass = dark ? 'rgba(20,20,23,0.96)' : 'rgba(250,251,255,0.94)'
-  const rim = dark ? '#FFFFFF24' : '#FFFFFFCC'
-  const inset = dark ? '#FFFFFF0A' : '#FFFFFFCC'
   const fine = dark ? '#FFFFFF16' : '#27294112'
   const hint = dark ? '#767B94' : '#C1C4D3'
   // Keep the selected accent hue. Lift dark brand colors against dark surfaces.
@@ -52,9 +49,9 @@ function palette(dark: boolean) {
     info: { icon: 'clock', color: dim, back: muted },
   }
   const fieldFinish = {
-    backgroundColor: dark ? '#FFFFFF0D' : '#F5F7FBDF',
-    borderTopColor: dark ? '#FFFFFF2C' : '#DDE2ED',
-    boxShadow: dark ? 'inset 0 1px 1px #FFFFFF08' : 'inset 0 1px 1px #FFFFFFEE',
+    backgroundColor: dark ? '#303034' : '#F1F3F8',
+    borderWidth: 1,
+    borderColor: 'transparent',
   }
   const veil = {
     backgroundColor: dark ? 'rgba(3,4,10,0.76)' : 'rgba(18,22,42,0.41)',
@@ -100,8 +97,6 @@ function palette(dark: boolean) {
       paddingVertical: 0,
     },
     field: {
-      borderWidth: 1,
-      borderColor: edge,
       ...fieldFinish,
       borderRadius: 17,
       padding: 12,
@@ -145,8 +140,6 @@ function palette(dark: boolean) {
       color: ink,
       textAlign: uiAlign,
       borderRadius: 15,
-      borderWidth: 1,
-      borderColor: edge,
       minHeight: 51,
       paddingHorizontal: 14,
       paddingVertical: 11,
@@ -156,10 +149,10 @@ function palette(dark: boolean) {
 
   return {
     dark,
-    rail: dark ? '#0B0B0C' : '#F5F6FA',
-    control: dark ? '#2A2A2D' : '#FFFFFF',
-    controlEdge: dark ? '#47474C' : '#DCDDE5',
-    controlFill: dark ? '#404044' : '#ECEEF4',
+    rail: dark ? '#0E0E0E' : '#F5F6FA',
+    control: dark ? '#2C2C2F' : '#EFF1F6',
+    controlEdge: dark ? '#464649' : '#DFE1E7',
+    controlFill: dark ? '#FFFFFF16' : '#E0E3EB',
     ink,
     dim,
     edge,
@@ -173,11 +166,8 @@ function palette(dark: boolean) {
     danger,
     warning,
     onAccent,
-    glass,
     veil,
     floating,
-    rim,
-    inset,
     fine,
     hint,
     accent,

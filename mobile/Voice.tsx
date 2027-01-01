@@ -1,5 +1,5 @@
 import { positionAt } from './motion.ts'
-import { Glass } from './Glass'
+import { ControlSurface } from './ControlSurface'
 import { useTheme, themed } from './theme'
 import { tr } from './locale.ts'
 import Svg, { Defs, RadialGradient, Stop, Circle } from 'react-native-svg'
@@ -26,7 +26,7 @@ import {
   setAudioModeAsync,
   requestRecordingPermissionsAsync,
 } from 'expo-audio'
-import { Btn, T, shadow } from './kit'
+import { Btn, T } from './kit'
 import { listener, recordingLimit as LIMIT } from './phoneRules'
 import { discard, fa, NetworkError, transcribe } from './net'
 
@@ -519,8 +519,8 @@ export function Voice({
     <Btn round icon="trash" label={tr('حذف صدا')} color={dim} style={styles.bare} go={abandon} />
   )
   return (
-    <View style={[styles.base, handsFree ? styles.panel : shadow]}>
-      <Glass radius={handsFree ? 28 : 30} />
+    <View style={[styles.base, handsFree && styles.panel]}>
+      <ControlSurface radius={handsFree ? 29 : 31} />
       {capturing ? (
         <View style={[s.row, styles.strip]}>
           {trash}
@@ -678,14 +678,11 @@ const useStyles = themed((theme) =>
     base: {
       width: '100%',
       maxWidth: 750,
-      backgroundColor: theme.surface,
-      borderColor: theme.edge,
-      borderWidth: 1,
       padding: 7,
       borderRadius: 31,
       gap: 6,
     },
-    panel: { backgroundColor: theme.inset, borderColor: theme.fine, padding: 5, borderRadius: 29 },
+    panel: { padding: 5, borderRadius: 29 },
     strip: { minHeight: 46, gap: 4 },
     action: {
       height: 46,
