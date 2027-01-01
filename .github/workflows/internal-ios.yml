@@ -7,7 +7,7 @@ permissions:
 jobs:
   ios:
     if: github.event.created && github.repository == 'TimifiApp/timifi'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 55
     defaults:
       run:
@@ -27,11 +27,6 @@ jobs:
           package-manager-cache: false
       - name: Prepare native iOS project
         run: |
-          xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
-          if [ -n "$xcode" ]; then
-            export DEVELOPER_DIR="$xcode/Contents/Developer"
-            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-          fi
           xcodebuild -version
           npm ci --include=dev --no-audit --no-fund
           npm run check
