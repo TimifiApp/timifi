@@ -13,16 +13,16 @@ const words = {
   panel: tr('پنل توسعه‌دهنده', 'Dashboard'),
   headline: tr('ابزارهای وب برای دستیار تو', 'Web tools for your assistant'),
   sub: tr(
-    'دستیار هوش مصنوعی‌ات را با یک کلید به داده‌های عمومی وب وصل کن. ابزارها در تیمیفی شخصی از قبل فعال‌اند.',
-    'Connect your AI client to public web data with one key. Tools are already enabled in Timifi Personal.',
+    'با MCP دستیار می‌تواند موقع پاسخ به سؤال تو، اطلاعات را از سایت مبدأ بخواند. در تیمیفی شخصی این ابزارها آماده‌اند و برای اپ خودت هم می‌توانی کلید بگیری.',
+    'MCP lets an assistant look up public data right when you ask. Use these tools in Timifi Personal or connect your own app with a key.',
   ),
   key: tr('دریافت کلید', 'Get a key'),
   quick: tr('شروع سریع', 'Quickstart'),
   readonly: tr('فقط خواندنی', 'Read only'),
   connect: tr('اتصال کلاینت', 'Connect a client'),
   steps: tr(
-    'در پنل حساب مستقلی بساز و برای سرویس دلخواه کلید بگیر. در کلاینت سمت سرور، نشانی کامل کارت سرویس را با روش Streamable HTTP و هدر زیر وارد کن. کلید را در متغیر محیطی نگه دار.',
-    'Create a separate hub account and issue a service key. Use the full URL on the service card with Streamable HTTP and the following headers in a server-side client. Keep your key in an environment variable.',
+    'با حساب تیمیفی وارد پنل شو و برای سرویس دلخواه کلید بگیر. در کلاینت سمت سرور، نشانی کامل کارت سرویس را با روش Streamable HTTP و هدر زیر وارد کن. کلید را در متغیر محیطی نگه دار.',
+    'Sign in with Timifi and issue a service key. Use the full URL on the service card with Streamable HTTP and the following headers in a server-side client. Keep your key in an environment variable.',
   ),
   example: tr('نمونهٔ جست‌وجو', 'Search example'),
   init: tr(
@@ -44,19 +44,27 @@ const words = {
   ),
   source: tr('کد و راهنمای مشارکت', 'Source & contributing'),
   personal: tr('تیمیفی شخصی', 'Timifi Personal'),
-  username: tr('نام کاربری', 'Username'),
-  syntax: tr(
-    '۳ تا ۴۰ نویسه، با حرف یا عدد انگلیسی شروع کن.',
-    '3–40 characters, start with a Latin letter or digit.',
+  oneAccount: tr(
+    'با حساب تیمیفی وارد شو تا کلید بسازی و مصرف ابزارهایت را ببینی. بعد از ورود به همین صفحه برمی‌گردی.',
+    'Use your Timifi account to create keys and track usage. You’ll return here after signing in.',
   ),
-  password: tr('گذرواژه', 'Password'),
-  hint: tr(
-    'حداقل ۱۲ نویسه. حساب این پنل جدا از تیمیفی است.',
-    'At least 12 characters. This account is separate from Timifi.',
+  signin: tr('ورود با تیمیفی', 'Continue with Timifi'),
+  logout: tr('خروج از پنل', 'Leave dashboard'),
+  how: tr('چطور از این ابزارها استفاده کنم؟', 'How do I use these tools?'),
+  chat: tr(
+    'در یک گفتگو درخواستت را بنویس. دستیار ابزار مناسب را انتخاب می‌کند و نتیجه را با لینک منبع می‌آورد. برای خاموش کردن هر سرویس به تنظیمات ← اتصال‌های MCP برو.',
+    'Ask in a chat. Timifi can choose a tool and show results with source links. Turn individual services off in Settings → MCP connections.',
   ),
-  signup: tr('ساخت حساب', 'Create account'),
-  signin: tr('ورود', 'Sign in'),
-  logout: tr('خروج', 'Sign out'),
+  open: tr('رفتن به گفتگو', 'Open Timifi'),
+  external: tr('در دستیار یا برنامهٔ خودت', 'In your own app or assistant'),
+  setup: tr(
+    'با حساب تیمیفی وارد پنل شو، برای این سرویس یک کلید بساز و نشانی بالا را در کلاینت MCP وارد کن. هر برنامه می‌تواند کلید جداگانه داشته باشد.',
+    'Sign in with Timifi, create a key for this service and use the URL above in an MCP client. Give each app its own key.',
+  ),
+  stepsLink: tr('دیدن نمونهٔ اتصال', 'See a connection example'),
+  limits: tr('سهمیهٔ کلیدهای توسعه‌دهنده چقدر است؟', 'What are the developer limits?'),
+  private: tr('چه داده‌ای ذخیره می‌شود؟', 'What is stored?'),
+  add: tr('چطور یک سرویس جدید اضافه کنم؟', 'How do I add a new service?'),
   usage: tr('مصرف امروز', 'Today’s calls'),
   create: tr('ساخت کلید', 'Create key'),
   once: tr(
@@ -70,8 +78,8 @@ const words = {
   quota: '',
   error: tr('درخواست انجام نشد. دوباره تلاش کن.', 'Request failed. Please try again.'),
   400: tr('مقدارهای فرم را بررسی کن.', 'Check the form values.'),
-  401: tr('نام کاربری یا گذرواژه درست نیست.', 'Invalid username or password.'),
-  409: tr('نام کاربری گرفته شده است.', 'Username already taken.'),
+  401: tr('دوباره با تیمیفی وارد شو.', 'Sign in with Timifi again.'),
+  409: tr('حساب عوض شده است. پنل را دوباره باز کن.', 'Account changed. Reopen the dashboard.'),
   429: tr('سقف درخواست یا کلید فعال پر شده است.', 'Request or active key limit reached.'),
 }
 document.documentElement.lang = lang
@@ -100,14 +108,21 @@ function alertUser(message = '') {
   $('alert').textContent = message
   if (message) $('alert').scrollIntoView({ block: 'nearest' })
 }
-async function api(action, data = {}) {
-  const res = await fetch(
-    '/api/' + action,
-    action === 'catalog'
-      ? {}
-      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) },
-  )
-  if (!res.ok) throw res.status
+let account
+async function api(action, input = {}) {
+  const res = await (action === 'catalog'
+    ? fetch('/api/catalog')
+    : fetch('https://my.timifi.ir/v1/identity/mcp', {
+        method: 'POST',
+        credentials: 'include',
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, account, input }),
+      }))
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 409) reset()
+    throw res.status
+  }
   return res.json()
 }
 async function task(fn, btn) {
@@ -164,10 +179,34 @@ async function catalog() {
     $('scopes').add(new Option(name, service.id))
     const card = add($('connectors'), 'article', '')
     const row = add(card, 'div', '', 'title')
-    if (service.id === 'paziresh24') add(row, 'span', '+', 'medical')
+    if (service.id === 'paziresh24') {
+      const logo = add(row, 'img', '', 'medical')
+      logo.src = '/paziresh24.svg'
+      logo.alt = ''
+    }
     add(row, 'h2', name)
     add(row, 'small', tr('اتصال مستقل', 'Independent connector'))
     if (desc) add(card, 'p', desc)
+    if (service.id === 'paziresh24') {
+      const sample = add(card, 'div', '', 'sample')
+      add(sample, 'strong', tr('مثلاً بپرس', 'Try asking'))
+      add(
+        sample,
+        'span',
+        tr(
+          '«سه متخصص پوست در تهران پیدا کن و آدرس مطب‌هاشون رو با لینک پروفایل بده.»',
+          '“Find three dermatologists in Tehran and include their clinic addresses and profile links.”',
+        ),
+      )
+      add(
+        card,
+        'small',
+        tr(
+          'نتایج از صفحات عمومی پذیرش۲۴ خوانده می‌شوند. نوبت‌گیری و بررسی ظرفیت در دسترس نیست. اطلاعات بیمار را وارد نکن.',
+          'From public Paziresh24 pages. No booking or availability checks. Leave patient information out.',
+        ),
+      )
+    }
     const list = add(card, 'div', '', 'tools')
     for (const tool of tools) add(list, 'code', tool)
     const box = add(card, 'div', '', 'copy')
@@ -183,6 +222,7 @@ function clearKey() {
 $('hide').onclick = clearKey
 copy($('copy'), () => $('secret').textContent)
 function reset() {
+  account = undefined
   clearKey()
   $('account').hidden = true
   $('login').hidden = false
@@ -201,6 +241,8 @@ async function refresh() {
     }
     throw e
   }
+  if (account && account !== me.account) clearKey()
+  account = me.account
   $('login').hidden = true
   $('account').hidden = false
   $('name').textContent = me.name
@@ -235,22 +277,6 @@ async function refresh() {
     }
   }
 }
-let register = false
-$('mode').onclick = () => {
-  register = !register
-  $('auth').querySelector('[type=submit]').textContent = register ? words.signup : words.signin
-  $('mode').textContent = register ? words.signin : words.signup
-  $('auth').elements.password.autocomplete = register ? 'new-password' : 'current-password'
-  alertUser()
-}
-$('auth').onsubmit = (e) => {
-  e.preventDefault()
-  task(async () => {
-    await api(register ? 'register' : 'login', Object.fromEntries(new FormData($('auth'))))
-    $('auth').reset()
-    await refresh()
-  }, e.submitter)
-}
 $('create').onsubmit = (e) => {
   e.preventDefault()
   task(async () => {
@@ -273,9 +299,19 @@ function route() {
   alertUser()
   const current = ['#docs', '#panel'].includes(location.hash) ? location.hash.slice(1) : 'home'
   for (const id of ['home', 'docs', 'panel']) $(id).hidden = current !== id
-  if (current === 'panel') task(refresh)
+  if (current === 'panel') {
+    $('login').hidden = true
+    $('account').hidden = true
+    task(refresh)
+  }
   window.scrollTo(0, 0)
 }
+document.addEventListener('visibilitychange', () => {
+  if (location.hash !== '#panel') return
+  if (document.hidden) {
+    $('account').hidden = true
+  } else task(refresh)
+})
 window.addEventListener('hashchange', route)
 window.addEventListener('pagehide', reset)
 window.addEventListener('pageshow', (e) => {

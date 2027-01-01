@@ -31,7 +31,7 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Timifi, your open-source AI assistant" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="stylesheet" href="/home.css?v=10" />
+    <link rel="stylesheet" href="/home.css?v=12" />
     <script defer src="/home.js?v=9"></script>
     <script type="application/ld+json">
       {
@@ -122,8 +122,8 @@
           <svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
         </button>
         <nav id="links" aria-label="Main navigation">
-          <a href="#features">Features</a><a href="#specialists">Specialists</a
-          ><a href="#business">For teams</a><a href="#faq">FAQ</a>
+          <a href="#features">Features</a><a href="#mcp">MCP tools</a><a href="#business">For teams</a
+          ><a href="#faq">FAQ</a>
         </nav>
         <button class="appearance" type="button" aria-label="Appearance">
           <svg class="auto-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -135,9 +135,7 @@
           </svg>
           <svg class="sun-icon" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="5" />
-            <path
-              d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
-            />
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
           </svg>
         </button>
         <a class="language" href="/?lang=fa" lang="fa" aria-label="فارسی">فا</a>
@@ -153,17 +151,14 @@
             <div class="state">Timifi <span>Available now</span></div>
             <h1 id="intro">An AI assistant <br /><em>for everyday tasks</em></h1>
             <p>
-              Ask by voice or text. Timifi checks your connected tools, follows up in the background
-              and brings the results back to your chat.
+              Ask by voice or text. Timifi checks your connected tools, follows up in the background and
+              brings the results back to your chat.
             </p>
             <div class="actions">
               <a class="btn primary" href="/personal/?lang=en"
                 >Start a chat<svg><use href="#arrow" /></svg
               ></a>
-              <a
-                class="btn get-app"
-                href="/en/download/"
-              >
+              <a class="btn get-app" href="/en/download/">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
                 </svg>
@@ -202,15 +197,7 @@
                     <path d="M18 4q6-5 12 0m-10 2.5q4-3 8 0M22.5 9q1.5-1 3 0" />
                     <rect x="35" y="1" width="18" height="10" rx="3" stroke-width=".9" />
                     <path d="M55 5v2" />
-                    <rect
-                      x="37"
-                      y="3"
-                      width="14"
-                      height="6"
-                      rx="1"
-                      fill="currentColor"
-                      stroke="none"
-                    />
+                    <rect x="37" y="3" width="14" height="6" rx="1" fill="currentColor" stroke="none" />
                   </svg>
                 </div>
                 <div id="demo" aria-live="polite" aria-atomic="true">
@@ -219,8 +206,7 @@
                       ><svg viewBox="0 0 24 24"><path d="M4 8h16M4 16h16" /></svg
                     ></i>
                     <span
-                      ><img src="/brand/personal.svg?v=3" width="16" height="16" alt="" /><b
-                        dir="auto"
+                      ><img src="/brand/personal.svg?v=3" width="16" height="16" alt="" /><b dir="auto"
                         >My day</b
                       ></span
                     >
@@ -292,33 +278,72 @@
           </div>
         </article>
       </section>
-      <section class="professions" id="specialists" aria-labelledby="jobs">
+      <section class="connections" id="mcp" aria-labelledby="mcp-title">
         <div class="wrap">
-          <div class="heading">
-            <h2 id="jobs">Specialized assistants</h2>
-            <span>Coming soon</span>
-          </div>
+          <div class="heading"><h2 id="mcp-title">Timifi MCP connections</h2></div>
+          <p class="connect-intro">
+            MCP lets Timifi look up information from services you allow during a chat. Manage each
+            service in Settings under MCP connections.
+          </p>
           <div class="products">
-            <article class="gold">
-              <img width="45" height="45" src="/brand/gold.svg?v=3" alt="" />
-              <h3>Jewelry</h3>
-              <p>Check stock and track orders</p>
+            <article class="medical">
+              <img src="/brand/paziresh24.svg" width="38" height="38" alt="" />
+              <h3>Paziresh24</h3>
+              <p>Find doctors, practice addresses and profile links.</p>
             </article>
             <article class="account">
-              <img width="45" height="45" src="/brand/accounts.svg?v=3" alt="" />
-              <h3>Accounting</h3>
-              <p>Review invoices and prepare financial reports</p>
-            </article>
-            <article class="medical">
-              <img width="45" height="45" src="/brand/medical.svg?v=3" alt="" />
-              <h3>Healthcare</h3>
-              <p>Manage appointments and clinic schedules</p>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.65"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 4h3l3 12h10l2-8H7M11 4l3-2 3 2" />
+                <circle cx="10" cy="20" r="1" />
+                <circle cx="18" cy="20" r="1" />
+              </svg>
+              <h3>Digikala & Technolife</h3>
+              <p>Compare product prices and specifications across stores.</p>
             </article>
             <article class="legal">
-              <img width="45" height="45" src="/brand/legal.svg?v=3" alt="" />
-              <h3>Legal</h3>
-              <p>Organize cases and track deadlines</p>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.65"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 4v16h18M7 14l4-5 4 3 6-8M16 4h5v5" />
+              </svg>
+              <h3>Stocks & funds</h3>
+              <p>Check company filings and fund returns with Codal and Fipiran.</p>
             </article>
+            <article class="gold">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.65"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="8" />
+                <path d="M15 8h-5a2 2 0 0 0 0 4h4a2 2 0 0 1 0 4H9M12 6v12" />
+              </svg>
+              <h3>Gold & crypto</h3>
+              <p>Look up gold on TGJU and crypto prices on Nobitex.</p>
+            </article>
+          </div>
+          <div class="hub-links">
+            <p>Building your own assistant? Start with Paziresh24 in the public MCP catalog.</p>
+            <a href="https://mcp.timifi.ir/">Public MCP catalog</a>
+            <a href="https://mcp.timifi.ir/#panel">Developer dashboard</a>
           </div>
         </div>
       </section>
@@ -341,30 +366,30 @@
           <details>
             <summary>How do I get started?</summary>
             <p>
-              Choose <a href="/personal/?lang=en">Sign in</a> to open your personal assistant. Send
-              a text or voice message. Model access depends on your account.
+              Choose <a href="/personal/?lang=en">Sign in</a> to open your personal assistant. Send a
+              text or voice message. Model access depends on your account.
             </p>
           </details>
           <details>
             <summary>How do I connect my apps?</summary>
             <p>
-              Open MCP connections in Settings. Add a compatible service and set permissions
-              individually or in groups. You can also ask Timifi to help you connect it.
+              Open MCP connections in Settings. Add a compatible service and set permissions individually
+              or in groups. You can also ask Timifi to help you connect it.
             </p>
           </details>
           <details>
             <summary>Will a task keep running after I leave?</summary>
             <p>
-              Yes. With a status tool enabled, say “Let me know when it’s ready.” Once monitoring
-              starts, Timifi checks every minute for up to 24 hours. Results appear in chat. Enable
-              browser notifications under the bell for alerts.
+              Yes. With a status tool enabled, say “Let me know when it’s ready.” Once monitoring starts,
+              Timifi checks every minute for up to 24 hours. Results appear in chat. Enable browser
+              notifications under the bell for alerts.
             </p>
           </details>
           <details>
             <summary>Do I need to install an app on my phone?</summary>
             <p>
-              Timifi runs in your phone or desktop browser. Sign in with the same account to
-              continue a conversation on another device.
+              Timifi runs in your phone or desktop browser. Sign in with the same account to continue a
+              conversation on another device.
             </p>
           </details>
         </div>
@@ -374,7 +399,8 @@
       <div class="wrap">
         <a class="brand" href="/en/"
           ><img width="28" height="28" src="/brand/timifi.svg?v=3" alt="" />Timifi</a
-        ><a href="/en/download/">Downloads</a><a href="https://github.com/TimifiApp/timifi" dir="ltr">GitHub ↗</a
+        ><a href="/en/download/">Downloads</a
+        ><a href="https://github.com/TimifiApp/timifi" dir="ltr">GitHub ↗</a
         ><span dir="ltr">© Timifi</span
         ><a class="top" href="#top"
           >Back to top<svg><use href="#up" /></svg
@@ -425,13 +451,7 @@
                 placeholder="What would you like your assistant to do?"
               ></textarea>
             </label>
-            <input
-              name="website"
-              class="trap"
-              aria-hidden="true"
-              tabindex="-1"
-              autocomplete="off"
-            />
+            <input name="website" class="trap" aria-hidden="true" tabindex="-1" autocomplete="off" />
             <div id="error" role="alert"></div>
             <button type="submit" class="btn primary">Send request</button>
           </form>

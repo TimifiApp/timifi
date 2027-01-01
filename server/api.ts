@@ -1,3 +1,4 @@
+import { identity } from './identity.ts'
 import { memories, modifyMemory, memoryChange } from './memory.ts'
 import { withTitles, rename, fileRoom } from './rooms.ts'
 import { previous } from './progress.ts'
@@ -298,17 +299,18 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     const path = req.url.split('?')[0]
     // The isolated personal service is mounted under both first-party hosts.
     const origin = req.headers.origin
-    if (origin) {
+    const dashboard = path === '/v1/identity/mcp' && process.env.TIMIFI_ENV === 'personal'
+    if (origin && !dashboard) {
       const allowed = [process.env.WEB_ORIGIN]
       if (process.env.NODE_ENV !== 'production')
         allowed.push('http://localhost:8081', 'http://127.0.0.1:8081')
-      if (process.env.TIMIFI_ENV === 'personal') allowed.push('https://timifi.ir')
+      if (process.env.TIMIFI_ENV === 'personal') allowed.push('https://timifi.ir','https://my.timifi.ir')
       if (!allowed.includes(origin)) return r.code(403).send()
       r.header('Access-Control-Allow-Origin', origin)
         .header('Access-Control-Allow-Headers', 'Authorization, Content-Type')
         .header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
     }
-    if (req.method === 'OPTIONS') return r.code(204).send()
+    if (req.method === 'OPTIONS' && !dashboard) return r.code(204).send()
     if (path === '/health') return
     const isLogin =
       path === '/v1/pair' ||
@@ -336,6 +338,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     if (!rate || rate.at < time) limits.set(key, { n: 1, at: time + 60000 })
     else if (++rate.n > (isLogin ? 8 : 340))
       return r.code(429).send({ error: 'یک دقیقه بعد دوباره امتحان کن.' })
+    if (dashboard) return
     if (isLogin) return
     // The notification of a linked phone proves itself with the ticket of its request.
     if (
@@ -387,6 +390,7 @@ export function api(googleKeys?: import('jose').JWTVerifyGetKey) {
     }
     return { token: secret, me: await meFor(ctx) }
   }
+  if (process.env.TIMIFI_ENV === 'personal') identity(app)
   if (process.env.TIMIFI_ENV === 'personal') installLive(app, sessions)
   if (process.env.TIMIFI_ENV === 'personal') personalLogin(app, sessions, issue, ttl, googleKeys)
   if (process.env.TIMIFI_ENV === 'personal') devices(app, sessions, ttl)

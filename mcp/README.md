@@ -6,7 +6,7 @@
 
 ## اتصال و استفاده
 
-در تیمیفی شخصی، اتصال «پذیرش۲۴» از بخش اتصال‌های MCP قابل غیرفعال‌کردن است. برای کلاینت دیگر، در پنل مستقل درگاه حساب بسازید. سرویس و نام کلید را انتخاب کنید و کلید را همان لحظه در مخزن امن ذخیره کنید. این کلید فقط برای همان سرویس کار می‌کند. نشانی کارت سرویس و هدر زیر را در کلاینت سمت سرور با روش Streamable HTTP تنظیم کنید.
+در تیمیفی شخصی، اتصال «پذیرش۲۴» از بخش اتصال‌های MCP قابل غیرفعال‌کردن است. برای کلاینت دیگر، با همان حساب تیمیفی وارد پنل شوید. اگر در این مرورگر وارد نشده‌اید، پس از ورود به تیمیفی به پنل برمی‌گردید. سرویس و نام کلید را انتخاب کنید و کلید را همان لحظه در مخزن امن ذخیره کنید. این کلید فقط برای همان سرویس کار می‌کند. نشانی کارت سرویس و هدر زیر را در کلاینت سمت سرور با روش Streamable HTTP تنظیم کنید.
 
 هر حساب پنل تا ۵ کلید فعال و مجموعاً ۱۰۰ تلاش اجرای ابزار در روز دارد. سهمیه در نیمه‌شب UTC تازه می‌شود. کشف ابزار مصرف ندارد. لغو کلید درخواست‌های بعدی را متوقف می‌کند و مصرف قبلی را پاک نمی‌کند. پنل مصرف امروز و ۳۰ روز اخیر را به تفکیک کلید نشان می‌دهد.
 
@@ -26,7 +26,7 @@
 
 ## Client setup
 
-Create a separate dashboard account and a key scoped to your connector. Copy it once into a secret store. Use a server-side Streamable HTTP client. Browser origins are refused. No OAuth, patient sessions or booking actions.
+Sign in with your Timifi account and issue a key scoped to your connector. Copy it once into a secret store. Use a server-side Streamable HTTP client. Browser origins are refused. No OAuth, patient sessions or booking actions.
 
 ```http
 POST https://mcp.timifi.ir/paziresh24/mcp
@@ -54,15 +54,14 @@ npm test
 # Optional integration test after installing ../server dependencies
 npm run integration
 export MCP_TOKENS="$(openssl rand -hex 32)"
-export MCP_ORIGIN=http://127.0.0.1:4470
 npm start
 ```
 
-Open the exact origin above. The local database defaults to `hub.sqlite`. Operator tokens in `MCP_TOKENS` are comma-separated high-entropy credentials with all connector access. Keep them server-side. Rotate by editing the protected environment file and restarting. Operator clients enforce their own account quotas. Timifi can pin the canonical HTTPS endpoint to loopback with `TIMIFI_LOCAL_MCP=1` on a co-located host serving a valid TLS certificate. Leave unset elsewhere.
+Open http://127.0.0.1:4470 for the catalog. Operator access works independently. The dashboard requires the Timifi Personal server and trusted HTTPS origins. The local database defaults to `hub.sqlite`. Operator tokens in `MCP_TOKENS` are comma-separated high-entropy credentials with all connector access. Keep them server-side. Rotate by editing the protected environment file and restarting. Operator clients enforce their own account quotas. Timifi can pin the canonical HTTPS endpoint to loopback with `TIMIFI_LOCAL_MCP=1` on a co-located host serving a valid TLS certificate. Leave unset elsewhere.
 
 ## Deployment
 
-Use the example systemd and nginx files under `infrastructure/`. Adjust installation paths and host. Install with `npm ci --omit=dev --ignore-scripts`, provision TLS, set the operator credential in a root-only environment file and set `MCP_ORIGIN` to the exact public HTTPS origin (default https://mcp.timifi.ir). Use a private persistent `MCP_DB` path and a single service instance. Keep proxy caching disabled. Never log credentials or payloads. Passwords use salted scrypt, keys and sessions are stored as digests. Sessions last seven days. Usage stores counts per key and UTC day. Expired records are cleaned on portal activity. Configure a trusted client address at your edge for per-IP throttling. With an upstream proxy, the sample nginx limits apply per proxy address.
+Use the example systemd and nginx files under `infrastructure/`. Adjust installation paths and host. Install with `npm ci --omit=dev --ignore-scripts`, provision TLS, set the operator credential in a root-only environment file and configure an independent random 32-byte hex `MCP_PANEL_KEY` on both the hub and the personal API only. Keep the hub loopback-only, block `/internal/` publicly, and configure the exact web origins in server/identity.ts, mobile/App.tsx and mcp/core/portal.ts and the dashboard web files. Use a private persistent `MCP_DB` path and a single service instance. Keep proxy caching disabled. Never log credentials or payloads. The dashboard has no local password. The personal API revalidates the web grant against its parent session for every dashboard action, forwards a service-specific account identifier and never sends chat credentials to the hub. Existing keys remain active until revoked. Usage stores counts per key and UTC day. Expired records are cleaned on portal activity. Configure a trusted client address at your edge for per-IP throttling. With an upstream proxy, the sample nginx limits apply per proxy address.
 
 ## Contributing
 
@@ -71,4 +70,4 @@ Use the example systemd and nginx files under `infrastructure/`. Adjust installa
 3. Register the reviewed connector in `gateway.ts`, add localized catalog copy in `public/app.js` and test synthetic success, empty results, schema changes and rejected inputs.
 4. Run the checks above and submit a pull request. With permission, an optional smoke test against the running local gateway is `node test/live.mjs "احمدی" tehran` in an environment containing the same operator token. Keep logs private.
 
-Vazirmatn font license is in [public/LICENSE.txt](public/LICENSE.txt).
+The [Paziresh24 logo](https://www.paziresh24.com/_next/static/media/logo.5e03fe79.svg) identifies the source and belongs to its owner. Vazirmatn font license is in [public/LICENSE.txt](public/LICENSE.txt).

@@ -148,6 +148,22 @@ function Application() {
     [retry, again] = useState(false)
   const [recovery, setRecovery] = useState(false)
   useExitWarning(!auth)
+  useEffect(() => {
+    if (!personal || Platform.OS !== 'web' || location.origin !== 'https://my.timifi.ir' || !auth) return
+    let active = true
+    const panel = location.hash === '#mcp'
+    void api('identity/start', auth.token, {}).then(() => {
+      if (active && panel) location.replace('https://mcp.timifi.ir/#panel')
+    }).catch((e) => {
+      if (!active || !panel) return
+      if (e instanceof NetworkError && e.status === 401) {
+        void storage.del('.token')
+        keep.drop('session')
+        setAuth(null)
+      } else fail(errorText(e))
+    })
+    return () => { active = false }
+  }, [auth?.token])
   const keyAvailable = personal && canUseKey()
   const validCode = recovery
     ? pin.length === 20

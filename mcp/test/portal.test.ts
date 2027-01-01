@@ -10,8 +10,8 @@ const fixture = (id: string): Connector => ({
     reader(server, id + '_info', 'info', {}, async () => ({ ok: true }))
   },
 })
-test('developer sessions, service scope, shared account limits, isolation and revocation', async (t) => {
-  const app = gateway([fixture('one'), fixture('two')], ['x'.repeat(48)])
+test('central identity, service scope, shared account limits, isolation and revocation', async (t) => {
+  const app = gateway([fixture('one'), fixture('two')], ['x'.repeat(48)], ':memory:', 'f'.repeat(64))
   app.listen(0, '127.0.0.1')
   t.after(() => {
     app.close()
@@ -21,21 +21,16 @@ test('developer sessions, service scope, shared account limits, isolation and re
   const addr = app.address()
   assert.ok(addr && typeof addr === 'object')
   const base = 'http://127.0.0.1:' + addr.port
-  const api = (action: string, body = {}, cookie = '', origin = 'https://mcp.timifi.ir') =>
-    fetch(base + '/api/' + action, {
+  const api = (action: string, input = {}, subject = '', key = 'f'.repeat(64)) =>
+    fetch(base + '/internal/' + action, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', origin, cookie },
-      body: JSON.stringify(body),
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subject, input }),
     })
-  const credentials = { name: 'test-a', password: 'very long test pass' }
-  assert.equal((await api('register', credentials, '', 'https://other.example')).status, 403)
-  const reg = await api('register', credentials)
-  const session = reg.headers.get('set-cookie')!
-  assert.match(session, /HttpOnly; SameSite=Strict;.*Secure/)
-  const a = session.split(';')[0]
-  const b = (await api('register', { ...credentials, name: 'test-b' })).headers
-    .get('set-cookie')!
-    .split(';')[0]
+  const a = 'a'.repeat(64),
+    b = 'b'.repeat(64)
+  assert.equal((await api('me', {}, a, 'x'.repeat(48))).status, 403)
+  assert.equal((await fetch(base + '/api/register', { method: 'POST' })).status, 404)
   const me = async (cookie: string) => (await api('me', {}, cookie)).json()
   const create = async (label: string) => (await api('create', { label, scope: 'one' }, a)).json()
   const { secret } = await create('first')
@@ -73,7 +68,4 @@ test('developer sessions, service scope, shared account limits, isolation and re
   assert.equal((await request(secret)).status, 401)
   assert.equal((await request(second)).status, 200)
   assert.equal((await call(second)).status, 429)
-  await api('logout', {}, a)
-  assert.equal((await api('me', {}, a)).status, 401)
-  assert.equal((await api('login', credentials)).status, 200)
 })

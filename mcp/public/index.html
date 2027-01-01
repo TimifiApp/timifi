@@ -69,6 +69,32 @@
           <span class="badge" data-t="readonly"></span>
         </div>
         <div id="connectors"></div>
+        <h2 data-t="how"></h2>
+        <div class="routes">
+          <article>
+            <h3 data-t="personal"></h3>
+            <p data-t="chat"></p>
+            <a href="https://my.timifi.ir/" data-t="open"></a>
+          </article>
+          <article>
+            <h3 data-t="external"></h3>
+            <p data-t="setup"></p>
+            <a href="#docs" data-t="stepsLink"></a>
+          </article>
+        </div>
+        <details>
+          <summary data-t="limits"></summary>
+          <p data-t="quota"></p>
+        </details>
+        <details>
+          <summary data-t="private"></summary>
+          <p data-t="privacy"></p>
+        </details>
+        <details>
+          <summary data-t="add"></summary>
+          <p data-t="contrib"></p>
+          <a class="source" data-t="source"></a>
+        </details>
       </section>
       <section id="docs" hidden>
         <h1 data-t="quick"></h1>
@@ -106,41 +132,17 @@ Accept: application/json, text/event-stream</pre>
         </article>
       </section>
       <section id="panel" hidden>
-        <div id="login">
-          <h1 data-t="panel"></h1>
+        <div id="login" hidden>
           <article>
-            <form id="auth">
-              <label
-                ><span data-t="username"></span
-                ><input
-                  name="name"
-                  autocomplete="username"
-                  dir="ltr"
-                  pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{2,39}"
-                  maxlength="40"
-                  required
-              /></label>
-              <small data-t="syntax"></small>
-              <label
-                ><span data-t="password"></span
-                ><input
-                  name="password"
-                  type="password"
-                  dir="ltr"
-                  minlength="12"
-                  maxlength="128"
-                  autocomplete="current-password"
-                  required
-              /></label>
-              <small data-t="hint"></small>
-              <button class="btn" type="submit" data-t="signin"></button>
-              <button id="mode" type="button" data-t="signup"></button>
-            </form>
+            <img src="/timifi.svg" alt="" />
+            <h1 data-t="panel"></h1>
+            <p data-t="oneAccount"></p>
+            <a class="btn" href="https://my.timifi.ir/#mcp" data-t="signin"></a>
           </article>
         </div>
         <div id="account" hidden>
           <div class="row">
-            <h1 id="name" dir="ltr"></h1>
+            <h1 id="name" dir="auto"></h1>
             <button id="logout" data-t="logout"></button>
           </div>
           <article>

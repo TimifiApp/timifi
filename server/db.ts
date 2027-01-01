@@ -99,6 +99,9 @@ export async function init() {
       'CREATE TABLE IF NOT EXISTS personal_google (account TEXT PRIMARY KEY, subject TEXT UNIQUE NOT NULL, email TEXT NOT NULL, created BIGINT NOT NULL)',
     )
     await rows(
+      'CREATE TABLE IF NOT EXISTS personal_panel (digest TEXT PRIMARY KEY,session TEXT UNIQUE NOT NULL REFERENCES sessions(digest) ON DELETE CASCADE)',
+    )
+    await rows(
       'CREATE TABLE IF NOT EXISTS personal_devices (digest TEXT PRIMARY KEY REFERENCES sessions(digest) ON DELETE CASCADE,label TEXT NOT NULL,mobile INTEGER NOT NULL,seen BIGINT NOT NULL)',
     )
     await rows(

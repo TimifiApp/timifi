@@ -633,7 +633,7 @@ article p {
   border-radius: 30px;
   font-weight: 650;
 }
-.professions {
+.connections {
   background: #f9f9fd;
   padding: 68px 0 140px;
 }
@@ -648,10 +648,19 @@ article p {
   box-shadow: inset 0 0 0 1px #2f265008;
   background: linear-gradient(138deg, #fff 12%, var(--wash));
 }
-.products img {
-  display: block;
-  margin-bottom: 22px;
-}
+.connections .heading{margin-bottom:12px}
+.connect-intro,.hub-links p{font-size:15px;line-height:1.95;color:var(--dim)}
+.connect-intro{max-width:770px;margin:0 0 24px}
+.hub-links{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap;margin-top:24px}
+.hub-links p{margin-inline-end:auto}
+.hub-links a{font-size:14px;color:var(--purple);font-weight:650}
+.hub-links a:hover{text-decoration:underline}
+.products :is(img,svg){display:block;margin-bottom:18px;width:38px;height:38px;object-fit:contain}
+.products svg{padding:3px;color:#0c9177}
+.legal svg{color:#ce4869}
+.gold svg{color:#b37714}
+[data-theme='dark'] .hub-links a{color:#c5baff}
+
 .gold {
   --wash: #fff4dc;
 }
@@ -977,7 +986,7 @@ form .primary {
   .products {
     grid-template-columns: repeat(2, 1fr);
   }
-  .products img {
+  .products :is(img,svg) {
     margin-bottom: 16px;
   }
   .org {
@@ -1110,7 +1119,7 @@ form .primary {
   .glyph svg {
     width: 22px;
   }
-  .professions {
+  .connections {
     padding: 38px 0 86px;
   }
   .heading {
@@ -1132,7 +1141,7 @@ form .primary {
     padding: 18px 14px;
     border-radius: 19px;
   }
-  .products img {
+  .products :is(img,svg) {
     width: 36px;
     height: 36px;
     margin-bottom: 13px;
@@ -1452,7 +1461,7 @@ html[lang='en'] h1 {
   --card: #1c1f2c;
   --soft: #282b3b;
 }
-[data-theme='dark'] :is(body, header, nav, .screen, .professions) {
+[data-theme='dark'] :is(body, header, nav, .screen, .connections) {
   background: var(--base);
   color: var(--ink);
   border-color: var(--border);
@@ -1561,7 +1570,7 @@ html[lang='en'] h1 {
   background: color-mix(in srgb, var(--card) 93%, var(--wash));
   border: 1px solid var(--border);
 }
-[data-theme='dark'] .products img {
+[data-theme='dark'] .products svg {
   filter: brightness(1.5);
 }
 [data-theme='dark'] :is(input, textarea, .close) {

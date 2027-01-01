@@ -140,8 +140,8 @@ const host = web ? location.hostname : Constants.expoConfig?.hostUri?.split(':')
 export const url = (
   web &&
   process.env.EXPO_PUBLIC_PERSONAL === '1' &&
-  ['timifi.ir', 'staging.timifi.ir'].includes(host || '')
-    ? location.origin + '/personal'
+  ['my.timifi.ir','timifi.ir', 'staging.timifi.ir'].includes(host || '')
+    ? location.origin + (host === 'my.timifi.ir' ? '' : '/personal')
     : customer?.server ||
       process.env.EXPO_PUBLIC_API_URL ||
       (__DEV__ && host ? 'http://' + host + ':4390' : '')

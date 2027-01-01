@@ -253,14 +253,66 @@ article {
   margin: 16px 0 24px;
 }
 .medical {
+  width: 40px;
+  height: 42px;
+  filter: none;
+  object-fit: contain;
+}
+.sample {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--soft);
+  padding: 14px 18px;
+  border-radius: 14px;
+  margin: 14px 0;
+}
+.sample strong {
+  color: var(--accent);
+  font-size: 0.9rem;
+}
+.tools {
+  margin-top: 20px;
+}
+.routes {
   display: grid;
-  place-items: center;
-  background: var(--tint);
-  color: var(--ok);
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  font: bold 29px/1 system-ui;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.routes h3 {
+  margin: 0;
+}
+.routes article {
+  display: flex;
+  flex-direction: column;
+}
+.routes a {
+  margin-top: auto;
+}
+details {
+  padding: 16px 4px;
+  border-bottom: 1px solid var(--border);
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+#login {
+  text-align: center;
+}
+#login img {
+  width: 42px;
+}
+@media (max-width: 640px) {
+  .routes {
+    display: block;
+  }
+  .sample {
+    gap: 4px;
+  }
+  .sample span {
+    width: 100%;
+  }
 }
 .title small {
   margin-inline-start: auto;
@@ -321,21 +373,10 @@ pre {
 #docs h1 {
   font-size: 1.95rem;
 }
-#auth,
+
 label,
 small {
   display: block;
-}
-#auth input {
-  width: 100%;
-  margin: 5px 0;
-}
-#auth small {
-  margin-bottom: 18px;
-}
-#auth button {
-  width: 100%;
-  margin-top: 6px;
 }
 #create {
   margin-top: 18px;

@@ -19,7 +19,7 @@ const qr = createRequire(import.meta.url)('qrcode') as {
   toDataURL: (uri: string, options: { width: number; margin: number }) => Promise<string>
 }
 const rpID = 'timifi.ir'
-const origins = new Set(['https://timifi.ir', 'https://staging.timifi.ir'])
+const origins = new Set(['https://my.timifi.ir', 'https://timifi.ir', 'https://staging.timifi.ir'])
 const handle = Buffer.from(hash('timifi.ir/personal/owner'), 'hex')
 const otpCode = z.string().regex(/^\d{6}$/)
 const challengeTTL = 120000

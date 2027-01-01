@@ -10,7 +10,7 @@ export function gateway(
   connectors: Connector[],
   tokens: string[],
   dbPath = ':memory:',
-  origin?: string,
+  panelKey?: string,
 ) {
   if (!tokens.length || tokens.some((token) => !/^[a-zA-Z0-9_-]{32,128}$/.test(token)))
     throw Error('Set MCP_TOKENS to comma-separated random tokens (32+ characters each)')
@@ -23,7 +23,7 @@ export function gateway(
     routes.set(path, [c])
   }
   let active = 0
-  const ui = portal(dbPath, connectors, origin)
+  const ui = portal(dbPath, connectors, panelKey)
   const app = createServer({ requestTimeout: 10000, headersTimeout: 8000 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     const reject = (status: number) => {
@@ -94,6 +94,6 @@ if (import.meta.main) {
     [paziresh24()],
     (process.env.MCP_TOKENS || '').split(','),
     process.env.MCP_DB || 'hub.sqlite',
-    process.env.MCP_ORIGIN,
+    process.env.MCP_PANEL_KEY,
   ).listen(4470, '127.0.0.1')
 }
