@@ -20,7 +20,7 @@ test('download page and release history', { skip: !process.env.TIMIFI_TEST_SITE 
     page.setDefaultTimeout(4800)
     page.on('pageerror', (err) => errors.push(err.message))
     const origin = 'https://site.invalid'
-    let feed = { version: '0.2.4', versionCode: 6, bytes: 57900649, sha256: 'a'.repeat(64) }
+    let feed = { version: '0.2.4', versionCode: 7, bytes: 57900649, sha256: 'a'.repeat(64) }
     await page.route('**/*', (r) => {
       const u = new URL(r.request().url())
       if (u.origin !== origin) return r.abort()
@@ -91,7 +91,7 @@ test('download page and release history', { skip: !process.env.TIMIFI_TEST_SITE 
     assert.equal(await page.locator('details[open]').count(), 1)
     await page.locator('.appearance').click()
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'light')
-    feed = { ...feed, versionCode: 7, version: '0.2.5' }
+    feed = { ...feed, versionCode: 8, version: '0.2.5' }
     await page.reload()
     await page.waitForSelector('.apk[aria-label]')
     assert.equal(await page.locator('.featured').count(), 0)

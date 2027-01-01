@@ -97,17 +97,8 @@ test(
       await button.waitFor()
       await shot('home')
       await button.click()
-      await page.getByRole('button', { name: 'شروع', exact: true }).waitFor()
-      await page.evaluate(() =>
-        Promise.all(
-          document
-            .getAnimations()
-            .filter((a) => a.effect.getTiming().iterations !== Infinity)
-            .map((a) => a.finished),
-        ),
-      )
-      await shot('consent')
-      await page.getByRole('button', { name: 'شروع', exact: true }).click()
+      assert.equal(await page.getByRole('button', { name: 'شروع', exact: true }).count(), 0)
+      assert.equal(await page.getByText(/OpenRouter/i).count(), 0)
       await page.getByText('سلام! صدات رو می‌شنوم.').waitFor()
       await shot('talk')
       await page.getByLabel('قطع میکروفون', { exact: true }).click()

@@ -845,11 +845,6 @@ export function Settings(props: Props) {
                   setAutoLive(phone.realtime)
                 }}
               />
-              <T style={ui.hint}>
-                {isFa
-                  ? 'با شروع خودکار، اگر سرویس زنده فعال باشد، دستیار مکالمه را از طریق OpenRouter شروع می‌کند. در غیر این صورت پیام صوتی ضبط می‌شود.'
-                  : 'When auto-start is on, the assistant uses OpenRouter for live calls if available. Otherwise it records a voice message.'}
-              </T>
             </View>
           )}
           {guide && <AssistGuide close={() => showGuide(false)} />}

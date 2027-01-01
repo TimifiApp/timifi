@@ -1190,7 +1190,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   return (
     <Look avatar={prefs?.values.assistantIcon || 'timifi'} logo={brand?.logo}>
       <Accent.Provider value={green}>
-        {dialog === 'realtime' && <LiveCall user={me} token={token} close={dismiss} />}
+        {dialog === 'realtime' && <LiveCall token={token} close={dismiss} />}
         {me.phone && <OtherPhoneReads jobs={jobs} room={room} token={token} update={update} />}
         <ThreadDrawer
           open={dialog === 'history'}

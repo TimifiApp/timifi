@@ -12,16 +12,13 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { Accent, Brand } from './identity'
 import { Icon, T } from './kit'
 import { isFa } from './locale.ts'
-import { keep } from './keep'
-import { api, url, type User } from './net'
+import { api, url } from './net'
 import { useTheme } from './theme'
 import { microphone, sound } from './liveSound'
 
-type Phase =
-  'permission' | 'connecting' | 'ready' | 'hearing' | 'thinking' | 'reply' | 'error' | 'mic'
+type Phase = 'connecting' | 'ready' | 'hearing' | 'thinking' | 'reply' | 'error' | 'mic'
 const messages: Record<Phase, string> = isFa
   ? {
-      permission: 'گفت‌وگوی زنده',
       connecting: 'دارم وصل می‌شم…',
       ready: 'گوش می‌دم',
       hearing: 'صدات رو می‌شنوم',
@@ -31,7 +28,6 @@ const messages: Record<Phase, string> = isFa
       mic: 'میکروفون در دسترس نیست',
     }
   : {
-      permission: 'Live conversation',
       connecting: 'Connecting…',
       ready: 'Listening',
       hearing: 'I hear you',
@@ -100,32 +96,30 @@ function Pulse({ active }: { active: boolean }) {
   )
 }
 export function LiveCall({
-  user,
   token,
   close,
   compact = false,
 }: {
-  user: User
   token: string
   close: () => void
   compact?: boolean
 }) {
   const theme = useTheme(),
     accent = useContext(Accent)
-  const consent = 'live-' + user.scope.replace(/[^a-zA-Z0-9_-]/g, '')
-  const [attempt, retry] = useState(() => (keep.read(consent) === true ? 1 : 0))
-  const [phase, status] = useState<Phase>(attempt ? 'connecting' : 'permission')
+  const [attempt, retry] = useState(0)
+  const [phase, status] = useState<Phase>('connecting')
   const [caption, subtitle] = useState('')
   const [muted, setMute] = useState(false)
   const control = useRef<(value: boolean) => void>(() => {})
   const leave = useRef(close)
   leave.current = close
   useEffect(() => {
-    if (!attempt) return
     let done = false,
       quiet = false,
       ready = false
     let socket: WebSocket | undefined, audio: Awaited<ReturnType<typeof sound>> | undefined
+    // Hold a short opening phrase locally while the authenticated socket connects.
+    const pending: string[] = []
     const timeout = setTimeout(() => fail('error'), 18000)
     const listener = AppState.addEventListener('change', (s) => {
       if (s === 'background') {
@@ -138,6 +132,7 @@ export function LiveCall({
       done = true
       clearTimeout(timeout)
       listener.remove()
+      pending.length = 0
       audio?.close()
       socket?.close()
       control.current = () => {}
@@ -157,7 +152,13 @@ export function LiveCall({
         const device = await sound((data) => {
           if (done) return
           if (!data) return fail('mic')
-          if (quiet || !ready || socket?.readyState !== 1) return
+          if (quiet) return
+          if (!ready) {
+            if (pending.length === 40) pending.shift()
+            pending.push(data)
+            return
+          }
+          if (socket?.readyState !== 1) return
           if (socket.bufferedAmount > 144000) return fail('error')
           socket.send(data)
         })
@@ -194,6 +195,7 @@ export function LiveCall({
             switch (m.type) {
               case 'ready':
                 ready = true
+                for (const chunk of pending.splice(0)) ws.send(chunk)
                 clearTimeout(timeout)
                 status('ready')
                 break
@@ -229,17 +231,11 @@ export function LiveCall({
     void start()
     return stop
   }, [attempt, token])
-  const intro = phase === 'permission',
-    failed = phase === 'error' || phase === 'mic'
-  const action = intro || failed
-  const label = action
-    ? intro
-      ? isFa
-        ? 'شروع'
-        : 'Start'
-      : isFa
-        ? 'تلاش دوباره'
-        : 'Retry'
+  const failed = phase === 'error' || phase === 'mic'
+  const label = failed
+    ? isFa
+      ? 'تلاش دوباره'
+      : 'Retry'
     : muted
       ? isFa
         ? 'روشن کردن میکروفون'
@@ -268,7 +264,7 @@ export function LiveCall({
         style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 160 }}
       />
       <View style={{ alignItems: 'center', gap: 7 }}>
-        <Pulse active={!muted && !action && phase !== 'connecting'} />
+        <Pulse active={!muted && !failed && phase !== 'connecting'} />
         <T bold accessibilityLiveRegion="polite" style={{ fontSize: 18, textAlign: 'center' }}>
           {muted && !failed && phase !== 'reply'
             ? isFa
@@ -276,21 +272,17 @@ export function LiveCall({
               : 'Microphone muted'
             : messages[phase]}
         </T>
-        {(intro || caption || failed) && (
+        {(caption || failed) && (
           <T
-            numberOfLines={intro ? undefined : compact ? 3 : 6}
+            numberOfLines={compact ? 3 : 6}
             ellipsizeMode="head"
             style={{ fontSize: 14, lineHeight: 23, color: theme.dim, textAlign: 'center' }}
           >
-            {intro
+            {failed
               ? isFa
-                ? 'صدای این تماس از طریق OpenRouter برای مدل فرستاده می‌شود. با بستن تماس، میکروفون قطع می‌شود.'
-                : 'Call audio is sent to the model through OpenRouter. Ending the call stops the microphone.'
-              : failed
-                ? isFa
-                  ? 'می‌تونی به پیام صوتی معمولی برگردی.'
-                  : 'You can still send a voice message.'
-                : caption}
+                ? 'می‌تونی به پیام صوتی معمولی برگردی.'
+                : 'You can still send a voice message.'
+              : caption}
           </T>
         )}
       </View>
@@ -300,8 +292,7 @@ export function LiveCall({
           accessibilityLabel={label}
           disabled={phase === 'connecting'}
           onPress={() => {
-            if (action) {
-              keep.write(consent, true)
+            if (failed) {
               retry((n) => n + 1)
             } else control.current(!muted)
           }}
@@ -311,18 +302,18 @@ export function LiveCall({
               minWidth: 50,
               height: 50,
               borderRadius: 25,
-              paddingHorizontal: action ? 20 : 0,
+              paddingHorizontal: failed ? 20 : 0,
               justifyContent: 'center',
-              backgroundColor: action || muted ? accent : theme.muted,
+              backgroundColor: failed || muted ? accent : theme.muted,
               opacity: pressed || phase === 'connecting' ? 0.6 : 1,
             },
           ]}
         >
           <Icon
-            name={action ? 'waveLive' : muted ? 'micOff' : 'mic'}
-            color={action || muted ? theme.onAccent : theme.ink}
+            name={failed ? 'waveLive' : muted ? 'micOff' : 'mic'}
+            color={failed || muted ? theme.onAccent : theme.ink}
           />
-          {action && (
+          {failed && (
             <T bold style={{ color: theme.onAccent }}>
               {label}
             </T>
@@ -336,13 +327,13 @@ export function LiveCall({
             width: 50,
             height: 50,
             borderRadius: 25,
-            backgroundColor: action ? theme.muted : '#E34552',
+            backgroundColor: failed ? theme.muted : '#E34552',
             alignItems: 'center',
             justifyContent: 'center',
             opacity: pressed ? 0.6 : 1,
           })}
         >
-          <Icon name={action ? 'close' : 'hangUp'} color={action ? theme.ink : '#FFFFFF'} />
+          <Icon name={failed ? 'close' : 'hangUp'} color={failed ? theme.ink : '#FFFFFF'} />
         </Pressable>
       </View>
     </View>
