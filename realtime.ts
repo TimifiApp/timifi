@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { Ctx } from './config.ts'
 import { hash, one } from './db.ts'
 import { recordUsage } from './usage.ts'
+import { LiveEcho } from './liveEcho.ts'
 
 type Permit = { account: string; digest: string; language: 'en' | 'fa'; until: number }
 const fallback = 'qwen/qwen3.8-omni-flash-realtime'
@@ -94,6 +95,7 @@ export function installLive(
     }
     gateway.handleUpgrade(request, stream, head, (client) => {
       let upstream: WebSocket | undefined, permit: Permit | undefined
+      let echo: LiveEcho | undefined
       let ready = false,
         closed = false,
         opening = false,
@@ -145,6 +147,7 @@ export function installLive(
           try {
             if (!(await deps.valid(p)) || closed) return close()
             const cfg = liveConfig()!
+            echo = new LiveEcho()
             const remote = deps.connect()
             upstream = remote
             remote.on('error', close).on('close', close)
@@ -165,7 +168,7 @@ export function installLive(
                         format,
                         turn_detection: {
                           type: 'server_vad',
-                          silence_duration_ms: 580,
+                          silence_duration_ms: 850,
                           create_response: true,
                           interrupt_response: true,
                         },
@@ -188,6 +191,7 @@ export function installLive(
                     break
                   case 'input_audio_buffer.speech_started':
                     lastSignal = Date.now()
+                    echo?.interrupt()
                     interrupted = true
                     emit('speech')
                     break
@@ -204,8 +208,10 @@ export function installLive(
                       !interrupted &&
                       typeof event.delta === 'string' &&
                       /^[A-Za-z0-9+/]+=*$/.test(event.delta)
-                    )
+                    ) {
+                      echo?.output(Buffer.from(event.delta, 'base64'), Date.now())
                       emit('audio', event.delta)
+                    }
                     break
                   case 'response.output_audio_transcript.delta':
                   case 'response.audio_transcript.delta':
@@ -252,13 +258,14 @@ export function installLive(
         if (data === 'mute') {
           if (now - lastMute < 1000) return
           lastMute = now
-          audio = Buffer.alloc(33600).toString('base64')
+          audio = Buffer.alloc(48000).toString('base64')
         } else {
           if (!/^[a-zA-Z0-9+/]+={0,2}$/.test(data) || data.length % 4 !== 0) return close()
           const bytes = Buffer.byteLength(audio, 'base64')
           audioBudget = Math.min(96000, audioBudget + (now - updated) * 50) - bytes
           updated = now
           if (bytes % 2 || audioBudget < 0) return close()
+          if (echo) audio = echo.filter(Buffer.from(data, 'base64'), now).toString('base64')
         }
         upstream.send(JSON.stringify({ type: 'input_audio_buffer.append', audio }))
       })
