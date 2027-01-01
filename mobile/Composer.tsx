@@ -1,6 +1,6 @@
 import { Glass } from './Glass'
 import { useTheme } from './theme'
-import { tr, uiDir } from './locale.ts'
+import { tr, uiDir, isFa } from './locale.ts'
 import React, { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { Platform, TextInput, View } from 'react-native'
 import { Accent } from './identity'
@@ -124,6 +124,7 @@ export function MessageField({
 export function Composer(
   props: InputProps & {
     dictate: () => void
+    call?: () => void
     model?: React.ReactNode
     attach?: Attach
     inPanel?: boolean
@@ -197,13 +198,31 @@ export function Composer(
           limit={3500}
         />
         {props.model}
+        {!hasText && props.call && (
+          <Btn
+            round
+            icon="mic"
+            label={tr('پیام صوتی')}
+            disabled={props.disabled || loading}
+            color={theme.dim}
+            go={props.dictate}
+          />
+        )}
         <Btn
           round
           primary
-          label={hasText ? props.sendLabel || tr('ارسال') : tr('پیام صوتی')}
-          icon={hasText ? 'send' : 'mic'}
+          label={
+            hasText
+              ? props.sendLabel || tr('ارسال')
+              : props.call
+                ? isFa
+                  ? 'گفت‌وگوی زنده'
+                  : 'Live conversation'
+                : tr('پیام صوتی')
+          }
+          icon={hasText ? 'send' : props.call ? 'waveLive' : 'mic'}
           disabled={props.disabled || loading}
-          go={hasText ? props.send : props.dictate}
+          go={hasText ? props.send : props.call || props.dictate}
           style={{ width: 44, height: 44, minHeight: 44, borderRadius: 22, margin: 1 }}
         />
       </View>

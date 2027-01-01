@@ -15,6 +15,8 @@ import { Chips } from './Attachments'
 import type { Upload } from './net'
 import { NameForm, Welcome } from './Welcome'
 import { isFa } from './locale.ts'
+import { LiveCall } from './LiveCall'
+import { liveSupported } from './liveSound'
 import { Composer } from './Composer'
 import { GoogleButton, GoogleReturn, type GoogleProof } from './GoogleButton'
 import { BrowserWindow } from './Browser'
@@ -79,6 +81,7 @@ type Account = { token: string; user: User; jobs?: Job[] }
 type Dialog =
   | 'name'
   | 'voice'
+  | 'realtime'
   | 'history'
   | 'account'
   | 'settings'
@@ -656,9 +659,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   async function renameRoom(title: string) {
     const change = await apiCall<{ roomTitle: string; titleManual: true }>(
       'rooms/' + room + '/title',
-      {
-        title,
-      },
+      { title },
     )
     const patch = (list: Job[]) => list.map((j) => (j.room === room ? { ...j, ...change } : j))
     save(patch)
@@ -1090,6 +1091,14 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     ) : (
       <Composer
         key={room}
+        call={
+          personal && liveSupported && me.realtime && !quote
+            ? () => {
+                Keyboard.dismiss()
+                show('realtime')
+              }
+            : undefined
+        }
         focusQuote={quote}
         model={
           personal && me.modelChoices?.length ? (
@@ -1116,7 +1125,16 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             : undefined
         }
         value={text}
-        placeholder={brand?.placeholder || (!isFa && width < 420 ? 'Message…' : undefined)}
+        placeholder={
+          brand?.placeholder ||
+          (width < 390 && me.realtime
+            ? isFa
+              ? 'پیام…'
+              : 'Message…'
+            : !isFa && width < 420
+              ? 'Message…'
+              : undefined)
+        }
         change={type}
         enter={enter}
         disabled={disabled}
@@ -1172,6 +1190,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
   return (
     <Look avatar={prefs?.values.assistantIcon || 'timifi'} logo={brand?.logo}>
       <Accent.Provider value={green}>
+        {dialog === 'realtime' && <LiveCall user={me} token={token} close={dismiss} />}
         {me.phone && <OtherPhoneReads jobs={jobs} room={room} token={token} update={update} />}
         <ThreadDrawer
           open={dialog === 'history'}
@@ -1488,7 +1507,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                           <View
                             style={[
                               styles.bubble,
-                              { backgroundColor: theme.dark ? '#38393F' : green + '13' },
+                              { backgroundColor: theme.dark ? '#262629' : green + '13' },
                             ]}
                           >
                             {j.quote && <QuoteLine quote={j.quote} />}
@@ -1863,6 +1882,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             name={me.name}
             assistant={me.assistant}
             voice={me.voice}
+            realtime={me.realtime}
             handset={!!me.phone}
             me={me}
             refresh={() => {

@@ -15,6 +15,13 @@ class PhoneModule : Module() {
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
 
   private val reader = ReadAloud()
+  private var stream: LiveAudio? = null
+  private var owner = ""
+  @Synchronized private fun stopLive() {
+    stream?.stop()
+    stream = null
+    owner = ""
+  }
 
   override fun definition() = ModuleDefinition {
     Name("TimifiPhone")
@@ -36,7 +43,23 @@ class PhoneModule : Module() {
       reader.play(context, text, language, result)
     }
     Function("stopAnswer") { reader.stop() }
-    OnDestroy { reader.stop() }
+    Events("onLiveAudio")
+    Function("startLive") { id: String ->
+      synchronized(this@PhoneModule) {
+        stopLive()
+        reader.stop()
+        val audio = LiveAudio { data -> sendEvent("onLiveAudio", mapOf("id" to id, "data" to data)) }
+        audio.start()
+        stream = audio
+        owner = id
+      }
+    }
+    Function("stopLive") { id: String -> if (owner == id) stopLive(); Unit }
+    Function("muteLive") { id: String, value: Boolean -> if (owner == id) stream?.mute(value); Unit }
+    Function("playLive") { id: String, data: String -> if (owner == id) stream?.play(data); Unit }
+    Function("cutLive") { id: String -> if (owner == id) stream?.interrupt(); Unit }
+    OnActivityEntersBackground { stopLive() }
+    OnDestroy { stopLive(); reader.stop() }
     AsyncFunction("installUpdate") { code: Int, sha: String, bytes: Int ->
       SiteUpdate.install(context, appContext.currentActivity, code, sha, bytes)
     }

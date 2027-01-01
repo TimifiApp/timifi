@@ -20,6 +20,9 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Accent, Brand } from './identity'
 const paths: Record<string, string> = {
+  waveLive: 'M3 10v4M7.5 6v12M12 2v20M16.5 7v10M21 10v4',
+  hangUp: 'M2 13q0-5 10-5t10 5v3h-5l-1-3q-4-1.5-8 0l-1 3H2Z',
+  micOff: 'M3 3l18 18M9 5a3 3 0 0 1 6 0v6M5 10v1a7 7 0 0 0 11 6M19 10v1l-.4 2M12 18v4M9 22h6',
   archive: 'M3 4h18v4H3z M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4',
   pin: 'M14 3l7 7-2 2-2-1-4 5 1 3-9-9 3 1 5-4-1-2z M9 15l-6 6',
   more: 'M5 12h.2M12 12h.2M19 12h.2M5 11.5v1m7-1v1m7-1v1',
@@ -198,7 +201,7 @@ export function Btn({
           height: 44,
           borderRadius: 22,
           borderWidth: 1,
-          borderColor: theme.dark ? '#FFFFFF2B' : theme.edge,
+          borderColor: theme.dark ? '#FFFFFF18' : theme.edge,
           backgroundColor: theme.surface,
           transform: [{ scale: pressed ? 0.94 : 1 }],
         },
@@ -365,7 +368,7 @@ export function Backdrop() {
   return (
     <LinearGradient
       style={StyleSheet.absoluteFill}
-      colors={[theme.surface, accent + '0B', theme.paper]}
+      colors={theme.dark ? ['#000000','#000000'] : [theme.surface, accent + '0B', theme.paper]}
       start={{ x: 0.2, y: 0 }}
       end={{ x: 0.76, y: 1 }}
     />

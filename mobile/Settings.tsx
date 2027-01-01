@@ -108,6 +108,7 @@ type Props = {
   name: string
   assistant: string
   voice: boolean
+  realtime?: boolean
   // The server can use this phone.
   models?: NonNullable<Options['modelChoice']>[]
   handset: boolean
@@ -744,6 +745,7 @@ export function Settings(props: Props) {
   const [confirm, leave] = useState(false)
   const [access, secure] = useState(false)
   const [guide, showGuide] = useState(false),
+    [autoLive, setAutoLive] = useState(() => phone.possible && phone.realtime),
     [aloud, setAloud] = useState(() => phone.possible && phone.readAloud),
     [handsFree, setHandsFree] = useState(() => phone.possible && phone.handsFree),
     [handset, setHandset] = useState(() => phone.on)
@@ -825,6 +827,31 @@ export function Settings(props: Props) {
               </T>
             </View>
           )}
+          {phone.possible && (
+            <View style={{ gap: 6 }}>
+              <T style={ui.title}>{isFa ? 'گفت‌وگوی زنده' : 'Live conversation'}</T>
+              {!props.realtime && (
+                <T style={ui.hint}>
+                  {isFa ? 'فعلاً روی سرور فعال نیست.' : 'Currently unavailable on the server.'}
+                </T>
+              )}
+              <Choice
+                label={isFa ? 'گفت‌وگوی زنده' : 'Live conversation'}
+                labels={{ on: tr('روشن'), off: tr('خاموش') }}
+                value={autoLive ? 'on' : 'off'}
+                disabled={false}
+                change={(v) => {
+                  phone.realtime = v === 'on'
+                  setAutoLive(phone.realtime)
+                }}
+              />
+              <T style={ui.hint}>
+                {isFa
+                  ? 'با شروع خودکار، اگر سرویس زنده فعال باشد، دستیار مکالمه را از طریق OpenRouter شروع می‌کند. در غیر این صورت پیام صوتی ضبط می‌شود.'
+                  : 'When auto-start is on, the assistant uses OpenRouter for live calls if available. Otherwise it records a voice message.'}
+              </T>
+            </View>
+          )}
           {guide && <AssistGuide close={() => showGuide(false)} />}
           {phone.possible && props.voice && (
             <View style={{ gap: 6 }}>
@@ -840,7 +867,9 @@ export function Settings(props: Props) {
                 }}
               />
               <T style={ui.hint}>
-                {tr('با فراخوانی دستیار پیش‌فرض، ضبط شروع و پس از مکث پیام ارسال می‌شود.')}
+                {isFa
+                  ? 'برای شروع دستی میکروفون این گزینه را خاموش کن.'
+                  : 'Turn off to start the microphone manually.'}
               </T>
             </View>
           )}
@@ -854,7 +883,8 @@ export function Settings(props: Props) {
                 disabled={false}
                 change={(v) => {
                   // Switched off, it takes no request from elsewhere either.
-                  if (v === 'off' && phone.far(props.me)) void phone.unlink(props.token).catch(() => {})
+                  if (v === 'off' && phone.far(props.me))
+                    void phone.unlink(props.token).catch(() => {})
                   phone.on = v === 'on'
                   setHandset(phone.on)
                 }}

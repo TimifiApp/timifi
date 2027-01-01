@@ -19,11 +19,11 @@ function read(): Mode {
 function palette(dark: boolean) {
   const ink = dark ? '#EFF0F8' : '#222332'
   const dim = dark ? '#B4B7CB' : '#616376'
-  const edge = dark ? '#38383F' : '#E6E6EE'
-  const paper = dark ? '#151517' : '#FCFCFE'
-  const surface = dark ? '#212124' : '#FFFFFF'
-  const muted = dark ? '#2B2B30' : '#F6F7FB'
-  const soft = dark ? '#1A1A1E' : '#F8F8FC'
+  const edge = dark ? '#2D2D32' : '#E6E6EE'
+  const paper = dark ? '#000000' : '#FCFCFE'
+  const surface = dark ? '#151518' : '#FFFFFF'
+  const muted = dark ? '#222226' : '#F6F7FB'
+  const soft = dark ? '#0C0C0E' : '#F8F8FC'
 
   const red = dark ? '#FF9F9D' : '#AE3643'
   const ok = dark ? '#72D9B8' : '#10735F'
@@ -31,7 +31,7 @@ function palette(dark: boolean) {
   const danger = dark ? '#392328' : '#FFF3F2'
   const warning = dark ? '#392F22' : '#FFF5E5'
   const onAccent = dark ? '#121322' : '#FFFFFF'
-  const glass = dark ? 'rgba(26,29,40,0.94)' : 'rgba(250,251,255,0.94)'
+  const glass = dark ? 'rgba(20,20,23,0.96)' : 'rgba(250,251,255,0.94)'
   const rim = dark ? '#FFFFFF24' : '#FFFFFFCC'
   const inset = dark ? '#FFFFFF0A' : '#FFFFFFCC'
   const fine = dark ? '#FFFFFF16' : '#27294112'
@@ -156,7 +156,7 @@ function palette(dark: boolean) {
 
   return {
     dark,
-    rail: dark ? '#0D0D0F' : '#F5F6FA',
+    rail: dark ? '#000000' : '#F5F6FA',
     ink,
     dim,
     edge,

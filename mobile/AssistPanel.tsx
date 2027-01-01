@@ -25,6 +25,8 @@ import { Accent, Brand, Look, colors, heading, primary } from './identity'
 import { Btn, Icon, Notice, T } from './kit'
 import { Cards } from './Cards'
 import { Chips } from './Attachments'
+import { LiveCall } from './LiveCall'
+import { liveSupported } from './liveSound'
 import { Composer } from './Composer'
 import { PhoneTask } from './PhoneTask'
 import { RichText } from './RichText'
@@ -288,7 +290,10 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
     [room, setRoom] = useState(uuid),
     [jobs, save] = useState<Job[]>([]),
     [text, type] = useState(''),
-    [speaking, speak] = useState(() => known.voice && phone.canListen()),
+    [calling, call] = useState(
+      () => !!known.realtime && liveSupported && phone.realtime && phone.canListen(),
+    ),
+    [speaking, speak] = useState(() => !calling && known.voice && phone.canListen()),
     [turn, next] = useState(0),
     [caption, setCaption] = useState(''),
     [error, fail] = useState(''),
@@ -373,7 +378,9 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
       fail('')
       type('')
       next((n) => n + 1)
-      speak(known.voice && phone.canListen())
+      const startLive = !!known.realtime && liveSupported && phone.realtime && phone.canListen()
+      call(startLive)
+      speak(!startLive && known.voice && phone.canListen())
     })
     // The person left before the answer. The app tells them when it is ready.
     const app = AppState.addEventListener('change', (state) => {
@@ -666,7 +673,9 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
           {quote && <QuoteLine quote={quote} clear={() => select(undefined)} />}
           {capturing && <ActivityIndicator size="small" color={accent} />}
           {speaking && snapshot}
-          {speaking ? (
+          {calling ? (
+            <LiveCall key={turn} compact user={me} token={token} close={() => call(false)} />
+          ) : speaking ? (
             <Voice
               key={turn}
               handsFree
@@ -685,6 +694,15 @@ function Talk({ token, user: known, signedOut }: Session & { signedOut: () => vo
             />
           ) : (
             <Composer
+              call={
+                me.realtime && liveSupported && !quote && !photo && !capturing
+                  ? () => {
+                      Keyboard.dismiss()
+                      call(true)
+                    }
+                  : undefined
+              }
+              placeholder={me.realtime ? (isFa ? 'پیام…' : 'Message…') : undefined}
               focusQuote={quote}
               inPanel
               preview={snapshot}
@@ -816,11 +834,7 @@ function Snapshot({
 }
 const useStyles = themed((theme) =>
   StyleSheet.create({
-    question: {
-      color: theme.ink,
-      fontSize: 14,
-      lineHeight: 23,
-    },
+    question: { color: theme.ink, fontSize: 14, lineHeight: 23 },
     said: {
       gap: 6,
       paddingHorizontal: 13,
@@ -842,17 +856,11 @@ const useStyles = themed((theme) =>
       ...(isFa ? { borderBottomLeftRadius: 6 } : { borderBottomRightRadius: 6 }),
       backgroundColor: theme.surface,
     },
-    panel: {
-      alignSelf: 'center',
-      width: '100%',
-      maxWidth: 490,
-      flexShrink: 1,
-      gap: 10,
-    },
+    panel: { alignSelf: 'center', width: '100%', maxWidth: 490, flexShrink: 1, gap: 10 },
     dock: {
-      backgroundColor: theme.surface,
+      backgroundColor: theme.dark ? '#000000' : theme.surface,
       borderRadius: 32,
-      borderColor: theme.dark ? '#53535C' : '#DEDFE8',
+      borderColor: theme.dark ? '#353539' : '#DEDFE8',
       borderWidth: 1,
       paddingHorizontal: 12,
       paddingBottom: 12,

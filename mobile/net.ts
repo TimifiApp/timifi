@@ -73,6 +73,7 @@ export type User = {
   scope: string
   chat: boolean
   voice: boolean
+  realtime?: boolean
   shortcuts: { id: string; icon: string; title: string }[]
 }
 export type Quote = { id: string; role: 'user' | 'assistant'; text: string }

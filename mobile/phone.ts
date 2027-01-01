@@ -49,6 +49,7 @@ type Own = {
   device: string
   off?: boolean
   handsFree?: boolean
+  realtime?: boolean
   readAloud?: boolean
   farScope?: string
 }
@@ -151,6 +152,12 @@ export const phone = {
   },
   set handsFree(value: boolean) {
     keep.write('phone', { ...own(), handsFree: value })
+  },
+  get realtime() {
+    return own().realtime !== false
+  },
+  set realtime(value: boolean) {
+    keep.write('phone', { ...own(), realtime: value })
   },
   get readAloud() {
     return own().readAloud !== false
