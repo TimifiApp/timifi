@@ -49,6 +49,16 @@ jobs:
             test -s "$app/main.jsbundle"
             if [[ "$sdk" == iphonesimulator ]]; then
               codesign --force --deep --sign - "$app"
+              # A simulator-only Keychain group lets Expo SecureStore read the session.
+          cat > "$RUNNER_TEMP/sim.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+            <key>application-identifier</key><string>SIMULATOR1.ir.timifi.app</string>
+            <key>keychain-access-groups</key><array><string>SIMULATOR1.ir.timifi.app</string></array>
+          </dict></plist>
+          PLIST
+              codesign --force --sign - --entitlements "$RUNNER_TEMP/sim.plist" "$app"
+              codesign --verify --deep "$app"
               ditto -c -k --keepParent "$app" ../Timifi-Simulator.zip
             else
               mkdir -p Payload
@@ -66,11 +76,16 @@ jobs:
           if-no-files-found: error
           retention-days: 5
       - name: Launch on simulator
+        timeout-minutes: 20
         run: |
           phone=$(xcrun simctl list devices available -j | python3 -c "import sys,json;print(next(d['udid'] for devices in json.load(sys.stdin)['devices'].values() for d in devices if d['name'].startswith('iPhone')))")
           xcrun simctl bootstatus "$phone" -b
           ditto -x -k Timifi-Simulator.zip "$RUNNER_TEMP/app"
-          xcrun simctl install "$phone" "$RUNNER_TEMP"/app/*.app
+          for attempt in {1..6}; do
+            if xcrun simctl install "$phone" "$RUNNER_TEMP"/app/*.app; then break; fi
+            if [ "$attempt" = 6 ]; then exit 1; fi
+            sleep 6
+          done
           xcrun simctl launch "$phone" ir.timifi.app
           sleep 10
           xcrun simctl io "$phone" screenshot Timifi.png

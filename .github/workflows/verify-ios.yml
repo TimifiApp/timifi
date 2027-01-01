@@ -9,13 +9,13 @@ jobs:
   smoke:
     if: github.event.created && github.repository == 'TimifiApp/timifi'
     runs-on: macos-26
-    timeout-minutes: 12
+    timeout-minutes: 22
     steps:
       - name: Verify existing simulator package
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^verify-ios-([0-9]+)-([a-f0-9]{64})(-keychain)?$ ]] || exit 1
+          [[ "$GITHUB_REF_NAME" =~ ^verify-ios-([0-9]+)-([a-f0-9]{64})(-keychain|-booted)?$ ]] || exit 1
           run="${BASH_REMATCH[1]}"
           sha="${BASH_REMATCH[2]}"
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.path')" = .github/workflows/internal-ios.yml
@@ -46,8 +46,7 @@ jobs:
           print(phone['name'])
           with open(os.environ['GITHUB_ENV'],'a') as env:
               print('DEVICE='+phone['udid'], file=env)
-          if phone['state'] != 'Booted':
-              sp.run(['xcrun','simctl','boot',phone['udid']],check=True,timeout=95)
+          sp.run(['xcrun','simctl','bootstatus',phone['udid'],'-b'],check=True,timeout=960)
           PY
       - name: Install on the booted device
         run: |
@@ -63,7 +62,11 @@ jobs:
           PY
       - name: Launch and capture the app
         run: |
-          xcrun simctl launch "$DEVICE" ir.timifi.app
+          for attempt in {1..3}; do
+            if xcrun simctl launch "$DEVICE" ir.timifi.app; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 20
+          done
           sleep 15
           xcrun simctl io "$DEVICE" screenshot Timifi.png
           xcrun simctl spawn "$DEVICE" launchctl list | grep -E '^[0-9]+.*ir\.timifi\.app'
