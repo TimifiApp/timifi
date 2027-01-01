@@ -9,9 +9,10 @@ import { runWatches } from './watches.ts'
 import { cleanFiles, loadParts } from './attachments.ts'
 import { ToolError } from './mcp.ts'
 import { announce } from './push.ts'
+import { askPhone } from './phones.ts'
 
 const message = (text: string, retry?: false) => JSON.stringify({ text, blocks: [], retry })
-export async function step(execute: typeof run = run) {
+export async function step(execute: typeof run = run, ask = askPhone) {
   const now = Date.now()
   const personal = process.env.TIMIFI_ENV === 'personal'
   // A possibly executed write must never be replayed after a worker crash.
@@ -127,7 +128,31 @@ export async function step(execute: typeof run = run) {
       job.id,
       job.status,
     )
-    if (isPersonal(ctx) && !monitoring) announce(ctx, job.id, job.room)
+    const ticket = pending?.key === 'phone.run' && (pending.args as { ticket?: string }).ticket
+    if (ticket) {
+      const block = (output.blocks as { type: string }[]).find((b) => b.type === 'phone')
+      const binding = (pending.args as { binding: string }).binding
+      if (
+        !(await ask(
+          { ...job, binding },
+          at + 300000,
+          block as unknown as Parameters<typeof ask>[2],
+          ticket,
+        ))
+      )
+        await rows(
+          "UPDATE jobs SET status='failed',changed=?,output=?,pending=NULL,until_at=NULL,unread=1 WHERE id=? AND status='review' AND until_at=?",
+          Date.now(),
+          message(
+            'اعلان به گوشی نرسید. تیمیفی را روی گوشی باز کن و دوباره بفرست.',
+            (pending.args as { trace?: { mayHaveWritten?: boolean } }).trace?.mayHaveWritten
+              ? false
+              : undefined,
+          ),
+          job.id,
+          at + 300000,
+        )
+    } else if (isPersonal(ctx) && !monitoring) announce(ctx, job.id, job.room)
   } catch (e) {
     const reason = e instanceof Error ? e.message : ''
     if (reason === 'CANCELLED' || cancelled.signal.aborted) return true

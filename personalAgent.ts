@@ -22,6 +22,7 @@ import {
 } from './personalLinks.ts'
 import { endpoint } from './mcpNetwork.ts'
 import { phoneCatalog, phoneTool, type PhoneOffer } from './phone.ts'
+import { answersAlone, newTicket, type LinkedPhone } from './phones.ts'
 import { listWatches, planWatch, startWatch, watchMode } from './watches.ts'
 
 type Side = { key: string; args: Record<string, unknown> }
@@ -171,6 +172,10 @@ type Trace = {
   searches?: { query: string; result: string }[]
   lookup?: { query: string; label?: string }
   fromPage?: boolean
+  fromService?: boolean
+  // Keep device-local references on their original phone across worker slices.
+  phoneSlots?: string[]
+  phoneSource?: string
   choice?: ModelDecision
   pageTrail?: Record<string, unknown>
   pageNote?: string
@@ -239,7 +244,7 @@ export async function runPersonal(
   services: Services = { model: personalChat, call: invoke, edit: editLink },
   files?: import('./attachments.ts').Part[],
   slice?: import('./browser.ts').BrowserSlice,
-  phone?: PhoneOffer,
+  phone?: PhoneOffer | LinkedPhone[],
   quotedMessage?: { role: string; text: string },
 ) {
   if (!isPersonal(ctx)) throw Error('DENIED')
@@ -249,7 +254,6 @@ export async function runPersonal(
   const memory = book ? recall(book) : undefined
   const state = await registry(ctx)
   const { links, tools, servers } = catalog(state)
-  const handset = phoneCatalog(phone)
   const past = !before.values.context
     ? []
     : await rows(
@@ -290,6 +294,16 @@ export async function runPersonal(
     )
   }
   const trace: Trace = saved ?? { revision: state.revision, seen: [], receipts: [] }
+  if (Array.isArray(phone)) trace.phoneSlots ??= phone.map((p) => p.binding)
+  const phones = Array.isArray(phone)
+    ? phone.flatMap((p) => {
+        const slot = trace.phoneSlots!.indexOf(p.binding)
+        return slot < 0 ? [] : [{ ...p, slot }]
+      })
+    : phone
+      ? [phone]
+      : []
+  const handsets = phoneCatalog(phones)
   const { receipts } = trace
   const finish = (text?: string) =>
     summary(
@@ -303,6 +317,8 @@ export async function runPersonal(
               )
             : undefined),
     )
+  if (trace.phoneSource && !phones.some((p) => 'binding' in p && p.binding === trace.phoneSource))
+    return finish('اتصال گوشی این درخواست قطع شد. برای ادامه دوباره درخواست بده.')
   const reject = (failure: Failure) => {
     if ((trace.failures?.length || 0) >= corrections) return false
     trace.failures = [...(trace.failures || []), failure]
@@ -361,6 +377,7 @@ export async function runPersonal(
       )
         trace.mayHaveWritten = true
       trace.source = request.id
+      trace.fromService = true
       await activity?.end('پاسخ ابزار دریافت شد.')
       const value = hasCredential(result.result) ? 'محتوای محرمانه نمایش داده نشد.' : result.result
       receipts.push({ service: result.service, tool: result.tool, result: value })
@@ -429,7 +446,7 @@ export async function runPersonal(
     quotedMessage,
     now: today(),
     failures: trace.failures,
-    servers: handset ? [...servers, handset] : servers,
+    servers: [...servers, ...handsets],
     priorReceipts: prior.map(({ service, tool, evidence, taskRefs }) => ({
       service,
       tool,
@@ -703,7 +720,7 @@ export async function runPersonal(
       if (slice) return checkpoint(trace)
       continue
     }
-    const onPhone = phoneTool(phone, reply.target)
+    const onPhone = phoneTool(phones, reply.target)
     if (onPhone && (reply.action === 'call' || reply.action === 'describe')) {
       let parsed
       try {
@@ -725,7 +742,7 @@ export async function runPersonal(
         if (slice) return checkpoint(trace)
         continue
       }
-      const key = fingerprint(['phone', onPhone.name, parsed.data])
+      const key = fingerprint(['phone', onPhone.offer.device, onPhone.name, parsed.data])
       if (seen.has(key)) {
         const final = await askModel(true).catch(() => undefined)
         return finish(final?.action === 'none' ? final.text : undefined)
@@ -733,17 +750,24 @@ export async function runPersonal(
       record(key)
       await activity?.start('tool', reply.progress, onPhone.title)
       // What came from a page, a search or another service never acts on the phone by itself.
-      const confirm =
+      const { device } = onPhone.offer
+      const remote = onPhone.offer.remote && onPhone.offer
+      if (remote) trace.phoneSource = remote.binding
+      const outside =
         !!onPhone.confirm ||
         !!trace.fromPage ||
-        (!!trace.searches?.length && !onPhone.read) ||
+        !!trace.fromService ||
+        !!trace.searches?.length ||
         (!!last && trace.source !== 'phone')
+      // On a phone that is not in the hand, its owner taps for everything except a look-up.
+      const confirm = outside || (!!remote && !answersAlone(remote, onPhone.name))
       return {
         text: '',
         blocks: [
           {
             type: 'phone',
-            device: phone!.device,
+            device,
+            ...(remote ? { remote: true, phone: remote.name } : {}),
             tool: onPhone.name,
             readOnly: !!onPhone.read,
             title: onPhone.title,
@@ -753,7 +777,14 @@ export async function runPersonal(
         ],
         pending: {
           key: 'phone.run',
-          args: { trace, device: phone!.device, title: onPhone.title },
+          args: {
+            trace,
+            device,
+            title: onPhone.title,
+            ...(remote
+              ? { ticket: newTicket(), binding: remote.binding, alone: !confirm }
+              : { localSession: onPhone.offer.localSession }),
+          },
         } as Side,
       }
     }

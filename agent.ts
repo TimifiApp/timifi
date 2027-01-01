@@ -13,6 +13,7 @@ import { today } from './clock.ts'
 import { rows } from './db.ts'
 import { runPersonal } from './personalAgent.ts'
 import type { PhoneOffer } from './phone.ts'
+import { linkedPhones } from './phones.ts'
 export const input = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('text'),
@@ -426,7 +427,18 @@ export async function run(
   if (ctx.member || ctx.chat?.baseUrl === 'local:codex') {
     if (i.kind !== 'text') throw Error('DENIED')
     const { phone, quote } = i as { phone?: PhoneOffer; quote?: { role: string; text: string } }
-    return runPersonal(ctx, room, i.text, confirmed, signal, undefined, files, slice, phone, quote)
+    return runPersonal(
+      ctx,
+      room,
+      i.text,
+      confirmed,
+      signal,
+      undefined,
+      files,
+      slice,
+      phone || (await linkedPhones(ctx)),
+      quote,
+    )
   }
   const tools = await catalog(ctx)
   try {

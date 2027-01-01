@@ -68,7 +68,8 @@ export const phoneTools: Record<string, Tool> = {
   },
   alarm: {
     title: 'تنظیم زنگ',
-    description: 'Set an alarm in the clock app. days repeats it weekly, 1 is Sunday and 7 is Saturday.',
+    description:
+      'Set an alarm in the clock app. days repeats it weekly, 1 is Sunday and 7 is Saturday.',
     input: z.strictObject({
       hour: z.int().min(0).max(23),
       minute: z.int().min(0).max(59),
@@ -150,31 +151,53 @@ export const phoneOffer = z.strictObject({
   device: z.uuid(),
   tools: z.array(z.string().max(30)).min(1).max(60),
 })
-export type PhoneOffer = z.output<typeof phoneOffer>
+export type PhoneOffer = z.output<typeof phoneOffer> & { localSession?: string }
 export const phoneResult = z.strictObject({
   device: z.uuid(),
   version: z.int().positive(),
   ok: z.boolean(),
   result: z.string().max(8000),
 })
-export function phoneCatalog(offer?: PhoneOffer) {
-  const tools = Object.entries(phoneTools).filter(([name]) => offer?.tools.includes(name))
-  if (!offer || !tools.length) return
-  return {
-    ref: 'phone',
-    name: 'Phone of the user',
-    enabled: true,
-    tools: tools.map(([name, t]) => ({
-      ref: 'phone.' + name,
-      name,
-      readOnly: !!t.read,
-      description: t.description,
-      input: z.toJSONSchema(t.input, { io: 'input' }),
-    })),
-  }
+type Offer = PhoneOffer &
+  (
+    | { remote?: never; name?: never; binding?: never }
+    | { remote: true; name: string; binding: string; slot?: number }
+  )
+// The phone in the hand of the user, or every phone they linked for messages from elsewhere.
+const refs = (offers: Offer[]) =>
+  offers.map((offer, i) => {
+    const slot = offer.remote ? (offer.slot ?? i) : i
+    return { offer, ref: 'phone' + (slot ? slot + 1 : '') }
+  })
+export function phoneCatalog(offers: Offer[]) {
+  return refs(offers).flatMap(({ offer, ref }) => {
+    const tools = Object.entries(phoneTools).filter(([name]) => offer.tools.includes(name))
+    if (!tools.length) return []
+    return [
+      {
+        ref,
+        name: 'Phone of the user' + (offer.name ? ': ' + offer.name : ''),
+        enabled: true,
+        ...(offer.remote
+          ? {
+              note: 'The user is not writing from this phone. It shows a notification, and the user taps it there within five minutes. Use it only when the request is meant for the phone. With several phones, ask which one unless it is clear. Refs belong to the phone that returned them.',
+            }
+          : {}),
+        tools: tools.map(([name, t]) => ({
+          ref: ref + '.' + name,
+          name,
+          readOnly: !!t.read,
+          description: t.description,
+          input: z.toJSONSchema(t.input, { io: 'input' }),
+        })),
+      },
+    ]
+  })
 }
-export function phoneTool(offer: PhoneOffer | undefined, target: string) {
-  const name = target.startsWith('phone.') ? target.slice(6) : ''
+export function phoneTool(offers: Offer[], target: string) {
+  const [ref, name = ''] = target.split('.', 2)
+  if (target !== ref + '.' + name) return
+  const offer = refs(offers).find((x) => x.ref === ref)?.offer
   if (!offer?.tools.includes(name) || !Object.hasOwn(phoneTools, name)) return
-  return { name, ...phoneTools[name] }
+  return { name, offer, ...phoneTools[name] }
 }
