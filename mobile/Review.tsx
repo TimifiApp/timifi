@@ -8,6 +8,12 @@ import { reviewBlock, outstanding } from './permissionRules'
 import { Glyph, ltr } from './SettingsUI'
 import { Accent } from './identity'
 
+const projectTitles:Record<string,string>={
+ project_create:'ساخت فایل',project_patch:'ویرایش فایل',project_undo:'برگشت تغییر',
+ project_read:'خواندن فایل',project_list:'فهرست فایل‌ها',project_search:'جست‌وجو',project_git:'بررسی Git',
+ project_status:'وضعیت سیستم',project_test:'اجرای تست'
+}
+
 export function useOutstanding(jobs: Job[]) {
   const [now, set] = useState(serverNow)
   const pending = outstanding(jobs, serverNow())
@@ -96,9 +102,10 @@ export function Review({ job, disabled, decide, context }: Props) {
     const domain = block.url?.split('/')[2] || block.url
     // The model's user-facing line is explanatory only. Keep the actual target and
     // consequential arguments in view, with the complete payload available for inspection.
+    const project = domain === 'agent.invalid'
     const preview = values
       .flatMap(([key, value]) => {
-        if (value == null) return []
+        if (value == null || (project && key==='revision')) return []
         if (read && typeof value === 'string' && value.trim()) return [value]
         return [key + ' = ' + JSON.stringify(value)]
       })
@@ -133,12 +140,12 @@ export function Review({ job, disabled, decide, context }: Props) {
           onPress={() => toggle(!details)}
           style={({ pressed }) => [s.row, { gap: 7, minHeight: 30, opacity: pressed ? 0.65 : 1 }]}
         >
-          <Icon name="shield" color={read ? color : amber} size={17} />
+          <Icon name={project?"monitor":"shield"} color={read ? color : amber} size={17} />
           <T bold style={{ fontSize: 14, lineHeight: 21, flexShrink: 1 }}>
             {block.service}
           </T>
           <T style={{ ...ltr, flex: 1, fontSize: 12, color: dim }} numberOfLines={1}>
-            {domain}
+            {project ? (isFa && projectTitles[block.title]) || block.title.replace('project_', '') : domain}
           </T>
           <Icon name={details ? 'up' : 'down'} color={dim} size={16} />
         </Pressable>
@@ -154,13 +161,18 @@ export function Review({ job, disabled, decide, context }: Props) {
         </T>
         {!read && (
           <T selectable style={{ fontSize: 13, lineHeight: 20, color: amber }}>
-            {isFa ? 'ممکنه اطلاعات تغییر کنه' : 'May change data'} · {block.title}
+            {project ? (isFa ? 'فقط در محدودهٔ مجوزهای این پروژه اجرا می‌شود.' : 'Limited to permissions granted on the device.') : (isFa ? 'ممکنه اطلاعات تغییر کنه' : 'May change data') + ' · ' + block.title}
           </T>
         )}
-        {!!preview && (!read || !details) && (
+        {project && !read && !details && values.map(([key,value])=> key==='revision' || typeof value!=='string'?null:
+          <View key={key} style={{padding:8,backgroundColor:theme.muted,borderRadius:9}}>
+            <T style={{fontSize:12,color:dim}}>{isFa?({before:'قبل',after:'بعد',path:'فایل'} as Record<string,string>)[key]||key:key}</T>
+            <T selectable style={{...ltr,fontSize:13,lineHeight:20,color:ink}}>{value|| (isFa?'(خالی)':'(empty)')}</T>
+          </View>)}
+        {!!preview && (!project||read) && (!read || !details) && (
           <T
             selectable
-            numberOfLines={read ? 2 : undefined}
+            numberOfLines={project ? 5 : read ? 2 : undefined}
             style={{ color: read ? dim : ink, fontSize: 13, lineHeight: 20 }}
           >
             {preview}

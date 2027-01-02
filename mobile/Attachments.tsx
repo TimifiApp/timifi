@@ -1,5 +1,5 @@
 import { useTheme } from './theme'
-import { tr, uiRow } from './locale.ts'
+import { isFa, tr, uiRow } from './locale.ts'
 import React, { useContext, useState, useRef, useEffect } from 'react'
 import {
   View,
@@ -23,6 +23,7 @@ export type Attach = {
   change: (f: Upload[]) => void
   error: (msg: string) => void
   browser: () => void
+  project?: () => void
   disabled: boolean
   active: boolean
 }
@@ -273,14 +274,14 @@ export function AttachMenu({
       document.removeEventListener('keydown', escape)
     }
   }, [a, loading])
-  const row = (source: Source | 'browser', icon: string, label: string, tint: string) => (
+  const row = (source: Source | 'browser' | 'project', icon: string, label: string, tint: string) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={() => {
-        if (source === 'browser') {
+        if (source === 'browser'||source==='project') {
           show(undefined)
-          a.browser()
+          a[source]?.()
         } else void pick(() => pickFiles(source, 3 - a.files.length))
       }}
       style={(state) => [
@@ -361,7 +362,7 @@ export function AttachMenu({
                   : {
                       width: 274,
                       left: Math.max(12, Math.min(width - 290, position.x - 10)),
-                      bottom: Math.max(12, Math.min(height - 263, height - position.y + 6)),
+                      bottom: Math.max(12, Math.min(height - (a.project?312:263), height - position.y + 6)),
                     },
               ]}
             >
@@ -389,6 +390,7 @@ export function AttachMenu({
                   }}
                 />
                 {row('browser', 'globe', tr('مرورگر من'), '#137B87')}
+                {a.project&&row('project','monitor',isFa?'پروژهٔ این گفتگو':'Chat project',accent)}
               </ScrollView>
             </View>
           </View>

@@ -90,6 +90,7 @@ type Dialog =
   | 'settings'
   | 'mcp'
   | 'pending'
+  | 'projects'
   | 'watches'
   | 'browser'
   | ''
@@ -569,7 +570,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
     show('settings')
   }
   const inSettings =
-    !!prefs && ['settings', 'onboarding', 'mcp', 'account', 'pending'].includes(dialog)
+    !!prefs && ['settings', 'onboarding', 'mcp', 'account', 'pending','projects'].includes(dialog)
   const reviews = useOutstanding(jobs)
   const [watches, report] = useState<WatchItem[]>([])
   const viewWatch = useRef<((item: WatchItem) => Promise<void>) | null>(null)
@@ -1116,6 +1117,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                 },
                 error: fail,
                 browser: openWeb,
+                project:me.agents?()=>{Keyboard.dismiss();show('projects')}:undefined,
                 disabled,
                 active: !dialog,
               }
@@ -1719,6 +1721,16 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
                                       }}
                                     />
                                   )}
+                                {prefs && me.agents && j.output.developerSetup && (
+                                  <View style={[s.row, {gap: 8, flexWrap: 'wrap'}]}>
+                                    <Btn
+                                      icon="monitor"
+                                      primary
+                                      label={isFa ? 'اتصال با Timifi Developer' : 'Connect with Timifi Developer'}
+                                      go={() => { Keyboard.dismiss(); show('projects') }}
+                                    />
+                                  </View>
+                                )}
                                 {prefs && j.output.mcpOpen && (
                                   <Btn
                                     icon="plug"
@@ -1906,7 +1918,7 @@ function Home({ session, logout }: { session: Account; logout: () => void }) {
             token={token}
             initial={dialog === 'mcp' ? mcp : undefined}
             start={
-              dialog === 'account' || dialog === 'pending'
+              dialog === 'account' || dialog === 'pending' || dialog==='projects'
                 ? dialog
                 : dialog === 'onboarding'
                   ? 'identity'

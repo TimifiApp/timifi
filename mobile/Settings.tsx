@@ -1,4 +1,5 @@
 import { Memory } from './Memory'
+import { Projects } from './Projects'
 import { NameForm } from './Welcome'
 import { UpdateRow } from './SiteUpdate'
 import { isFa } from './locale'
@@ -46,6 +47,7 @@ const colorsFa: Record<Shared['accent'], string> = {
   graphite: tr('ذغالی'),
 }
 const nav = {
+  projects: { label: isFa ? 'پروژه‌ها و دستگاه‌ها' : 'Projects & devices', hint: isFa ? 'اتصال کامپیوتر و سرور' : 'Pair a computer or server', icon: 'monitor' },
   identity: { label: tr('دستیار من'), hint: tr('چهره، نام و عنوان دستیار'), icon: 'sparkle' },
   memory: {
     label: isFa ? 'حافظه' : 'Memory',
@@ -95,7 +97,7 @@ const groups: { label: string; keys: Section[] }[] = [
   },
   {
     label: isFa ? 'ابزارها و دسترسی‌ها' : 'Tools & access',
-    keys: ['connections', 'pending', 'sessions'],
+    keys: ['connections', 'projects', 'pending', 'sessions'],
   },
   { label: isFa ? 'برنامه' : 'App', keys: ['appearance', 'about'] },
 ]
@@ -128,6 +130,7 @@ type Props = {
   refresh: () => void
 }
 function Navigation({
+  agents,
   values,
   current,
   open,
@@ -137,6 +140,7 @@ function Navigation({
   mode,
 }: {
   current: Section
+  agents?: boolean
   values: Options
   open: (k: Section) => void
   count: number
@@ -189,7 +193,7 @@ function Navigation({
                   }
             }
           >
-            {keys.map((key, i) => {
+            {keys.filter(key => key !== 'projects' || agents).map((key, i) => {
               const item = nav[key],
                 selected = desktop && current === key
               const account = key === 'account'
@@ -904,6 +908,7 @@ export function Settings(props: Props) {
   const pending = () => go('pending')
   const navigation = (
     <Navigation
+      agents={props.me.agents}
       name={name}
       mode={launch}
       values={props.values}
@@ -916,6 +921,7 @@ export function Settings(props: Props) {
   function content() {
     if (page === 'home') return <Pane title={tr('تنظیمات')}>{navigation}</Pane>
     if (page === 'identity') return <AssistantProfile {...props} back={back} />
+    if (page === 'projects') return <Projects key={props.room} room={props.room} token={props.token} back={back} />
     if (page === 'android' && assistReady)
       return (
         <Pane title={nav.android.label} back={back} busy={props.saving} error={props.error}>

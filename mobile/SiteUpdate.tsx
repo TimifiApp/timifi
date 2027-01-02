@@ -15,6 +15,7 @@ import { personalPath } from './net'
 const installed = assistReady ? Constants.expoConfig?.extra?.siteRelease : null
 const url = 'https://timifi.ir/downloads/android/'
 let checking = false
+let androidCheck: ReturnType<typeof requestAndroidRelease> | undefined
 let last = 0
 const web = Platform.OS === 'web' && personal
 const enabled = () =>
@@ -65,10 +66,19 @@ async function checkWeb(manual: boolean, present: Present) {
 async function findUpdate(manual: boolean, present: Present) {
   if (web) return checkWeb(manual, present)
   if (!manual && !enabled()) return
-  if (!installed || checking || AppState.currentState !== 'active') return
+  if (!installed || AppState.currentState !== 'active') return
+  // A returning foreground timer must see a pending failure so it can own the retry.
+  if (androidCheck) return manual ? undefined : androidCheck
   const age = Date.now() - Math.max(last, keep.read<number>('last-release') || 0)
   if (!manual && age >= 0 && age < 6 * 3600000) return
-  checking = true
+  androidCheck = requestAndroidRelease(manual, present, installed.versionCode)
+  try {
+    return await androidCheck
+  } finally {
+    androidCheck = undefined
+  }
+}
+async function requestAndroidRelease(manual: boolean, present: Present, versionCode: number) {
   const control = new AbortController()
   const timer = setTimeout(() => control.abort(), 12000)
   try {
@@ -77,7 +87,7 @@ async function findUpdate(manual: boolean, present: Present) {
       headers: { 'Cache-Control': 'no-cache' },
     })
     if (!res.ok) throw Error()
-    const item = newer(await res.json(), installed.versionCode)
+    const item = newer(await res.json(), versionCode)
     if (AppState.currentState !== 'active') return
     last = Date.now()
     keep.write('last-release', last)
@@ -89,7 +99,6 @@ async function findUpdate(manual: boolean, present: Present) {
     return 'error'
   } finally {
     clearTimeout(timer)
-    checking = false
   }
 }
 const CheckContext = createContext<(manual: boolean) => ReturnType<typeof findUpdate>>(

@@ -63,6 +63,7 @@ export type McpLink = {
 }
 export type McpRegistry = { revision: number; links: McpLink[] }
 export type User = {
+  agents?: boolean
   browserAutoSave?: boolean
   // The server can hand a step to the phone this app runs on.
   phone?: boolean
@@ -133,6 +134,7 @@ export type Job = {
     browserWait?: boolean
     browserTarget?: string
     mcpOpen?: McpPage
+    developerSetup?: boolean
     settingsChange?: { revision: number; undo: Partial<Options> }
   } | null
 }

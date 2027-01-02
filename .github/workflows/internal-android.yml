@@ -1,7 +1,7 @@
 name: Internal personal Android APK
 on:
   push:
-    tags: ['internal-apk-*']
+    branches: ['internal-apk-site-028-developer']
 permissions:
   contents: read
 jobs:

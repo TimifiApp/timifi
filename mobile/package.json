@@ -8,7 +8,7 @@
     "start": "expo start --go --lan",
     "web": "expo start --web",
     "check": "tsc --noEmit",
-    "test": "node --test chat.test.mjs"
+    "test": "node --test chat.test.mjs siteUpdate.test.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/vazirmatn": "^0.4.0",
